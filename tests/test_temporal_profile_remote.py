@@ -138,7 +138,8 @@ def test_profile_remote_root_and_selected_private_sessions(monkeypatch, backend)
                 assert raw["manifest"]["runtime_profile"] == selected.identity
                 for run_id in (done.run_id, child_id):
                     await replay_temporal_history(
-                        await client.get_workflow_handle(run_id).fetch_history()
+                        await client.get_workflow_handle(run_id).fetch_history(),
+                        namespace=client.namespace,
                     )
         finally:
             if host is not None:

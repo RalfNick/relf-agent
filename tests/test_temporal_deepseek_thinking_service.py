@@ -211,7 +211,9 @@ async def recover(root, kind, window):
             {"kind": "tool", "quantity": 3, "price": 2}
         ]
         for run_id in {original.ref.run_id, node_id}:
-            await replay_temporal_history(await client.get_workflow_handle(run_id).fetch_history())
+            await replay_temporal_history(
+                await client.get_workflow_handle(run_id).fetch_history(), namespace=client.namespace
+            )
         lifecycle({"phase": "replayed", "root_run_id": original.ref.run_id, "node_run_id": node_id})
     finally:
         await host.aclose()

@@ -999,6 +999,36 @@ class TemporalRunWorkflow:
     @workflow.update(name="command")
     async def command(self, request: dict) -> dict:
         try:
+            if "observed_pending_approval" in request:
+                from .errors import ValidationError
+                from .temporal_state import text
+
+                observed = request["observed_pending_approval"]
+                if type(observed) is not bool or (
+                    observed and request["payload"]["kind"] != "approve"
+                ):
+                    raise ValidationError(
+                        "Observed approval requires an approve command and boolean hint"
+                    )
+                if observed:
+                    text(request["command_id"], "Command ID")
+                    self.state.authorize(request["payload"].get("scope"))
+                    if request["command_id"] not in self.state.receipts:
+                        # A cold Update can precede recorded model or earlier Tool results.
+                        # The original command still validates the restored Action.
+                        await workflow.wait_condition(
+                            lambda: (
+                                any(
+                                    action["id"] == request["payload"]["action_id"]
+                                    and (
+                                        action["status"] != "ready"
+                                        or action.get("approved") is True
+                                    )
+                                    for action in self.state.actions
+                                )
+                                or self.state.state not in {"queued", "running"}
+                            )
+                        )
             receipt = self.state.command(request["command_id"], request["payload"])
             if request["payload"]["kind"] == "drive":
                 self._deployment_parent_notification_error = None

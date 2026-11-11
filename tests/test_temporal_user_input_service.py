@@ -255,7 +255,7 @@ async def recover(root, kind, window):
         for run_id in run_ids:
             history = await client.get_workflow_handle(run_id).fetch_history()
             (root / ("history-" + digest(run_id) + ".json")).write_text(history.to_json())
-            await replay_temporal_history(history)
+            await replay_temporal_history(history, namespace=client.namespace)
             lifecycle(
                 {
                     "phase": "history-replayed",

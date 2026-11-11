@@ -83,7 +83,7 @@ def test_actual_read_protocol_two_turns_original_compositions_and_replay(tmp_pat
                             history = await client.get_workflow_handle(run_id).fetch_history()
                         assert raw["budget"]["reserved"] == raw["budget"]["unknown"] == 0
                         assert raw["workflow"]["quiescent"] is True
-                        await replay_temporal_history(history)
+                        await replay_temporal_history(history, namespace=client.namespace)
                     assert original
                     assert source.read(engine.scope, session.ref.key.storage_key)[0] == index * (
                         2 if kind == "sequence" else 1
@@ -205,11 +205,13 @@ def test_actual_cancel_or_timeout_keeps_reader_turn_until_original_end(kind, man
                     assert len(source.pages) == (2 if kind == "team" else 1)
                     assert execution.providers["default"].messages == []
                     await replay_temporal_history(
-                        await client.get_workflow_handle(reader_id).fetch_history()
+                        await client.get_workflow_handle(reader_id).fetch_history(),
+                        namespace=client.namespace,
                     )
                     if reader_id != root_id:
                         await replay_temporal_history(
-                            await client.get_workflow_handle(root_id).fetch_history()
+                            await client.get_workflow_handle(root_id).fetch_history(),
+                            namespace=client.namespace,
                         )
                 finally:
                     release.set()

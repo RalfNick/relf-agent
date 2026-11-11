@@ -121,7 +121,8 @@ async def scenario(root, private, scope, kind, managed, rooted=True, *, context_
                     assert (await root.read(scope, address))[0] == 0
                 for run_id in (child_id, turn.turn.run.run_id):
                     await replay_temporal_history(
-                        await client.get_workflow_handle(run_id).fetch_history()
+                        await client.get_workflow_handle(run_id).fetch_history(),
+                        namespace=client.namespace,
                     )
             assert addresses[0] == addresses[1]
             assert len(provider.calls) == 2

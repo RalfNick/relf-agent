@@ -292,7 +292,7 @@ def test_actual_native_cancel_close_original_thread_and_root_lease(
             assert await recovered.cancel(handle.run_id, command_id="cancel") == cancellation
             assert len(calls) == 1
             history = await client.get_workflow_handle(handle.run_id).fetch_history()
-            await replay_temporal_history(history)
+            await replay_temporal_history(history, namespace=client.namespace)
             for root_name, root in roots.items():
                 with sqlite3.connect(root / ".ralf/workspace-writes/journal.sqlite") as connection:
                     count = connection.execute(

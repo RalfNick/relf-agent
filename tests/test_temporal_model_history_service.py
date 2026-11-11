@@ -218,7 +218,9 @@ async def recover(root, kind, managed, window):
             event["data"]["action_id"] for event in events if event["kind"] == "decision_adopted"
         ] == [model["id"] for model in models]
         for run_id in {original.ref.run_id, node_id}:
-            await replay_temporal_history(await client.get_workflow_handle(run_id).fetch_history())
+            await replay_temporal_history(
+                await client.get_workflow_handle(run_id).fetch_history(), namespace=client.namespace
+            )
         recovered_worker.terminate()
         await asyncio.to_thread(recovered_worker.wait, timeout=10)
         assert recovered_worker.returncode == 0, (root / "worker-recover.log").read_text()

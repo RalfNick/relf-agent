@@ -105,7 +105,8 @@ def test_actual_history_restores_summary_before_adoption_after_worker_kill(
                     counts = dict(db.execute("SELECT kind, COUNT(*) FROM calls GROUP BY kind"))
                 assert counts == {"business": 1, "tool": 1}
                 await replay_temporal_history(
-                    await client.get_workflow_handle(h.run_id).fetch_history()
+                    await client.get_workflow_handle(h.run_id).fetch_history(),
+                    namespace=client.namespace,
                 )
                 return
             for _ in range(500):
@@ -145,7 +146,8 @@ def test_actual_history_restores_summary_before_adoption_after_worker_kill(
                         ]
                         assert len(operations) <= 1
                 await replay_temporal_history(
-                    await client.get_workflow_handle(run_id).fetch_history()
+                    await client.get_workflow_handle(run_id).fetch_history(),
+                    namespace=client.namespace,
                 )
             with sqlite3.connect(tmp_path / "business.sqlite") as db:
                 tools = db.execute("SELECT COUNT(*) FROM calls WHERE kind='tool'").fetchone()[0]

@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import uuid
+from contextlib import AsyncExitStack
 
 import pytest
 
@@ -89,8 +90,20 @@ def test_actual_artifact_member_targets_approval_restart_replay(tmp_path, kind, 
                 activity_timeout=5,
                 drive_timeout=30,
             )
+            context_drained = True
+
+            async def drain_context(runtime):
+                nonlocal context_drained
+                await runtime.close_context_execution()
+                context_drained = True
+
             try:
-                async with build_temporal_worker(client, task_queue=queue, runtime=execution):
+                async with AsyncExitStack() as worker:
+                    await worker.enter_async_context(
+                        build_temporal_worker(client, task_queue=queue, runtime=execution)
+                    )
+                    context_drained = False
+                    worker.push_async_callback(drain_context, execution)
                     current = await engine.submit(
                         definition(kind), "read", command_id="s", budget=64
                     )
@@ -137,7 +150,8 @@ def test_actual_artifact_member_targets_approval_restart_replay(tmp_path, kind, 
                             runs.extend(child["run_id"] for child in workflow.get("children", []))
                             verified.extend(await engine.context_artifacts(identifier))
                             await replay_temporal_history(
-                                await client.get_workflow_handle(identifier).fetch_history()
+                                await client.get_workflow_handle(identifier).fetch_history(),
+                                namespace=client.namespace,
                             )
                         expected = ["alpha"] if kind == "agent" else ["alpha", "beta"]
                         assert (
@@ -159,11 +173,11 @@ def test_actual_artifact_member_targets_approval_restart_replay(tmp_path, kind, 
                                 == "EVIDENCE" * 1600
                             )
             finally:
-                await execution.close_context_execution()
-                await engine.aclose()
-                for store in stores.values():
-                    store.close()
-                original.close()
+                if context_drained:
+                    await engine.aclose()
+                    for store in stores.values():
+                        store.close()
+                    original.close()
         assert len(observed) == len(puts) == (1 if kind == "agent" else 2)
 
     asyncio.run(asyncio.wait_for(run(), timeout=180))
@@ -227,7 +241,8 @@ def test_actual_explicit_disabled_only_without_unused_artifact_resource(tmp_path
                 assert await engine.context_artifacts(handle.run_id) == []
                 assert (await engine.diagnostics(handle.run_id)).workflow["quiescent"]
                 await replay_temporal_history(
-                    await client.get_workflow_handle(handle.run_id).fetch_history()
+                    await client.get_workflow_handle(handle.run_id).fetch_history(),
+                    namespace=client.namespace,
                 )
         finally:
             await runtime.close_context_execution()

@@ -103,7 +103,8 @@ def test_actual_http_activity_approval_restart_once_effect_and_history(tmp_path,
                         status = await engine.drive(handle.run_id, wait_seconds=20)
                         assert status.state == "succeeded" and status.result == "done"
                         await replay_temporal_history(
-                            await client.get_workflow_handle(handle.run_id).fetch_history()
+                            await client.get_workflow_handle(handle.run_id).fetch_history(),
+                            namespace=client.namespace,
                         )
                 finally:
                     await assembly.aclose(wait_timeout=30)

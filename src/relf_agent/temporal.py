@@ -517,14 +517,14 @@ class TemporalEngine:
                 ):
                     raise DefinitionMismatch("Original descendant control binding changed")
                 text(binding["target_execution_epoch"], "Execution epoch")
-                await self._view(
+                observed = await self._view(
                     run_id, "status", _execution_epoch=binding["target_execution_epoch"]
                 )
                 await _recheck(self, client, scope, binding["namespace"], policy)
             else:
-                await self._view(run_id, "status")
+                observed = await self._view(run_id, "status")
         else:
-            await self._view(run_id, "status")
+            observed = await self._view(run_id, "status")
             client, scope, release = self.client, asdict(self.scope), self.release
             binding = await self._guard(kind, command_id, run_id, payload)
             if binding is not None:
@@ -533,7 +533,7 @@ class TemporalEngine:
                 binding = scoped_binding(
                     binding, {"scope": scope, "kind": kind, "target": run_id}, client.namespace
                 )
-                await self._view(
+                observed = await self._view(
                     run_id, "status", _execution_epoch=binding["target_execution_epoch"]
                 )
                 from .temporal_session_activities import namespace_id
@@ -566,9 +566,19 @@ class TemporalEngine:
                     execution_epoch=None if binding is None else binding["target_execution_epoch"],
                 )
             else:
-                receipt = await handle.execute_update(
-                    "command", {"command_id": command_id, "payload": payload}
-                )
+                request = {"command_id": command_id, "payload": payload}
+                if (
+                    kind == "approve"
+                    and isinstance(payload["action_id"], str)
+                    and isinstance(payload["digest"], str)
+                    and any(
+                        pending.get("action_id") == payload["action_id"]
+                        and pending.get("digest") == payload["digest"]
+                        for pending in observed.get("pending", [])
+                    )
+                ):
+                    request["observed_pending_approval"] = True
+                receipt = await handle.execute_update("command", request)
         except sdk[1] as exc:
             cause = exc.cause
             if isinstance(cause, sdk[4]):

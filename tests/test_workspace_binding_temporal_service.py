@@ -140,7 +140,8 @@ def test_actual_fixed_workspace_member_roots_approval_restart_and_history(tmp_pa
                     else:
                         assert done.result["text"] == ("alpha" if kind == "agent" else "beta")
                     await replay_temporal_history(
-                        await client.get_workflow_handle(handle.run_id).fetch_history()
+                        await client.get_workflow_handle(handle.run_id).fetch_history(),
+                        namespace=client.namespace,
                     )
             finally:
                 await assembly.aclose(wait_timeout=30)

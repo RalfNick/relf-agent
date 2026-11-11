@@ -59,7 +59,8 @@ def test_session_conversation_and_turn_replay_on_actual_service():
                 from relf_agent.temporal_session_state import workflow_id
 
                 await replay_temporal_history(
-                    await client.get_workflow_handle(workflow_id(session.ref.key)).fetch_history()
+                    await client.get_workflow_handle(workflow_id(session.ref.key)).fetch_history(),
+                    namespace=client.namespace,
                 )
         finally:
             await runtime.aclose()

@@ -241,7 +241,8 @@ def test_actual_declared_approval_expiry_survives_worker_absence_and_rejects_lat
             )
             assert (await cursor.fetchone())[0] == 0
             await replay_temporal_history(
-                await client.get_workflow_handle(handle.run_id).fetch_history()
+                await client.get_workflow_handle(handle.run_id).fetch_history(),
+                namespace=client.namespace,
             )
         finally:
             await current.aclose(wait_timeout=15)
@@ -301,7 +302,8 @@ def test_actual_declared_approval_before_expiry_survives_owned_restart(tmp_path)
             )
             assert await cursor.fetchall() == [(1,)]
             await replay_temporal_history(
-                await client.get_workflow_handle(handle.run_id).fetch_history()
+                await client.get_workflow_handle(handle.run_id).fetch_history(),
+                namespace=client.namespace,
             )
         finally:
             await current.aclose(wait_timeout=15)
@@ -347,7 +349,8 @@ def test_actual_declared_deadline_and_close_preserve_late_original_model_ack(tmp
             assert raw["budget"]["reserved"] == 0 and raw["budget"]["spent"] == 1
             assert raw["manifest"]["runtime_profile"] == profile.identity
             await replay_temporal_history(
-                await client.get_workflow_handle(handle.run_id).fetch_history()
+                await client.get_workflow_handle(handle.run_id).fetch_history(),
+                namespace=client.namespace,
             )
         finally:
             release.set()
