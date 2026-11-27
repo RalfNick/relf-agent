@@ -12,7 +12,7 @@ sources: [docs/model-adapters.md, docs/managed-tools.md, docs/mcp-http.md, docs/
 | --- | --- | --- |
 | Python 业务函数 | `ToolRegistry.tool` / `register_function` | 参数 Schema、效果类别、版本、审批和核验 |
 | MCP 工具服务 | `MCPToolSource` + stdio / HTTP Transport | 选中的工具、固定目标、凭据、策略与关闭 |
-| 业务 HTTP JSON 接口 | `HTTPToolSource` | 固定 URL、POST／GET、Schema、响应限制与效果语义 |
+| 业务 HTTP JSON 接口 | `HTTPToolSource` | 固定 URL、GET／POST／PUT／PATCH、Schema、响应限制与效果语义 |
 | 可信本地 CLI | `CLIToolSource` | 固定 argv、JSON 输入输出、环境与进程生命周期 |
 | 文件资料 | Workspace 与受管理文件工具 | 固定根目录、相对路径、Scope 与读取额度 |
 | 可复用操作说明 | Skill Catalog 与受管理加载 | 允许的技能、正文版本、来源与工具权限 |
@@ -60,7 +60,7 @@ relf --db .ralf/runs.sqlite \
 
 - **幂等写入：** 下游必须真正接受并按稳定效果键去重，不能只在框架中声明一个类别。
 - **可查询写入：** 由 SDK 提供能查询原效果的 reconciler，核验不能隐式重做原操作。
-- **HTTP：** 固定 JSON POST／GET 入口；业务 URL、方法和请求头不由模型动态提供。它不是通用浏览器或任意 REST 代理。
+- **HTTP：** 固定 GET 查询或 POST／PUT／PATCH JSON 入口；业务 URL、方法和请求头不由模型动态提供。它不是通用浏览器或任意 REST 代理。
 - **CLI：** 固定程序与 argv、不隐式使用 shell。CLI 进程管理本身不是沙箱隔离。
 - **MCP HTTP：** 使用已实现的 JSON／POST SSE 子集；OAuth、resources、prompts、tasks 等不能从“支持工具调用”推断获得。
 
@@ -96,11 +96,45 @@ async def build_search_tools():
     return tools, source
 ```
 
-`{"query": "a b", "tags": ["a&b", "中文"]}` 编码为 `q=a+b&tag=a%26b&tag=%E4%B8%AD%E6%96%87`。可选映射参数缺省时不发送；列表变为重复参数。GET 接受字符串、有限数字、布尔值及非空标量列表，拒绝 null、对象、嵌套／空列表和未映射的实际参数；POST 不接受 `query_parameters`。
+`{"query": "a b", "tags": ["a&b", "中文"]}` 编码为 `q=a+b&tag=a%26b&tag=%E4%B8%AD%E6%96%87`。可选映射参数缺省时不发送；列表变为重复参数。GET 接受字符串、有限数字、布尔值及非空标量列表，拒绝 null、对象、嵌套／空列表和未映射的实际参数；POST、PUT 和 PATCH 都不接受 `query_parameters`。
 
 固定 URL 不含凭据、查询或 fragment；模型不能改变 host、path、方法或头。GET 不发送正文，原 JSON 输入和编码后查询各自受 `max_input_bytes` 限制；不要把秘密放入会被服务记录的查询参数。Source 不跟随重定向或自动重试，成功响应须为有界的有限 UTF-8 JSON。
 
 直接注册只借用 Source。应用持有返回的 source，先排空实际执行并关闭 Engine／Runtime，再 `await source.aclose()`；Profile 使用异步 `RuntimeBuilder.abuild`／`TemporalRuntimeBuilder.abuild` 的 `tools/http-json` 工厂管理 owned Source。GET 不自动授予只读权限或免审批，仍使用原 ToolPolicy。完整 JSON／TOML 声明、效果与关闭边界见[HTTP 工具指南](repo:docs/http-tools.md)。
+
+## 固定 PUT／PATCH 与空 204
+
+写入方法由宿主固定。POST（默认）、PUT 和 PATCH 发送有字节上限的 JSON 请求体。显式设置 `allow_empty_204=True` 时，空的 HTTP 204 转为 JSON `null`，然后照常校验输出 Schema。空 200、可观察到的非法正文或错误的 204 framing 仍会失败。下面只声明 Source 与策略，示例域名不发请求。
+
+```python
+from relf_agent import HTTPToolSource, ToolDescriptor, ToolPolicy
+
+ticket_status = HTTPToolSource(
+    ToolDescriptor(
+        "set_ticket_status", "Set a ticket status",
+        {
+            "type": "object",
+            "properties": {
+                "status": {"enum": ["resolved", "open"]},
+                "effect_key": {"type": "string"},
+            },
+            "required": ["status", "effect_key"],
+            "additionalProperties": False,
+        },
+        output_schema={"type": "null"},
+    ),
+    "https://your-business.example/tickets/INC-001",
+    version="ticket-status-v1",
+    method="PATCH",
+    allow_empty_204=True,
+)
+ticket_policy = ToolPolicy(
+    "1", effect="idempotent_write", requires_approval=True,
+    effect_key_argument="effect_key",
+)
+```
+
+当接收端确实使用稳定的 `effect_key` 去重时，将上面的策略作为 `policies={"set_ticket_status": ticket_policy}` 传给 `register_tool_source`。SDK 注入原 effect key，调用者只填写 `status`。HTTP 方法、204 或超时本身都不能证明写入结果。出现不确定结果时检查原 Run／Action 和下游状态，按[审批与恢复](/zh/docs/recovery/)处理。JSON／TOML 的 `tools/http-json` 声明使用 `method` 与 `allow_empty_204` 字段。完整配置与关闭说明见[HTTP 工具](repo:docs/http-tools.md)。
 
 ## Workspace、Skills 与 Sandbox
 

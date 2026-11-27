@@ -3,7 +3,7 @@ title: API & CLI reference
 description: Find common Local Agent, Runtime, Session and CLI signatures, return values and recovery contracts.
 locale: en
 slug: api-reference
-sources: [docs/api-reference.md, docs/agent-api.md, docs/session-api.md, docs/user-input.md, docs/sdk-model-tools.md, docs/recovery-guide.md, docs/runtime-assembly.md, docs/getting-started.md, docs/agent-stream-updates.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/node-adapter-contracts.md, docs/http-tools.md]
+sources: [docs/api-reference.md, docs/agent-api.md, docs/session-api.md, docs/user-input.md, docs/sdk-model-tools.md, docs/recovery-guide.md, docs/runtime-assembly.md, docs/getting-started.md, docs/agent-stream-updates.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/node-adapter-contracts.md, docs/http-tools.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md, docs/close-diagnostics.md]
 ---
 
 This is a curated reference for the common Local path, checked against SDK `0.1.0a8`. It is not an exhaustive generated API listing. Start with the [application tutorial](/en/docs/app-tutorial/) for a complete program; use [models and tools](/en/docs/models-tools/) for provider setup. Temporal and optional backends have separate contracts in [operations](/en/docs/operations/).
@@ -176,7 +176,10 @@ relf send-input --help
 | `NodeExecutorSpec` / `NodeExecutorRegistry.register(spec, component)` | Explicit effect, input/config/output schemas, version, approval and cost; component supplies a nonempty finite JSON object identity and async execute; async reconcile is required for queryable_write and optional for other effects |
 | `execute(input, config, context)` | Complete finite JSON input, separate object config and original InvocationContext; reconcile returns EffectObservation or None, with `EffectObservation(None)` confirming JSON null |
 | `workflow_executors` | SDK argument on LocalEngine/TemporalRuntime and a component role in Local/Temporal Profiles; default adapter `identity` |
-| `HTTPToolSource(method="GET", query_parameters=...)` | Fixed endpoint, argument-name mapping and original policy; [integration example](/en/docs/integrations/) |
+| `HTTPToolSource(method=..., query_parameters=..., allow_empty_204=False)` | Fixed POST/PUT/PATCH JSON or GET queries. Empty 204 responses are opt-in and still pass output schema validation. See the [integration examples](/en/docs/integrations/) |
+| `FanOutDAGPlanner` | Initial DAG with stable index keys and an optional reducer member. See the [workflow examples](/en/docs/workflows/) |
+| `BoundedLoopPolicy` | Select it as both Planner and PlanVerifier. Each round consumes adopted results only. See the [workflow examples](/en/docs/workflows/) |
+| `CloseIncomplete.diagnostics` | Inspect fields including `schema_version`, `stage`, `ownership`, `blockers` and `retry_action`. See [shutdown and retry](/en/docs/operations/) |
 | `components.stream_updates` | Four bounded settings on adapter `bounded`; [configuration and observation](/en/docs/operations/) |
 | `AdapterContractSuite(role="node-executor")` | core N01–N10; no default execution or certification for missing controls; [CLI and fixture](/en/docs/testing/) |
 

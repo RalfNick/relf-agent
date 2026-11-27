@@ -19,7 +19,7 @@ This guide pins the **0.1.0a8** source of Relf-Agent at `RalfNick/relf-agent`. I
 ```bash
 git clone https://github.com/RalfNick/relf-agent.git
 cd relf-agent
-git checkout 4bb46fe7a8935e6d13962a6c34e02519122c4c53
+git checkout 6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef
 git rev-parse HEAD
 python3 -m venv .venv
 source .venv/bin/activate
@@ -28,9 +28,9 @@ relf --version
 python -m pip check
 ```
 
-This documentation baseline is SDK **0.1.0a8**, commit `4bb46fe7a8935e6d13962a6c34e02519122c4c53`, verified on 2026-11-09. The checkout command pins it; `relf --version` should show `0.1.0a8`. The base dependencies include `httpx` and `jsonschema`. Newer source may differ; keep the original SDK and configuration for old runs.
+This documentation baseline is SDK **0.1.0a8**, commit `6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef`, verified on 2026-11-27. The checkout command pins it; `relf --version` should show `0.1.0a8`. The base dependencies include `httpx` and `jsonschema`. Newer source may differ; keep the original SDK and configuration for old runs.
 
-> This site pins the public development branch `codex/callable-preview-fixes`, including HTTP GET, stream policy configuration and managed async nodes. That source has not merged into main and is not a new public package release. Maintenance retains the a8 base version: also check `git rev-parse HEAD`, because `relf --version` alone cannot identify capabilities. The original `0.1.0a8` archive, recommended private combination and individual validation wheels retain their separate scopes and do not contain every increment. Consult the [delivery record at this fixed source (Chinese)](repo:docs/current-delivery.md); the [current entry on main (Chinese)](current-delivery:docs/current-delivery.md) may lag development changes. This page adds no platform, live-model or independent-adoption qualification. The [historical a2 archive](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a2) retains its evidence. Keep environments separate: old Runs, History and callable identity do not migrate automatically.
+> This site pins the public development branch `codex/callable-preview-fixes`, including fixed HTTP JSON tools, managed async nodes, bounded fan-out and iteration. That source has not merged into main and is not a new public package release. Maintenance retains the a8 base version: also check `git rev-parse HEAD`, because `relf --version` alone cannot identify capabilities. The original `0.1.0a8` archive, recommended private combination and individual validation wheels retain their separate scopes and do not contain every increment. Consult the [delivery record at this fixed source (Chinese)](repo:docs/current-delivery.md); the [current entry on main (Chinese)](current-delivery:docs/current-delivery.md) may lag development changes. This page adds no platform, live-model or independent-adoption qualification. The [historical a2 archive](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a2) retains its evidence. Keep environments separate: old Runs, History and callable identity do not migrate automatically.
 
 If you have a local wheel, install it in a virtual environment with `python -m pip install /actual/path/package.whl`. Verify its source and version.
 

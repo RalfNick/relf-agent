@@ -1,7 +1,7 @@
 {
   "url": "https://github.com/RalfNick/relf-agent",
-  "ref": "4bb46fe7a8935e6d13962a6c34e02519122c4c53",
+  "ref": "6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef",
   "sdkVersion": "0.1.0a8",
-  "verifiedAt": "2026-11-09",
+  "verifiedAt": "2026-11-27",
   "publishedRef": "refs/heads/codex/callable-preview-fixes"
 }

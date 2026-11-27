@@ -36,7 +36,8 @@ Complete the [offline quickstart](/en/docs/quickstart/) first. It uses Python 3.
 
 - **A lighter application entry:** start with `Agent(model=..., tools=...)`, then wait, observe and control through AgentRun. Shared Runtimes retain original resource ownership. See [models and tools](/en/docs/models-tools/).
 - **Continuous application development:** generated `agent_app.journey`/`customize` connects Sessions, RAG, Facts, Workflows and component replacement. See the [application tutorial](/en/docs/app-tutorial/).
-- **Fixed external queries:** HTTPToolSource adds host-selected GET and parameter mapping while retaining policies, approvals and effect reconciliation. See [integrations](/en/docs/integrations/).
+- **Fixed HTTP business endpoints:** Map GET parameters for reads or select POST, PUT or PATCH for JSON writes. Approval and effect reconciliation follow the original policy. See [integrations](/en/docs/integrations/).
+- **Fan out a batch or iterate within a limit:** Expand a list into bounded parallel work, optionally aggregate adopted results, or check results one round at a time. See [workflows](/en/docs/workflows/).
 - **Complete JSON async business nodes:** `GraphNode(executor=...)` receives complete input and separate config. Local and explicitly enabled stateless Temporal subsets retain the original execution protocol. See [workflows](/en/docs/workflows/).
 - **Bounded observation and adapter checks:** `subscribe_events`/`stream_updates` use original cursors; JSON/TOML can select display policy. `node-executor/core` supplies N01–N10 checks with no default execution. See [runtime configuration](/en/docs/operations/) and [testing](/en/docs/testing/).
 - **A separately installed documents assistant:** query local Markdown/TXT, inspect sources and approve report saves. The current application depends on a frozen private SDK combination; review its [installation prerequisites](/en/docs/app-tutorial/) first.

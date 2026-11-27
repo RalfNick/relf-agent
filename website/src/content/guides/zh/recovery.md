@@ -3,7 +3,7 @@ title: 审批与恢复
 description: 检查原操作、保存人工决定，并根据真实业务证据恢复原 Run。
 locale: zh
 slug: recovery
-sources: [docs/recovery-guide.md, docs/getting-started.md, docs/concepts.md, docs/agent-api.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/local-documents-assistant.md]
+sources: [docs/recovery-guide.md, docs/getting-started.md, docs/concepts.md, docs/agent-api.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/local-documents-assistant.md, docs/close-diagnostics.md]
 ---
 
 ## 先观察原任务
@@ -109,6 +109,6 @@ CLI 在业务命令后检查同步关闭的完成证据；关闭失败或非 Non
 
 受管理 executor 节点仍恢复原 Action 和效果证据。输出 Schema 失败可能发生在真实回执与额度结算已保存之后；这不授权重新执行业务写入。`queryable_write` 无证据时保留核验等待，`idempotent_write` 仍依赖下游实际去重。详见[节点恢复](repo:docs/managed-async-nodes.md)。
 
-Temporal 容量拒绝、未知效果和已结束状态是不同事实；检查原节点／子 Run、`handler_not_started`、Journal、ACK 及真实处理器退出证据，再推进原任务。默认 16 个 owner 槽不提供跨 Run 排队，不能通过更换 ID 修复容量不足或丢失回执。见[Temporal 节点](repo:docs/temporal-managed-nodes.md)。
+新的默认 Temporal owner 遇到明确的未启动容量拒绝时，由原 History 等待并推进同一 Action。检查 `node_capacity_waiting`、原子 Run、Journal、ACK 和实际处理器退出证据。只有原 History 能识别可等待的拒绝，超时或未知结果按原控制协议处理。关闭未完成时，按 `CloseIncomplete.diagnostics` 保留原实例并重试关闭。详见[容量协议](repo:docs/temporal-managed-nodes.md)及[关闭诊断](repo:docs/close-diagnostics.md)。
 
 本地文档助手等人工终端预览将 ANSI／OSC 和 Unicode 格式控制显示为可见转义，批准仍绑定原始正文、路径和摘要；不要把屏幕转义文字作为替代正文提交。独立 approve 只保存决定，实际文件应在恢复原任务后核对。见[本地资料助手](repo:docs/local-documents-assistant.md)。

@@ -36,7 +36,8 @@ Relf-Agent 的源码仓库为 `RalfNick/relf-agent`。本站教程固定 SDK **0
 
 - **更轻的应用入口：** 从 `Agent(model=..., tools=...)` 开始，使用 AgentRun 等待、观察与控制；共享 Runtime 保留原资源归属。见[模型与工具](/zh/docs/models-tools/)。
 - **连续应用开发：** 生成的 `agent_app.journey`／`customize` 连接 Session、RAG、Facts、Workflow 及组件替换。见[连续教程](/zh/docs/app-tutorial/)。
-- **固定外部查询：** HTTPToolSource 增加宿主固定 GET 与参数映射，仍保留策略、审批和效果核验。见[集成](/zh/docs/integrations/)。
+- **固定 HTTP 业务接口：** 为只读查询配置 GET 参数映射，为 JSON 写入固定 POST、PUT 或 PATCH。审批和效果核验由原策略控制。见[集成](/zh/docs/integrations/)。
+- **分发一批任务或有限迭代：** 把列表展开为有界并行任务，按需汇总已采纳结果，或在明确轮数内逐轮检查结果。见[编排](/zh/docs/workflows/)。
 - **完整 JSON 异步业务节点：** `GraphNode(executor=...)` 接收完整输入与独立配置；Local 及显式无会话 Temporal 子集复用原执行协议。见[工作流](/zh/docs/workflows/)。
 - **有界观察与接入验证：** `subscribe_events`／`stream_updates` 使用原游标，展示策略可由 JSON／TOML 选择；`node-executor/core` 提供默认不执行的 N01–N10 检查。见[运行配置](/zh/docs/operations/)与[测试](/zh/docs/testing/)。
 - **单独安装的文档助手：** 查询本地 Markdown／TXT、核对来源、批准后保存报告；当前应用依赖冻结私有 SDK 组合。安装前先看[应用前提](/zh/docs/app-tutorial/)。

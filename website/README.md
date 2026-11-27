@@ -131,7 +131,7 @@ Pagefind 仍用于构建时提取正文，原分块产物和严格错误补丁�
 
 修改仓库 URL 或 Markdown 链接转换配置后，先运行 `npm exec -- astro sync --force` 清除内容层缓存，再执行 `npm run build`。共享配置变化可能不会使已缓存的 Markdown 链接失效；构建检查会拒绝旧仓库地址，避免仅部分页面使用新链接。
 
-`npm run docs:examples` 需要 Python 3.12 和 SDK 基础依赖（先在虚拟环境安装 SDK）。脚本在临时目录导出固定提交的 SDK，直接提取两种语言的教程代码，验证模型示例改输出 Schema 后的新命令身份、重放、Session、输入、离线应用测试和混合检索。真实模型示例只替换成确定性 Provider 验证装配；不会运行付费模型／Embedding 探针。当前新增受管理节点的跨进程审批／重放、完整 JSON identity Profile、节点 N01–N10 默认未运行与离线参考、HTTP GET 注册和 TOML 展示策略检查；HTTP 检查只做声明与注册，不访问实际服务。独立资料助手依赖私有精确 SDK，网站仅提供安装前提与操作说明，不在该公开源码教程门禁中调用真实模型。完整验证记录见 reviews。
+`npm run docs:examples` 需要 Python 3.12 和 SDK 基础依赖（先在虚拟环境安装 SDK）。脚本在临时目录导出固定提交的 SDK，直接提取两种语言的教程代码，验证模型示例改输出 Schema 后的新命令身份、重放、Session、输入、离线应用测试和混合检索。真实模型示例只替换成确定性 Provider 验证装配；不会运行付费模型／Embedding 探针。教程还覆盖受管理节点、列表分发与有限迭代的跨进程审批和重放、identity Profile、节点 N01–N10 参考、HTTP GET／PATCH 注册和 TOML 展示策略。HTTP 示例只验证声明与注册。独立资料助手依赖私有精确 SDK，网站仅提供安装前提与操作说明，不在该公开源码教程门禁中调用真实模型。完整验证记录见 reviews。
 
 `npm run docs:check` 通过 `git show <repository.json ref>:<sources 路径>` 读取每篇 frontmatter 声明的技术源，始终核对固定教程基线；当前工作树的后续维护不会改变这份来源快照。检查需要包含该提交与文件对象的完整 checkout；对象缺失时明确失败，不回退到工作树，也不自动联网获取。
 

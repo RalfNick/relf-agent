@@ -3,7 +3,7 @@ title: Testing & evaluation
 description: Run an offline application regression, check model protocols, and separate fixture results from live task quality.
 locale: en
 slug: testing
-sources: [docs/sdk-model-tools.md, docs/business-evaluation.md, docs/task-evaluation.md, docs/planning-evaluation.md, docs/agent-api.md, docs/completion-verification.md, docs/agent-stream-updates.md, docs/managed-tools.md, docs/node-adapter-contracts.md, docs/adapter-contracts.md]
+sources: [docs/sdk-model-tools.md, docs/business-evaluation.md, docs/task-evaluation.md, docs/planning-evaluation.md, docs/agent-api.md, docs/completion-verification.md, docs/agent-stream-updates.md, docs/managed-tools.md, docs/node-adapter-contracts.md, docs/adapter-contracts.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md, docs/http-tools.md]
 ---
 
 Install SDK `0.1.0a8` using [quickstart](/en/docs/quickstart/) and activate that Python environment first. The offline examples below need no model key, network service or pytest. They were checked against the pinned maintenance source with base version a8.
@@ -237,6 +237,10 @@ After the existing offline regressions on this page, check these maintenance cap
 - Adapter failures: inspect business results, actual handler completion and resource cleanup separately. Keep original cleanup/leases after a failed close; do not create substitute requests after a return-value validation failure.
 
 These checks validate documented examples and selected execution contracts, not the full SDK/platform, independent adoption or model task quality. Website tutorials install the fixed source; private-candidate acceptance remains tied to its exact version.
+
+## Verify new workflow and HTTP integrations
+
+Run the [two offline workflow examples](/en/docs/workflows/). Check stable fan-out indices, the loop stopping condition, and calls, receipts and spend on the same Run through approval, restart and replay. For your own HTTP write service, use an isolated environment to verify downstream deduplication with the same effect key, recovery of the original work after a lost response, and schema validation of an empty 204. Validate Worker recovery and History replay separately on a real Temporal Service.
 
 ## Check custom async nodes
 

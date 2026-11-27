@@ -3,7 +3,7 @@ title: Runtime & deployment
 description: Choose Local or Temporal and manage versioned configuration, execution allowances, observation and resource lifetimes.
 locale: en
 slug: operations
-sources: [docs/runtime-assembly.md, docs/agent-api.md, docs/agent-limits.md, docs/temporal-execution.md, docs/recovery-guide.md, docs/agent-stream-updates.md, docs/temporal-managed-nodes.md]
+sources: [docs/runtime-assembly.md, docs/agent-api.md, docs/agent-limits.md, docs/temporal-execution.md, docs/recovery-guide.md, docs/agent-stream-updates.md, docs/temporal-managed-nodes.md, docs/close-diagnostics.md]
 ---
 
 ## Choose an execution backend
@@ -79,6 +79,12 @@ At shutdown, stop new admission, finish or cancel and await your execution tasks
 
 Backups need execution records, selected session/fact/knowledge/artifact stores and business-effect evidence. Copying one idle database file does not establish complete application recovery. See the [recovery guide (Chinese)](repo:docs/recovery-guide.md) for concrete procedures.
 
+### Inspect shutdown and retry
+
+When catching `CloseIncomplete`, read `exc.diagnostics`. It reports `authority`, `stage`, `ownership` and counts by blocker kind. Stages include `handler_drain`, `end_ack` and `resource_close`. The `retry_action` says to retain the original instance and retry close. Once the actual blocker clears, retry `aclose()` on that instance and event loop. An `unknown` value means the source did not supply that stage.
+
+CLI JSON stderr can include the same `diagnostics`. Text mode shows the stage and retry instruction. After exit code 2, inspect the original Run and receipt before taking another step. Use the original Snapshot and receipts to determine the business outcome. See [close diagnostics (Chinese)](repo:docs/close-diagnostics.md).
+
 ## Observe events and reconnect with Agent
 
 In a separate directory with the fixed maintenance source installed, save `observe_agent.py` and run `python observe_agent.py`. This complete offline example submits and waits, reads one durable event, continues from its delivered cursor, then closes and reopens the same database to reconnect.
@@ -135,7 +141,7 @@ Return to the **fixed framework checkout root** used for installation, keep its 
 
 ```bash
 mkdir ../stream-app
-git show 4bb46fe7a8935e6d13962a6c34e02519122c4c53:examples/stream_updates.py > ../stream-app/stream_updates.py
+git show 6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef:examples/stream_updates.py > ../stream-app/stream_updates.py
 cd ../stream-app
 python stream_updates.py --db .ralf/stream-example.sqlite --command-id stream-1
 python stream_updates.py --db .ralf/stream-example.sqlite --command-id stream-1

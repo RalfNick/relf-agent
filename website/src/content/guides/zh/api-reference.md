@@ -3,7 +3,7 @@ title: API 与 CLI 参考
 description: 查询常用 Local Agent、Runtime、Session 和 CLI 的签名、返回值与恢复契约。
 locale: zh
 slug: api-reference
-sources: [docs/api-reference.md, docs/agent-api.md, docs/session-api.md, docs/user-input.md, docs/sdk-model-tools.md, docs/recovery-guide.md, docs/runtime-assembly.md, docs/getting-started.md, docs/agent-stream-updates.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/node-adapter-contracts.md, docs/http-tools.md]
+sources: [docs/api-reference.md, docs/agent-api.md, docs/session-api.md, docs/user-input.md, docs/sdk-model-tools.md, docs/recovery-guide.md, docs/runtime-assembly.md, docs/getting-started.md, docs/agent-stream-updates.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/node-adapter-contracts.md, docs/http-tools.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md, docs/close-diagnostics.md]
 ---
 
 本页精选常用 Local 入口，对照 SDK `0.1.0a8` 核验，不是完整的自动生成 API 列表。完整程序从[连续应用教程](/zh/docs/app-tutorial/)开始；Provider 装配见[模型与工具](/zh/docs/models-tools/)。Temporal 和可选后端的独立契约见[运行与部署](/zh/docs/operations/)。
@@ -176,7 +176,10 @@ relf send-input --help
 | `NodeExecutorSpec`／`NodeExecutorRegistry.register(spec, component)` | 显式 effect、input/config/output Schema、版本、审批与 cost；组件提供非空有限 JSON 对象 identity 和 async execute；queryable_write 必须有 async reconcile，其他效果类别可选 |
 | `execute(input, config, context)` | 完整有限 JSON 输入、独立对象配置、原 InvocationContext；`reconcile` 返回 EffectObservation 或 None，`EffectObservation(None)` 表示已确认 JSON null |
 | `workflow_executors` | LocalEngine／TemporalRuntime 的 SDK 参数，以及 Local／Temporal Profile 的组件角色；默认 adapter 为 `identity` |
-| `HTTPToolSource(method="GET", query_parameters=...)` | 固定端点、参数名映射和原策略；完整[集成示例](/zh/docs/integrations/) |
+| `HTTPToolSource(method=..., query_parameters=..., allow_empty_204=False)` | 固定 POST／PUT／PATCH JSON 或 GET 查询。空 204 须显式接受且仍校验输出 Schema。见[集成示例](/zh/docs/integrations/) |
+| `FanOutDAGPlanner` | 初始 DAG 为每项分配稳定索引键，支持可选汇总成员。见[编排示例](/zh/docs/workflows/) |
+| `BoundedLoopPolicy` | 同时选择 Planner 与 PlanVerifier，每轮只消费已采纳结果。见[编排示例](/zh/docs/workflows/) |
+| `CloseIncomplete.diagnostics` | 读取 `schema_version`、`stage`、`ownership`、`blockers` 和 `retry_action` 等。见[关闭与重试](/zh/docs/operations/) |
 | `components.stream_updates` | adapter `bounded` 的四个有界字段；[配置与观察](/zh/docs/operations/) |
 | `AdapterContractSuite(role="node-executor")` | core N01–N10；默认不执行、缺少控制不认证；[CLI 与 fixture](/zh/docs/testing/) |
 

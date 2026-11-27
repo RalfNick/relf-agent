@@ -136,6 +136,8 @@ python -m agent_app query --query 'pool timeout' --command-id answer-first
 
 应依次得到 `knowledge_committed`、`index_call_completed`，以及包含 `grounded=true` 和 `runbook` 版本／来源的查询结果。修改 `agent_app/runtime.py` 可替换检索组合。默认是 HashEmbedding＋词法候选＋RRF，保留融合后的顺序；散列向量只是词法接入基线，不是语义模型。索引失败不回滚摄取，需显式重试索引。更新文档时使用当前 expected version 和新命令 ID 摄取，再次索引，并以新 ID 查询。
 
+来源可能在异步检索途中到期。固定源码会在向应用交付已选结果前再次检查到期时间。遇到过期错误，核对原作用域、命名空间和来源有效期，再重新摄取或查询有效来源。见[混合检索](repo:docs/hybrid-retrieval.md)。
+
 ### 显式验证语义 Embedding 端点
 
 以下可选完整探针会发送真实 HTTP 请求，可能产生供应商费用。通过凭据管理方式设置代码中的四个环境变量，选择兼容 float `/embeddings` 的端点和型号实际维度。保存为 `semantic_probe.py`，运行 `python semantic_probe.py`：

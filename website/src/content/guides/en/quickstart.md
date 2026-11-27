@@ -15,7 +15,7 @@ In a terminal, create a virtual environment and install:
 ```bash
 git clone https://github.com/RalfNick/relf-agent.git
 cd relf-agent
-git checkout 4bb46fe7a8935e6d13962a6c34e02519122c4c53
+git checkout 6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e .

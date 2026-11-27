@@ -12,7 +12,7 @@ sources: [docs/model-adapters.md, docs/managed-tools.md, docs/mcp-http.md, docs/
 | --- | --- | --- |
 | Python business function | `ToolRegistry.tool` / `register_function` | Argument schema, effects, version, approval and reconciliation |
 | MCP tool service | `MCPToolSource` with stdio or HTTP transport | Selected tools, fixed targets, credentials, policies and cleanup |
-| Business HTTP JSON endpoint | `HTTPToolSource` | Fixed URL, POST/GET, schemas, response bounds and effect semantics |
+| Business HTTP JSON endpoint | `HTTPToolSource` | Fixed URL, GET/POST/PUT/PATCH, schemas, response bounds and effect semantics |
 | Trusted local CLI | `CLIToolSource` | Fixed argv, JSON input/output, environment and process lifetime |
 | File references | Workspace and managed file tools | Fixed root, relative paths, scope and read limits |
 | Reusable operating instructions | Skill catalogs and managed loading | Allowed skills, versioned content, sources and tool permissions |
@@ -60,7 +60,7 @@ The sample business service deduplicates with the framework-injected `effect_key
 
 - **Idempotent writes:** the downstream system must genuinely accept and deduplicate the stable effect key. Declaring a category alone is insufficient.
 - **Queryable writes:** provide a reconciler through the SDK to query the original effect. Reconciliation must not silently execute the operation again.
-- **HTTP:** a fixed JSON POST/GET boundary, with no model-selected URL, method or headers. This is not a general browser or arbitrary REST proxy.
+- **HTTP:** fixed GET queries or POST, PUT and PATCH with JSON bodies. The host sets the endpoint, method and headers.
 - **CLI:** a fixed program and argv, with no implicit shell. Process management alone does not provide sandbox isolation.
 - **MCP HTTP:** the implemented JSON/POST SSE subset does not imply OAuth, resources, prompts or tasks support.
 
@@ -96,11 +96,45 @@ async def build_search_tools():
     return tools, source
 ```
 
-`{"query": "a b", "tags": ["a&b", "中文"]}` becomes `q=a+b&tag=a%26b&tag=%E4%B8%AD%E6%96%87`. Missing optional mapped arguments are omitted; lists become repeated parameters. GET accepts strings, finite numbers, booleans and nonempty scalar lists. It rejects null, objects, nested/empty lists and unmapped actual arguments. POST rejects `query_parameters`.
+`{"query": "a b", "tags": ["a&b", "中文"]}` becomes `q=a+b&tag=a%26b&tag=%E4%B8%AD%E6%96%87`. Missing optional mapped arguments are omitted; lists become repeated parameters. GET accepts strings, finite numbers, booleans and nonempty scalar lists. It rejects null, objects, nested/empty lists and unmapped actual arguments. POST, PUT and PATCH reject `query_parameters`.
 
 The fixed URL contains no credentials, query or fragment. Models cannot change its host, path, method or headers. GET sends no body; the original JSON input and encoded query each obey `max_input_bytes`. Keep secrets out of query parameters that services may log. The Source follows no redirects or automatic retries; successful responses must be bounded finite UTF-8 JSON.
 
 Direct registration borrows the Source. Retain the returned source, drain actual execution and close Engine/Runtime before `await source.aclose()`. Profile assembly uses `tools/http-json` with async `RuntimeBuilder.abuild`/`TemporalRuntimeBuilder.abuild` to own Sources. GET does not automatically grant read-only permission or waive approval: the original ToolPolicy still applies. See the [HTTP guide (Chinese)](repo:docs/http-tools.md) for complete JSON/TOML, effect and cleanup contracts.
+
+## Fixed PUT/PATCH and empty 204 responses
+
+The host fixes the method. POST (the default), PUT and PATCH send a byte-bounded JSON body. With `allow_empty_204=True`, an empty HTTP 204 becomes JSON `null` and still goes through output schema validation. An empty 200, an observed invalid body, or invalid 204 framing still fails. This example only declares the source and policy.
+
+```python
+from relf_agent import HTTPToolSource, ToolDescriptor, ToolPolicy
+
+ticket_status = HTTPToolSource(
+    ToolDescriptor(
+        "set_ticket_status", "Set a ticket status",
+        {
+            "type": "object",
+            "properties": {
+                "status": {"enum": ["resolved", "open"]},
+                "effect_key": {"type": "string"},
+            },
+            "required": ["status", "effect_key"],
+            "additionalProperties": False,
+        },
+        output_schema={"type": "null"},
+    ),
+    "https://your-business.example/tickets/INC-001",
+    version="ticket-status-v1",
+    method="PATCH",
+    allow_empty_204=True,
+)
+ticket_policy = ToolPolicy(
+    "1", effect="idempotent_write", requires_approval=True,
+    effect_key_argument="effect_key",
+)
+```
+
+When the receiving service deduplicates the stable `effect_key`, pass `policies={"set_ticket_status": ticket_policy}` to `register_tool_source`. The SDK injects the original effect key and the caller supplies only `status`. The method, a 204, or a timeout alone gives no proof of the business effect. For an uncertain outcome, inspect the original Run, Action and downstream state using [approval and recovery](/en/docs/recovery/). For JSON/TOML, set `method` and `allow_empty_204` in a `tools/http-json` declaration. See the [HTTP tool guide (Chinese)](repo:docs/http-tools.md) for configuration and close behavior.
 
 ## Workspaces, skills and sandboxes
 

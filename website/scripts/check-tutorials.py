@@ -350,6 +350,35 @@ print("HTTP configuration PASS; no service request")
     )
     assert "HTTP configuration PASS" in execute(http_probe, directory / "http_config.py", env)
 
+    write_code = next(
+        code for code in blocks(locale, "integrations") if "allow_empty_204=True" in code
+    )
+    write_probe = (
+        write_code
+        + """
+import asyncio
+from relf_agent import ToolRegistry, register_tool_source
+
+async def check_configuration():
+    tools = ToolRegistry()
+    try:
+        await register_tool_source(
+            tools, ticket_status, policies={"set_ticket_status": ticket_policy}
+        )
+        assert ticket_status.identity["method"] == "PATCH"
+        assert ticket_status.identity["allow_empty_204"] is True
+        spec = tools.manifests(("set_ticket_status",))["set_ticket_status"]
+        assert spec["requires_approval"] and spec["effect"] == "idempotent_write"
+        assert set(spec["input_schema"]["properties"]) == {"status"}
+    finally:
+        await ticket_status.aclose()
+
+asyncio.run(check_configuration())
+print("HTTP PATCH configuration PASS; no service request")
+"""
+    )
+    assert "HTTP PATCH configuration PASS" in execute(write_probe, directory / "http_write.py", env)
+
     policy = next(
         code
         for code in blocks(locale, "operations", "toml")
@@ -371,8 +400,50 @@ print("Stream policy configuration PASS")
     )
     print(
         f"{locale}: managed-node approval/reopen/effect replay, identity Profile, N01-N10, "
-        "HTTP GET registration and TOML stream policy passed; external services excluded"
+        "HTTP GET/PATCH registration and TOML stream policy passed; external services excluded"
     )
+
+
+def verify_bounded_workflows(locale, directory, sdk, env):
+    recipe = next(
+        code
+        for code in blocks(locale, "workflows", "bash")
+        if ":examples/fan_out_workflow.py" in code
+    )
+    checkout = directory / "bounded-workflows" / "sdk"
+    checkout.mkdir(parents=True)
+    git_dir = subprocess.check_output(
+        ["git", "rev-parse", "--absolute-git-dir"], cwd=ROOT, text=True
+    ).strip()
+    output = run(
+        ["bash", "-eu", "-c", recipe],
+        checkout,
+        {**env, "GIT_DIR": git_dir, "GIT_WORK_TREE": str(sdk)},
+    )
+    rows = json_records(output)
+    assert len(rows) == 6, rows
+    batch, loop = rows[:3], rows[3:]
+    assert batch[0]["requests_total"] == batch[0]["receipts_total"] == 0, batch
+    assert loop[0]["requests_total"] == loop[0]["receipts_total"] == 1, loop
+    assert batch[0]["run_id"] != loop[0]["run_id"]
+    for case, spent, expected in [
+        (
+            batch,
+            4,
+            {"keys": ["map-0000", "map-0001", "map-0002"], "values": [9, 1, 4], "total": 14},
+        ),
+        (loop, 3, {"value": 3, "iteration": 3, "done": True}),
+    ]:
+        paused, completed, replayed = case
+        assert len({row["run_id"] for row in case}) == 1, case
+        assert paused["state"] == "waiting_approval" and paused["pending"], paused
+        for row in (completed, replayed):
+            assert row["state"] == "succeeded" and row["result"] == expected, row
+            assert row["requests_total"] == row["receipts_total"] == row["spent"] == spent, row
+            assert row["receipt_replay_matches"], row
+        assert completed["requests_this_process"] == spent - paused["requests_total"], completed
+        assert replayed["requests_this_process"] == 0, replayed
+    print(f"{locale}: fan-out and bounded iteration approval, recovery and replay passed")
 
 
 with TemporaryDirectory(prefix="relf-website-examples-") as tmp:
@@ -455,6 +526,7 @@ with TemporaryDirectory(prefix="relf-website-examples-") as tmp:
         verify_command_recipes(locale, directory, sdk, env)
         verify_maintenance_recipes(locale, directory, sdk, env)
         verify_development_recipes(locale, directory, sdk, env)
+        verify_bounded_workflows(locale, directory, sdk, env)
 
 print(
     f"Tutorial examples passed against pinned SDK source {BASELINE[:12]}; online model/embedding probes excluded."

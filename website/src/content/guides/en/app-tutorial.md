@@ -8,7 +8,7 @@ sources: [docs/support-journey.md, docs/installation.md, docs/agent-api.md, docs
 
 Follow ticket `INC-001` through five stages in one generated application: an Agent with a read-only tool, a persistent Session, local RAG, lasting Facts and a sequential Workflow. Each stage composes existing SDK components. The default provider is an offline fixture; it demonstrates execution and evidence plumbing without model credentials or network services.
 
-This tutorial targets the **0.1.0a8 Local SDK** at pinned source commit `4bb46fe7a8935e6d13962a6c34e02519122c4c53`. Complete [installation](/en/docs/installation/) and the [approval quickstart](/en/docs/quickstart/) first. The stages below run without Temporal, Docker, embeddings or an external database. Online model compatibility and task quality need separate [testing and evaluation](/en/docs/testing/).
+This tutorial targets the **0.1.0a8 Local SDK** at pinned source commit `6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef`. Complete [installation](/en/docs/installation/) and the [approval quickstart](/en/docs/quickstart/) first. The stages below run without Temporal, Docker, embeddings or an external database. Online model compatibility and task quality need separate [testing and evaluation](/en/docs/testing/).
 
 ## 1. Generate an editable application
 

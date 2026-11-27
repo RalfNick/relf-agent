@@ -3,7 +3,7 @@ title: 工作流与多 Agent
 description: 从静态图到有界的 Plan 与 Team，按任务需要选择编排方式。
 locale: zh
 slug: workflows
-sources: [docs/static-workflows.md, docs/orchestration.md, docs/parallel-workflows.md, docs/dynamic-dag.md, docs/concepts.md, docs/user-input.md, docs/managed-tools.md, docs/runtime-assembly.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/schema-validation.md]
+sources: [docs/static-workflows.md, docs/orchestration.md, docs/parallel-workflows.md, docs/dynamic-dag.md, docs/concepts.md, docs/user-input.md, docs/managed-tools.md, docs/runtime-assembly.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/schema-validation.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md]
 ---
 
 ## 先选择任务结构
@@ -100,7 +100,7 @@ relf --db .ralf/tool-graph.sqlite --format text inspect RUN_ID
 
 ```bash
 mkdir ../managed-node-app
-git show 4bb46fe7a8935e6d13962a6c34e02519122c4c53:examples/managed_async_nodes.py > ../managed-node-app/managed_async_nodes.py
+git show 6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef:examples/managed_async_nodes.py > ../managed-node-app/managed_async_nodes.py
 cd ../managed-node-app
 python managed_async_nodes.py --db .ralf/receipts.sqlite --command-id receipt-1 --pause-before-approval
 python managed_async_nodes.py --db .ralf/receipts.sqlite --command-id receipt-1
@@ -135,6 +135,8 @@ with RuntimeBuilder().build(profile, ".ralf/identity-nodes.sqlite") as runtime:
 
 两次均应为 `succeeded`、结果 `[1, null, "hello"]` 且 Run ID 相同。JSON／TOML 使用同一 `components.workflow_executors` 声明；完整配置与自定义同步／异步工厂见[节点装配指南](repo:docs/managed-async-nodes.md)。注册表借用组件；工厂通过原 `BuildContext.own/own_async` 登记资源，退出前等待实际执行结束再关闭客户端。
 
+Local 在建立运行时时固定节点注册表的入口。替换原注册表方法后，重新提交或恢复会按定义漂移处理。为新实现使用新版本，并为旧 Run 保留原注册表。
+
 ### Local 与 Temporal 的节点边界
 
 | 节点或组合 | Local | Temporal |
@@ -145,9 +147,32 @@ with RuntimeBuilder().build(profile, ".ralf/identity-nodes.sqlite") as runtime:
 
 Temporal 的 SDK 入口为 `TemporalRuntime(providers={}, tools=ToolRegistry(), workflow_executors=nodes)`，或使用 `TemporalProfile` 的同名组件；显式注册节点时可配置 `providers={}`，混合图中的 Agent 仍需 Provider。需要先安装 Temporal extra、准备 Service／Worker、原发布和队列；[无模型 Service 示例](repo:docs/temporal-managed-nodes.md)提供完整命令，本页离线流程不启动服务。发布检查全部注册节点：只要注册表包含任一非 `read_only` 节点，即使当前图未选中它，也必须提供耐久 `EffectJournal`；纯只读注册集合不要求 Journal。
 
-节点复用原 Action、审批、预算、结果与效果核验。`input_schema`／`config_schema` 在派发前验收；注册和 GraphNode 两级输出 Schema 在真实回执与结算保存后验收。失败不能撤销实际效果或授权重写。Local 保持独立 Schema 引用根，Temporal 限于原 `#` 引用子集。没有增加循环、reducer 或逐记录流式 Workflow。
+节点复用原 Action、审批、预算、结果与效果核验。`input_schema`／`config_schema` 在派发前验收；注册和 GraphNode 两级输出 Schema 在真实回执与结算保存后验收。失败不能撤销实际效果或授权重写。Local 保持独立 Schema 引用根，Temporal 限于原 `#` 引用子集。静态图仍要求无环。有限分发和迭代通过下方的规划策略实现。
 
-Temporal 默认节点执行 owner 为 16 槽；多 Run 或过高并发可在处理器尚未启动时返回 `memory_backend_error`／`handler_not_started=true`。`max_concurrency` 不提供自动容量排队或跨 Run 背压；不要根据进度缺失重发业务。先核对原 Run／Action 和实际调用，再按[运行与恢复](repo:docs/temporal-managed-nodes.md)处理；自定义组件先走[节点接入检查](/zh/docs/testing/)。
+新的默认 `NodeCapacityOwner` 仍有 16 个执行槽。槽满且原调用尚未取得执行权时，Temporal History 可以记录 `node_capacity_waiting` 并安排有界等待，继续使用同一 Action、attempt、effect key 和预算。等待同时受原 Activity 窗口及 64 次容量拒绝上限约束，耗尽时报告 `node_capacity_timeout`。旧发布、显式旧 owner 及已取得执行权后的未知结果仍按原契约处理。图的 `max_concurrency` 只限制图内调度。见[容量与恢复](repo:docs/temporal-managed-nodes.md)和[接入检查](/zh/docs/testing/)。
+
+## 分发一批任务，或按结果迭代
+
+- `FanOutDAGPlanner(worker="worker", reducer=None, items_path=(), max_items=32)` 将非空列表展开成初始 DAG。每项用 `map-0000` 等稳定键标识，对应输入下标。可选汇总成员在所有 Worker 结果被采纳后，接收这些键到结果的映射。配置汇总时将它计入 `max_steps`；并发、每个子 Run 的预算及审批仍由原定义控制。超量输入会被拒绝。
+- `BoundedLoopPolicy(worker="worker", max_iterations=3)` 同时注册为 Planner 和 PlanVerifier，定义选择 `planner="bounded-loop"` 与 `verifier="bounded-loop"`，并使用 `plan_mode="dag"`。每轮 Worker 接收 `task`、`previous`（首轮为 null）和从 1 开始的 `iteration`。默认检查采纳结果中的 `done == true`。达到上限还没满足条件时，核验失败并给出 `loop_iteration_limit`。如允许 N 轮，至少为原定义保留 N 个步骤和 N 个修订，以及足够预算。只选择 Planner 会让默认 Verifier 在首轮完成。
+
+在安装时的固定源码根目录运行下列命令，选择不存在的目标目录并保持虚拟环境激活。两个示例仅使用 Local SQLite 和只读算术。脚本仅对本地夹具内的已知操作自动批准。
+```bash
+mkdir ../bounded-workflow-app
+git show 6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef:examples/fan_out_workflow.py > ../bounded-workflow-app/fan_out_workflow.py
+git show 6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef:examples/bounded_loop_workflow.py > ../bounded-workflow-app/bounded_loop_workflow.py
+cd ../bounded-workflow-app
+python fan_out_workflow.py --db .ralf/batch.sqlite --command-id batch-1 --pause-before-approval
+python fan_out_workflow.py --db .ralf/batch.sqlite --command-id batch-1
+python fan_out_workflow.py --db .ralf/batch.sqlite --command-id batch-1
+python bounded_loop_workflow.py --db .ralf/loop.sqlite --command-id loop-1 --pause-second-approval
+python bounded_loop_workflow.py --db .ralf/loop.sqlite --command-id loop-1
+python bounded_loop_workflow.py --db .ralf/loop.sqlite --command-id loop-1
+```
+
+分发示例首次停在审批，调用数为 0。第二次沿同一 Run 完成，汇总为 `{"keys":["map-0000","map-0001","map-0002"],"values":[9,1,4],"total":14}`，调用数、回执数和消耗均为 4。迭代示例在第二轮审批停下时已有 1 次调用；恢复后第三轮完成，结果中的 `value=3`、`done=true`，调用数、回执数和消耗均为 3。两者第三次运行回读原 Run，`receipt_replay_matches=true`、`requests_this_process=0`。保留执行库和相邻的 `.business.sqlite` 回执库。
+
+需要 JSON／TOML 装配时，按[分发与汇总](repo:docs/fan-out-workflows.md)和[有限迭代](repo:docs/bounded-loop-workflows.md)显式选择工厂。Temporal 复用原父子执行与 History，需独立配置 Service／Worker，并遵守选定节点组合的限制。
 
 ## 定义一个团队
 

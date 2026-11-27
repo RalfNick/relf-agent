@@ -19,7 +19,7 @@ Relf-Agent 的固定源码基线为 **0.1.0a8**，仓库为 `RalfNick/relf-agent
 ```bash
 git clone https://github.com/RalfNick/relf-agent.git
 cd relf-agent
-git checkout 4bb46fe7a8935e6d13962a6c34e02519122c4c53
+git checkout 6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef
 git rev-parse HEAD
 python3 -m venv .venv
 source .venv/bin/activate
@@ -28,9 +28,9 @@ relf --version
 python -m pip check
 ```
 
-文档基线为 SDK **0.1.0a8**，提交 `4bb46fe7a8935e6d13962a6c34e02519122c4c53`，验证日期为 2026-11-09。checkout 命令固定此版本，`relf --version` 应显示 `0.1.0a8`。基础依赖含 `httpx` 和 `jsonschema`。更新源码后行为可能变化；为旧 Run 保留原 SDK 和配置。
+文档基线为 SDK **0.1.0a8**，提交 `6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef`，验证日期为 2026-11-27。checkout 命令固定此版本，`relf --version` 应显示 `0.1.0a8`。基础依赖含 `httpx` 和 `jsonschema`。更新源码后行为可能变化；为旧 Run 保留原 SDK 和配置。
 
-> 本站使用公开开发分支 `codex/callable-preview-fixes` 中上述固定提交，含 HTTP GET、流式策略配置和受管理异步节点等维护增量；它尚未合入 main，也不是新的公开发行包。后续源码仍使用 a8 基版本号，须同时核对 `git rev-parse HEAD`；只检查 `relf --version` 不能区分能力。原 `0.1.0a8` 归档、推荐私有组合及各次验证 wheel 保留各自范围，不含全部新能力。准确候选及验收见[固定源码的交付记录](repo:docs/current-delivery.md)；[main 当前交付入口](current-delivery:docs/current-delivery.md)可能尚未包含开发分支增量。本页不增加平台、真实模型或独立采用资格。[历史 a2 归档](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a2)保留原证据；新旧环境分开，旧 Run、History 和函数身份不自动迁移。
+> 本站使用公开开发分支 `codex/callable-preview-fixes` 中上述固定提交，含 固定 HTTP JSON 工具、受管理异步节点、有界分发与迭代等维护增量；它尚未合入 main，也不是新的公开发行包。后续源码仍使用 a8 基版本号，须同时核对 `git rev-parse HEAD`；只检查 `relf --version` 不能区分能力。原 `0.1.0a8` 归档、推荐私有组合及各次验证 wheel 保留各自范围，不含全部新能力。准确候选及验收见[固定源码的交付记录](repo:docs/current-delivery.md)；[main 当前交付入口](current-delivery:docs/current-delivery.md)可能尚未包含开发分支增量。本页不增加平台、真实模型或独立采用资格。[历史 a2 归档](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a2)保留原证据；新旧环境分开，旧 Run、History 和函数身份不自动迁移。
 
 如果已经获得本地 wheel，可以在虚拟环境中用 `python -m pip install /实际路径/包名.whl` 安装，并核对制品来源与版本。
 

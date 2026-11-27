@@ -136,6 +136,8 @@ python -m agent_app query --query 'pool timeout' --command-id answer-first
 
 Expect ingestion status `knowledge_committed`, index status `index_call_completed`, and a query result with `grounded=true` plus the `runbook` version/source. Edit `agent_app/runtime.py` to change retrieval composition. The default is HashEmbedding + lexical candidates + RRF, with preserved ranking order: hash vectors are a lexical integration baseline, not a semantic model. A failed index call does not undo ingestion; retry indexing explicitly. After document changes, ingest with the current expected version and a new command ID, index again, and query with a new ID.
 
+A source can expire while asynchronous retrieval is in progress. The pinned SDK checks the selected results again before returning them. If retrieval reports expiry, verify the original scope, namespace and source lifetime, then re-ingest or query valid material. See [hybrid retrieval (Chinese)](repo:docs/hybrid-retrieval.md).
+
 ### Verify a semantic embedding endpoint explicitly
 
 This optional complete probe makes a real HTTP request and may incur provider fees. Provide the four environment variables below using your credential manager; choose a float `/embeddings` endpoint and the actual model dimensions. Save as `semantic_probe.py`, then run `python semantic_probe.py`:

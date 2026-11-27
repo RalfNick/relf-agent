@@ -3,7 +3,7 @@ title: Workflows & teams
 description: Choose static graphs, bounded plans or teams to match the structure of your task.
 locale: en
 slug: workflows
-sources: [docs/static-workflows.md, docs/orchestration.md, docs/parallel-workflows.md, docs/dynamic-dag.md, docs/concepts.md, docs/user-input.md, docs/managed-tools.md, docs/runtime-assembly.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/schema-validation.md]
+sources: [docs/static-workflows.md, docs/orchestration.md, docs/parallel-workflows.md, docs/dynamic-dag.md, docs/concepts.md, docs/user-input.md, docs/managed-tools.md, docs/runtime-assembly.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/schema-validation.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md]
 ---
 
 ## Choose the task structure
@@ -100,7 +100,7 @@ Return to the **fixed framework source root** used for installation, keep the en
 
 ```bash
 mkdir ../managed-node-app
-git show 4bb46fe7a8935e6d13962a6c34e02519122c4c53:examples/managed_async_nodes.py > ../managed-node-app/managed_async_nodes.py
+git show 6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef:examples/managed_async_nodes.py > ../managed-node-app/managed_async_nodes.py
 cd ../managed-node-app
 python managed_async_nodes.py --db .ralf/receipts.sqlite --command-id receipt-1 --pause-before-approval
 python managed_async_nodes.py --db .ralf/receipts.sqlite --command-id receipt-1
@@ -135,6 +135,8 @@ with RuntimeBuilder().build(profile, ".ralf/identity-nodes.sqlite") as runtime:
 
 Both runs should be `succeeded`, with result `[1, null, "hello"]` and the same Run ID. JSON/TOML uses the same `components.workflow_executors` declaration. See the [node assembly guide (Chinese)](repo:docs/managed-async-nodes.md) for full configuration and custom sync/async factories. The registry borrows components; factories register resources through the original `BuildContext.own/own_async`. Wait for actual execution to stop before closing clients.
 
+Local pins the node registry entry points when building the runtime. Replacing a pinned method triggers a definition mismatch on submission or recovery. Version the changed implementation and retain the original registry for older Runs.
+
 ### Node support in Local and Temporal
 
 | Node or combination | Local | Temporal |
@@ -145,9 +147,32 @@ Both runs should be `succeeded`, with result `[1, null, "hello"]` and the same R
 
 The Temporal SDK entry is `TemporalRuntime(providers={}, tools=ToolRegistry(), workflow_executors=nodes)`, or use the corresponding `TemporalProfile` component. Explicit node registration permits `providers={}`; Agents in mixed graphs still need Providers. Install the Temporal extra and prepare a Service/Worker, original release and queue first. The [model-free Service guide (Chinese)](repo:docs/temporal-managed-nodes.md) supplies full commands; the offline recipe above starts no service. Publication checks every registered node: any non-`read_only` registration requires a durable `EffectJournal`, even if the current graph does not select it. An entirely read-only registry needs no Journal.
 
-Nodes retain original Actions, approvals, budgets, results and effect reconciliation. `input_schema`/`config_schema` validate before dispatch; registered and GraphNode output schemas validate after actual receipts and settlement have been saved. Validation failure cannot undo an effect or authorize another write. Local preserves separate schema reference roots; Temporal retains its original `#` reference subset. Loops, reducers and record-by-record streaming Workflows are not added.
+Nodes retain original Actions, approvals, budgets, results and effect reconciliation. `input_schema`/`config_schema` validate before dispatch; registered and GraphNode output schemas validate after actual receipts and settlement have been saved. Validation failure cannot undo an effect or authorize another write. Local preserves separate schema reference roots; Temporal retains its original `#` reference subset. Static graphs remain acyclic. The planning policies below handle bounded fan-out and iteration.
 
-Temporal's default node execution owner has 16 slots. Multiple Runs or excessive concurrency can return `memory_backend_error` with `handler_not_started=true` before a handler starts. `max_concurrency` does not provide automatic capacity queuing or cross-Run backpressure. Missing progress cannot authorize another business request. Inspect the original Run/Action and actual calls, then follow the [runtime and recovery guide (Chinese)](repo:docs/temporal-managed-nodes.md); begin custom component checks in [testing](/en/docs/testing/).
+The new default `NodeCapacityOwner` still has 16 execution slots. When they are full and the original call has yet to claim execution, Temporal History can record `node_capacity_waiting` and schedule a bounded wait on the same Action, attempt, effect key and budget. The original Activity window and a cap of 64 refusals bound the wait. Exhaustion reports `node_capacity_timeout`. Older releases, explicitly selected legacy owners and unknown outcomes after admission follow their original contracts. Graph `max_concurrency` limits graph scheduling. See [capacity and recovery (Chinese)](repo:docs/temporal-managed-nodes.md) and [adapter testing](/en/docs/testing/).
+
+## Fan out a batch or iterate on adopted results
+
+- `FanOutDAGPlanner(worker="worker", reducer=None, items_path=(), max_items=32)` expands a nonempty list into an initial DAG. Stable keys such as `map-0000` correspond to the input indices. After all worker results are adopted, an optional reducer member receives the key-to-result mapping. Include the reducer in `max_steps`. The original definition controls concurrency, child budgets and approval. Oversized inputs are rejected.
+- Register `BoundedLoopPolicy(worker="worker", max_iterations=3)` as both the Planner and PlanVerifier. Select `planner="bounded-loop"` and `verifier="bounded-loop"` with `plan_mode="dag"`. Each worker receives `task`, `previous` (null in the first round), and a one-based `iteration`. By default the verifier checks `done == true` on the last adopted result. Exhaustion reports failed verification with `loop_iteration_limit`. To allow N rounds, reserve at least N steps, N revisions and enough original budget. Selecting only the Planner leaves the default Verifier to finish after the first round.
+
+From the pinned SDK checkout used for installation, keep its virtual environment activated and choose a new destination directory. The two examples use Local SQLite and read-only arithmetic. Automatic approval in these scripts is for their known local fixtures.
+```bash
+mkdir ../bounded-workflow-app
+git show 6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef:examples/fan_out_workflow.py > ../bounded-workflow-app/fan_out_workflow.py
+git show 6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef:examples/bounded_loop_workflow.py > ../bounded-workflow-app/bounded_loop_workflow.py
+cd ../bounded-workflow-app
+python fan_out_workflow.py --db .ralf/batch.sqlite --command-id batch-1 --pause-before-approval
+python fan_out_workflow.py --db .ralf/batch.sqlite --command-id batch-1
+python fan_out_workflow.py --db .ralf/batch.sqlite --command-id batch-1
+python bounded_loop_workflow.py --db .ralf/loop.sqlite --command-id loop-1 --pause-second-approval
+python bounded_loop_workflow.py --db .ralf/loop.sqlite --command-id loop-1
+python bounded_loop_workflow.py --db .ralf/loop.sqlite --command-id loop-1
+```
+
+The batch pauses before approval with zero calls. The second invocation completes the same Run with `{"keys":["map-0000","map-0001","map-0002"],"values":[9,1,4],"total":14}`, four calls, four receipts and four credits spent. The loop pauses at the second approval after one call. It resumes through the third round with `value=3`, `done=true`, three calls, three receipts and three credits spent. The third invocation of each example returns the original Run with `receipt_replay_matches=true` and `requests_this_process=0`. Keep the execution database and its adjacent `.business.sqlite` receipt database.
+
+For JSON/TOML assembly, select the factories explicitly using the [fan-out](repo:docs/fan-out-workflows.md) and [bounded iteration](repo:docs/bounded-loop-workflows.md) guides (Chinese). Temporal uses its existing parent/child execution and History. Configure its Service and Worker separately and follow the limits of the selected node combination.
 
 ## Define a team
 

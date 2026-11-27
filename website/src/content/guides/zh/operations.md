@@ -3,7 +3,7 @@ title: 运行与部署
 description: 选择 Local 或 Temporal，管理版本化配置、执行额度、观察与资源生命周期。
 locale: zh
 slug: operations
-sources: [docs/runtime-assembly.md, docs/agent-api.md, docs/agent-limits.md, docs/temporal-execution.md, docs/recovery-guide.md, docs/agent-stream-updates.md, docs/temporal-managed-nodes.md]
+sources: [docs/runtime-assembly.md, docs/agent-api.md, docs/agent-limits.md, docs/temporal-execution.md, docs/recovery-guide.md, docs/agent-stream-updates.md, docs/temporal-managed-nodes.md, docs/close-diagnostics.md]
 ---
 
 ## 先选择执行后端
@@ -79,6 +79,12 @@ Profile 的 `name/version` 对应不可覆盖的配置身份。切换 default �
 
 备份要覆盖执行记录、所选 Session／Facts／Knowledge／Artifact 数据，以及业务效果证据；只复制一个空闲数据库文件不等于完整应用恢复。具体步骤见[恢复指南](repo:docs/recovery-guide.md)。
 
+### 查看关闭阶段并重试
+
+捕获 `CloseIncomplete` 后读取 `exc.diagnostics`。它提供 `authority`、`stage`、`ownership` 和按类型统计的 `blockers`，例如 `handler_drain`、`end_ack` 或 `resource_close`。`retry_action` 提示保留原实例并重试关闭。等实际阻塞项解除后，在原事件循环用原实例重试 `aclose()`。`unknown` 表示该来源未提供阶段信息。
+
+CLI 的 JSON stderr 可附上相同的 `diagnostics`，text 模式显示阶段和重试提示。退出码 2 时先查原 Run／回执再决定下一步。诊断只描述待清理责任，业务结果仍由原 Snapshot 与回执确认。见[关闭诊断](repo:docs/close-diagnostics.md)。
+
 ## 用 Agent 观察事件并重连
 
 在安装了固定维护源码的独立目录中，保存为 `observe_agent.py`，执行 `python observe_agent.py`。这是无密钥、无外部服务的完整例子：提交后等待、先读一条持久事件，再从已交付游标继续，关闭后在原数据库重连。
@@ -135,7 +141,7 @@ asyncio.run(main())
 
 ```bash
 mkdir ../stream-app
-git show 4bb46fe7a8935e6d13962a6c34e02519122c4c53:examples/stream_updates.py > ../stream-app/stream_updates.py
+git show 6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef:examples/stream_updates.py > ../stream-app/stream_updates.py
 cd ../stream-app
 python stream_updates.py --db .ralf/stream-example.sqlite --command-id stream-1
 python stream_updates.py --db .ralf/stream-example.sqlite --command-id stream-1
