@@ -35,8 +35,8 @@ def blocks(locale, slug, language="python"):
     return re.findall(rf"```{language}\n(.*?)\n```", source, re.S)
 
 
-def run(args, cwd, env):
-    result = subprocess.run(args, cwd=cwd, env=env, text=True, capture_output=True, timeout=60)
+def run(args, cwd, env, *, timeout=60):
+    result = subprocess.run(args, cwd=cwd, env=env, text=True, capture_output=True, timeout=timeout)
     if result.returncode:
         raise AssertionError(f"{args}:\n{result.stdout}\n{result.stderr}")
     return result.stdout
@@ -75,9 +75,9 @@ def substitute(code, values):
 
 
 def verify_command_recipes(locale, directory, sdk, env):
-    def bash(code, cwd):
+    def bash(code, cwd, *, timeout=60):
         assert "--provider" not in code, "Live-provider examples are outside offline verification"
-        return run(["bash", "-eu", "-c", code], cwd, env)
+        return run(["bash", "-eu", "-c", code], cwd, env, timeout=timeout)
 
     quickstart = blocks(locale, "quickstart", "bash")
     checkout = directory / "quickstart" / "sdk"
@@ -144,7 +144,8 @@ def verify_command_recipes(locale, directory, sdk, env):
     offline = next(code for code in evaluations if "relf-evaluate-business --offline" in code)
     evaluation_dir = directory / "offline-evaluations"
     evaluation_dir.mkdir()
-    bash(offline, evaluation_dir)
+    # One shell block runs all four suites sequentially on shared CI runners.
+    bash(offline, evaluation_dir, timeout=240)
     expected = {"business": (8, 15), "rag": (8, 8), "plan": (5, 17), "team": (5, 17)}
     for name, (total, calls) in expected.items():
         report = json.loads((evaluation_dir / f"{name}.json").read_text())
