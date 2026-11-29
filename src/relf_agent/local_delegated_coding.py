@@ -402,7 +402,19 @@ class LocalCodingAuthority:
 
             if self.cancelled():
                 raise AuthorizationDenied("Delegated coding submission was cancelled or fenced")
-            grant = grant_native(state, action, handler.identity, method, params, binding)
+            identity = handler.identity
+            if identity.get("native_file_approval") == 1 and method in {
+                "thread/start",
+                "turn/start",
+            }:
+                from .codex_file_approval_runner import CodexFileApprovalRunner
+                from .local_coding_approval import grant_start
+
+                if type(handler.runner) is not CodexFileApprovalRunner:
+                    raise AuthorizationDenied("Native file approval requires its registered Runner")
+                grant = grant_start(state, action, identity, method, params, binding)
+            else:
+                grant = grant_native(state, action, identity, method, params, binding)
             if not grant["execute"]:
                 return grant
             self._engine._commit(

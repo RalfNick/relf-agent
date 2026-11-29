@@ -51,6 +51,9 @@ def diagnostics_inspection(details, db, factory=None, *, config=None):
     configured_factory = factory or ("YOUR_MODULE:create_engine" if needs_factory else None)
     pending = []
     for action in snapshot.pending:
+        if action.get("kind") == "coding_file_approval":
+            pending.append(dict(action))
+            continue
         if action.get("kind") == "input":
             item = dict(action)
             item["send_input_command"] = command_hint(
@@ -178,6 +181,17 @@ def render_inspection(report):
         for node_id, node in report["workflow"].get("dag", {}).get("nodes", {}).items():
             lines.append(f"DAG node: {node_id} ({node['state']})")
     for item in report["pending"]:
+        if item.get("kind") == "coding_file_approval":
+            paths = ", ".join(f"{file['operation']} {file['path']}" for file in item["files"])
+            lines.extend(
+                [
+                    f"Codex file approval: {item['action_id']}",
+                    f"Files: {paths}",
+                    f"Digest: {item['digest']}",
+                    "Decide through AgentRun.approve on the live Runtime owner.",
+                ]
+            )
+            continue
         if item.get("kind") == "input":
             lines.extend(
                 [

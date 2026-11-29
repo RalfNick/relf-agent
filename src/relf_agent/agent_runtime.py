@@ -609,6 +609,10 @@ class AgentRun:
             self._runtime._check_wait_errors(self.ref, root)
             if not terminal_only and snapshot.state in PAUSED:
                 return WaitResult(self.ref, snapshot, "state_reached", time.time())
+            if not terminal_only and any(
+                item.get("kind") == "coding_file_approval" for item in snapshot.pending
+            ):
+                return WaitResult(self.ref, snapshot, "control_available", observed_at)
             if not terminal_only and await self._input_available():
                 self._runtime._check_wait_errors(self.ref, root)
                 return WaitResult(self.ref, snapshot, "control_available", observed_at)

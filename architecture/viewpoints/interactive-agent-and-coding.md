@@ -4,7 +4,7 @@
 | --- | --- |
 | 版本 | 0.1 设计稿 |
 | 日期 | 2026-11-29 |
-| 状态 | 第一批落地，第二批 Local 展示与审批拒绝验证，后续批次为拟议设计 |
+| 状态 | Local 离线交互、Codex 观察及显式文件审批桥接已实现 |
 | 适用对象 | RELF SDK、CLI、应用宿主、Local 与 Temporal 开发者 |
 | 上位契约 | [AgentHarness](harness-runtime.md) · [Runner 能力](../specs/runner-capability-contract.md) · [委托 Coding Action](../specs/delegated-coding-action-contract.md) |
 
@@ -82,12 +82,15 @@ Claude SDK 的 `can_use_tool` 只收到按该配置实际走到回调的请求�
 | --- | --- | --- |
 | 1 · 离线交互闭环 | 在现有 CLI／SDK 打通一个项目诊断任务。复用 `AgentRun`、游标、待办、原审批和只读 Workspace。用可替换的离线 Provider 演示。示例提供运行、断开、找回和控制四步 | 安装包外执行。断开观察后按原游标续接，跨进程找回待办；重复提交／审批得到原回执，单个测试业务效果只发生一次。Scope 错配、游标过期、展示截断和真实取消分别验证 |
 | 2 · 受控 Codex Coding | 使用已固定的 Codex Runner。先让用户拿到可安全展示的执行状态、原审批归属、最终 diff／Artifact 和停止诊断。后续选择一类原生控制请求做独立契约 | App Server 版本和 Schema 配套。验证握手、恢复原句柄、迟到消息、进程重启、未确认启动和证据留存。进入原生审批时追加迟到批准用例。真实 Codex 的端点、认证、任务质量和耗时单独记录 |
-| 3 · 受限 Claude 适配 | 用官方 Python Agent SDK 做可选只读 Runner 验证。先复用现有 Runner 契约和共享用例，SDK／CLI／沙箱分别固定与预检 | 验证允许／拒绝／回调覆盖、超时、原生子任务关闭、断线和未知结果。实际可用能力进入矩阵。两个适配器具备可验证共性后，再提取稳定的公共适配接口 |
-| 4 · Temporal 与编排 | 将经过本地验证的交互子集接入现有 History、原 Worker 版本／队列和相应父子编排。逐项验证范围再扩大 | 安装后的真实服务通过崩溃恢复、旧 History 回放、A → B → A Worker 演练、父子取消和预算／容量。保持原故障门禁和隔离安装。旧 Run 使用相应 Release |
+| 3 · Local Codex 文件审批 | 显式 Runner 使用原 Action 登记一次原生文件变更决策。批准或拒绝通过原 `approve` 命令登记，回复只能交给当时在线的原请求 | 请求、文件摘要、连接代次、期限与原 Release 和 Action 一起绑定。回复前持久化单次发送许可。断线、替换、过期或取消走原停止／核验路径，冷恢复可取原回执 |
+| 4 · 受限 Claude 适配 | 用官方 Python Agent SDK 做可选只读 Runner 验证。先复用现有 Runner 契约和共享用例，SDK／CLI／沙箱分别固定与预检 | 验证允许／拒绝／回调覆盖、超时、原生子任务关闭、断线和未知结果。实际可用能力进入矩阵。两个适配器具备可验证共性后，再提取稳定的公共适配接口 |
+| 5 · Temporal 与编排 | 将经过本地验证的交互子集接入现有 History、原 Worker 版本／队列和相应父子编排。逐项验证范围再扩大 | 安装后的真实服务通过崩溃恢复、旧 History 回放、A → B → A Worker 演练、父子取消和预算／容量。保持原故障门禁和隔离安装。旧 Run 使用相应 Release |
 
 第 1 批提供 **原生只读诊断 → 澄清 → 受审批的测试登记 → 冷重连核验**。使用安装包生成 CLI／SDK 示例，每条命令可以在独立进程执行。[离线交互教程](../../docs/interactive-starter.md)
 
-第 2 批提供 Local Codex 的原 Action 进度、已采纳产物清单及停止诊断。文件变更审批使用固定协议单独验证拒绝和迟到回包。原生批准桥接仍需独立契约。[Coding 观察与恢复](../../docs/codex-coding-observation.md)
+第 2 批提供 Local Codex 的原 Action 进度、已采纳产物清单及停止诊断。默认 Runner 的文件变更请求仍按固定协议验证失败关闭。[Coding 观察与恢复](../../docs/codex-coding-observation.md)
+
+第 3 批提供可选的 Local 文件审批 Runner。原生回复出站前，原权威用一次事务消耗批准。审批回执、发送事实、停止证据和工具效果分别记录。[文件审批契约与使用](../../docs/codex-file-approval.md)
 
 实际代码修改和外部模型放在后续批次。后续首用评价记录从安装到找到原待办的命令数、恢复成功与失败原因。真实 Coding 评价另固定任务、允许的工具／工作区、验证脚本、失败与取消样本，并报告成功率、用量和延迟。离线协议成绩和真实任务成绩分别登记。
 

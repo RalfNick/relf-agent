@@ -120,11 +120,24 @@ def test_workspace_artifacts_use_fenced_owned_namespace_and_exclude_hidden_metad
     asyncio.run(scenario())
 
 
-def native_fixture(tmp_path, mode="completed", *, startup_delay=0):
+def native_fixture(tmp_path, mode="completed", *, startup_delay=0, connection=None):
     from tests.coding_cli_fixture import ready_cli
     from tests.test_codex_environment import FAKE_DOCKER
 
     control = json.loads(Path(__file__).with_name("codex_control_fixture.json").read_text())
+    if connection is not None:
+        from relf_agent.codex_coding_profile import _leaf_keys
+        from relf_agent.codex_connected_profile import ConnectedCodexCodingProfile
+
+        profile = ConnectedCodexCodingProfile(connection)
+        read = control["config/read"]
+        user = read["layers"][1]
+        user.update(version=profile._origin, config=profile._parsed)
+        metadata = {name: user[name] for name in ("name", "version")}
+        read.update(
+            config=profile._expected_config,
+            origins={key: metadata for key in _leaf_keys(profile._parsed)},
+        )
     native = {
         "id": "thread-original",
         "cliVersion": "0.144.4",
@@ -185,15 +198,30 @@ def native_fixture(tmp_path, mode="completed", *, startup_delay=0):
   message=json.loads(line)
   if 'method' not in message:
    with (root/'native-replies.jsonl').open('a') as out:out.write(json.dumps(message)+'\\n')
+   if mode.startswith('bridge'):
+    decision=message['result']['decision']
+    if decision=='accept':(workspace/'answer.txt').write_text('fixture artifact\\n')
+    send({{'method':'serverRequest/resolved','params':{{'threadId':'thread-original','requestId':message['id']}}}})
+    send({{'method':'turn/completed','params':{{'threadId':'thread-original','turn':turn}}}})
    continue
   method=message['method']
   if method=='initialized':continue
   if method in control:result=control[method]
+  elif method=='account/read':result={{'account':{{'type':'apiKey'}} if globals().get('logged_in') else None,'requiresOpenaiAuth':True}}
+  elif method=='account/login/start':
+   assert message['params']=={{'type':'apiKey','apiKey':'fixture-approval-key'}}
+   send({{'id':message['id'],'result':{{'type':'apiKey'}}}})
+   send({{'method':'account/login/completed','params':{{'loginId':None,'success':True,'error':None}}}})
+   send({{'method':'account/updated','params':{{'authMode':'apikey','planType':None}}}})
+   logged_in=True
+   continue
   elif method in ['thread/start','turn/start']:
    with counts.open('a') as out:out.write(json.dumps(message)+'\\n')
-   if method=='thread/start':result=thread_response
+   if method=='thread/start':
+    result=thread_response
+    result['approvalPolicy']=message['params']['approvalPolicy']
    else:
-    if mode not in ['empty','file_approval','wrong_file_approval','file_approval_disconnect',
+    if not mode.startswith('bridge') and mode not in ['empty','file_approval','wrong_file_approval','file_approval_disconnect',
                     'file_approval_missing_timestamp','file_approval_extra_root']:
      (workspace/'answer.txt').write_text('fixture artifact\\n')
     if mode=='unsafe_preview':(workspace/'name\\x1b[31m.txt').write_text('private generated data')
@@ -202,6 +230,25 @@ def native_fixture(tmp_path, mode="completed", *, startup_delay=0):
     send({{'id':message['id'],'result':result}})
     if mode in ['approval','auth_request']:
      send({{'id':'pending-native','method':'item/commandExecution/requestApproval' if mode=='approval' else 'account/auth/request','params':{{'secret':'must never enter journal'}}}})
+    elif mode.startswith('bridge'):
+     assert isinstance(message['params']['approvalPolicy'],dict)
+     change={{'path':'/workspace/answer.txt','kind':{{'type':'add'}},'diff':'private patch contents'}}
+     if mode=='bridge_outside':change['path']='/workspace/.codex/config.toml'
+     send({{'method':'item/started','params':{{'threadId':'thread-original','turnId':'turn-original',
+      'item':{{'id':'private-item','type':'fileChange','status':'inProgress','changes':[change]}}}}}})
+     file_approval()
+     if mode in ['bridge_disconnect','bridge_decided_disconnect','bridge_resolved','bridge_duplicate',
+                 'bridge_replaced','bridge_cancel']:
+      deadline=time.monotonic()+15
+      while not (root/'approval-peer-control').exists() and time.monotonic()<deadline:time.sleep(.01)
+      if mode in ['bridge_disconnect','bridge_decided_disconnect']:sys.exit(0)
+      if mode=='bridge_resolved':
+       send({{'method':'serverRequest/resolved','params':{{'threadId':'thread-original','requestId':'file-edit-private-request'}}}})
+      if mode=='bridge_duplicate':file_approval()
+      if mode=='bridge_replaced':
+       change['diff']='changed after asking'
+       send({{'method':'item/fileChange/patchUpdated','params':{{'threadId':'thread-original',
+        'turnId':'turn-original','itemId':'private-item','changes':[change]}}}})
     elif mode in ['file_approval','wrong_file_approval','file_approval_disconnect',
                   'file_approval_missing_timestamp','file_approval_extra_root']:
      file_approval()
@@ -242,7 +289,7 @@ def native_fixture(tmp_path, mode="completed", *, startup_delay=0):
     return cli
 
 
-def original_engine(tmp_path, *, mode="completed", timeout=3, startup_delay=0):
+def original_engine(tmp_path, *, mode="completed", timeout=3, startup_delay=0, connection=None):
     from relf_agent import AgentSpec, LocalEngine, ModelResponse, ToolCall, ToolRegistry
     from relf_agent.delegated_coding import register_coding_tool
     from relf_agent.storage import SQLiteStore
@@ -250,14 +297,21 @@ def original_engine(tmp_path, *, mode="completed", timeout=3, startup_delay=0):
 
     root = tmp_path / "coding"
     root.mkdir(mode=0o700)
-    cli = native_fixture(tmp_path, mode, startup_delay=startup_delay)
+    cli = native_fixture(tmp_path, mode, startup_delay=startup_delay, connection=connection)
     journal = RunnerJournal(str(tmp_path / "runner.sqlite"), identity={"dependency": "fixture"})
-    resource = CodexCodingRunner(
+    if connection is None:
+        runner_class, options = CodexCodingRunner, {}
+    else:
+        from relf_agent.codex_file_approval_runner import CodexFileApprovalRunner
+
+        runner_class, options = CodexFileApprovalRunner, {"connection": connection}
+    resource = runner_class(
         root,
         journal=journal,
         docker_executable=str(cli),
         docker_host="unix:///fixture/docker.sock",
         request_timeout=timeout,
+        **options,
     )
     tools = ToolRegistry()
     register_coding_tool(tools, resource)

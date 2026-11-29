@@ -1097,6 +1097,12 @@ class LocalEngine:
             if run["state"] in TERMINAL or run["state"] == "cancelling":
                 return {"rejected": True, "reason": "target_closed"}
             action = next((a for a in run["actions"] if a["id"] == action_id), None)
+            if action is not None and "file_approval" in action.get("delegated_execution", {}):
+                from .local_coding_approval import decide
+
+                outcome = decide(self, run, action, target_digest, approved)
+                if outcome is not None:
+                    return outcome
             if (
                 action is None
                 or action["status"] != "waiting_approval"

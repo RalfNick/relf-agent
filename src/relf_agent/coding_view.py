@@ -4,6 +4,8 @@ import re
 
 from .binding_manifests import step_manifest
 from .event_records import EventEnvelope
+from .local_coding_approval import EVENTS as FILE_APPROVAL_EVENTS
+from .local_coding_approval import projection as file_approval_projection
 from .types import RunEvent
 
 _ACTION_ID = re.compile(r"[a-f0-9]{32}")
@@ -125,14 +127,17 @@ def coding_status(snapshot, manifest):
             tool = step_manifest(manifest, action["node"])["tools"].get(action["tool"], {})
             runner = tool.get("config", {}).get("delegated_runner", {}).get("runner", {})
             if runner.get("kind") == "codex-coding-runner":
-                actions.append(_action_view(action, action.get("delegated_execution", {})))
+                item = _action_view(action, action.get("delegated_execution", {}))
+                if runner.get("native_file_approval") == 1:
+                    item["file_approval"] = file_approval_projection(action, snapshot.state)
+                actions.append(item)
     return {"run_id": snapshot.run_id, "state": snapshot.state, "actions": actions}
 
 
 def coding_progress(envelope):
     """Reuse the original cursor and copy only fixed evidence labels."""
     event = envelope.event
-    if event.kind not in {
+    if event.kind not in FILE_APPROVAL_EVENTS and event.kind not in {
         "delegated_receipt_adopted",
         "delegated_effect_confirmed",
         "delegated_execution_error",

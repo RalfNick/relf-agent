@@ -16,8 +16,8 @@ SDK 可在原 `AgentRun` 上调用 `await run.coding_status()`。CLI 使用原 L
 
 停止观察或关闭终端只结束当前订阅。要取消业务，依原运行配置提交显式 `relf cancel RUN_ID --command-id ID`。旧 Run 延用原发布配置、资源和回执，断线后先查同一 Run 和原资源证据。[原 Action 与恢复](../architecture/specs/delegated-coding-action-contract.md)
 
-## 文件变更审批的已验证边界
+## 默认 Runner 的文件变更审批
 
 本批用固定 Codex 0.144.4 的 `item/fileChange/requestApproval` 请求形态验证拒绝路径。原生 Profile 仍为 `approvalPolicy=never`。外层批准允许启动受限委托，来自原生连接的文件授权请求触发失败关闭。陌生 Turn、缺少时间戳、请求扩大可写目录、断线和迟到请求都不会产生原生回复，新连接也不会重发原 Thread／Turn。旧外层审批重试仍返回自身的原回执。
 
-验证使用独立 stdio 协议夹具和本机进程，覆盖原生请求拒绝、取消后的封闭及安全视图。真实 Codex 模型、实际沙箱审批交互以及正向批准桥接分别验收。[Codex 固定版文件审批](https://github.com/openai/codex/blob/rust-v0.144.4/codex-rs/app-server/README.md#file-change-approvals) · [协议参数源码](https://github.com/openai/codex/blob/rust-v0.144.4/codex-rs/app-server-protocol/src/protocol/v2/item.rs#L1438)
+显式启用文件审批的 Local Runner 会另外展示待决文件及发送状态。通过原 Runtime 提交决定后，可用现有游标续读进度。[文件审批契约与使用](codex-file-approval.md) · [Codex 固定版文件审批](https://github.com/openai/codex/blob/rust-v0.144.4/codex-rs/app-server/README.md#file-change-approvals)
