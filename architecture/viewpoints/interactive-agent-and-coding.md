@@ -4,7 +4,7 @@
 | --- | --- |
 | 版本 | 0.1 设计稿 |
 | 日期 | 2026-11-29 |
-| 状态 | Local 离线交互、Codex 文件审批及选定的 Claude／Temporal 只读路径已实现 |
+| 状态 | Local 离线交互、Codex 文件审批及选定的 Claude／Temporal 只读与 Worker 失联恢复路径已实现 |
 | 适用对象 | RELF SDK、CLI、应用宿主、Local 与 Temporal 开发者 |
 | 上位契约 | [AgentHarness](harness-runtime.md) · [Runner 能力](../specs/runner-capability-contract.md) · [委托 Coding Action](../specs/delegated-coding-action-contract.md) |
 
@@ -85,6 +85,7 @@ Claude SDK 的 `can_use_tool` 只收到按该配置实际走到回调的请求�
 | 3 · Local Codex 文件审批 | 显式 Runner 使用原 Action 登记一次原生文件变更决策。批准或拒绝通过原 `approve` 命令登记，回复只能交给当时在线的原请求 | 请求、文件摘要、连接代次、期限与原 Release 和 Action 一起绑定。回复前持久化单次发送许可。断线、替换、过期或取消走原停止／核验路径，冷恢复可取原回执 |
 | 4 · 受限 Claude 适配 | 用官方 Python Agent SDK 做可选只读 Runner 验证。先复用现有 Runner 契约和共享用例，SDK／CLI／沙箱分别固定与预检 | 验证允许／拒绝／回调覆盖、超时、原生子任务关闭、断线和未知结果。实际可用能力进入矩阵。两个适配器具备可验证共性后，再提取稳定的公共适配接口 |
 | 5 · Temporal 与编排 | 将经过本地验证的交互子集接入现有 History、原 Worker 版本／队列和相应父子编排。逐项验证范围再扩大 | 安装后的真实服务通过崩溃恢复、旧 History 回放、A → B → A Worker 演练、父子取消和预算／容量。保持原故障门禁和隔离安装。旧 Run 使用相应 Release |
+| 6 · Claude Worker 失联恢复 | 有原 Docker 控制面和 PostgreSQL 日志的替换 Worker 通过原 Action 查询退役。真实模型使用单独的合成输入验收 | 原 Worker 退出后仅定位、停止、退役原容器。回执丢失后读取已存证据，无可信证据时保留待核验。回放原 History，原任务不重跑 |
 
 第 1 批提供 **原生只读诊断 → 澄清 → 受审批的测试登记 → 冷重连核验**。使用安装包生成 CLI／SDK 示例，每条命令可以在独立进程执行。[离线交互教程](../../docs/interactive-starter.md)
 
@@ -96,6 +97,8 @@ Claude SDK 的 `can_use_tool` 只收到按该配置实际走到回调的请求�
 
 第 5 批在真实 Docker 中完成固定 Claude SDK／CLI 的离线门禁，接入现有 Temporal ToolExecutionOwner 和 PostgreSQL EffectJournal。原 History 仍负责执行准入、父子取消和结果采纳；只在原 DockerSandbox 停止证据确认后报告实际执行结束。[固定门禁与 Temporal 装配](../../docs/claude-readonly-runner.md#temporal-与图编排)
 
-实际代码修改和外部模型放在后续批次。后续首用评价记录从安装到找到原待办的命令数、恢复成功与失败原因。真实 Coding 评价另固定任务、允许的工具／工作区、验证脚本、失败与取消样本，并报告成功率、用量和延迟。离线协议成绩和真实任务成绩分别登记。
+第 6 批在原 Tool Action 上增加显式的跨 Worker 查询。Docker 真实停止先持久化证据，再删除原容器。原 History 仍独占执行、取消和结果采纳，恢复只核验该次执行。在线只读单例和离线恢复分别验收。[Worker 失联恢复与模型验收](../../docs/claude-readonly-runner.md#worker-失联后的停止与恢复)
+
+后续首用评价记录从安装到找到原待办的命令数、恢复成功与失败原因。真实 Coding 评价另固定任务、允许的工具／工作区、验证脚本、失败与取消样本，并报告成功率、用量和延迟。离线协议成绩和真实任务成绩分别登记。
 
 本路线映射 [R01–R26](../../docs/remaining-work.md#2-分层剩余清单) 中的入口与能力包 R02／R07、工具与 Runner R12／R13、控制与交互 R21–R23，以及兼容与评价 R25／R26。代码变更、能力矩阵与制品验收按批登记。稳定性候选的 Ubuntu `remote-contracts` 沿用其固定快照与独立门禁。

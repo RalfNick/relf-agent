@@ -1,4 +1,4 @@
-# Local Claude Agent SDK 只读 Runner
+# Claude Agent SDK 只读 Runner
 
 `ClaudeReadOnlyRunner` 是可选的 Local SDK 预览。一次执行由原 RELF Tool Action 批准、预留额度并持久记录启动许可。Worker 只读取宿主显式交付的文本快照，同时由原 DockerSandbox 管理容器生命周期。
 
@@ -68,6 +68,29 @@ runtime = TemporalRuntime(
 
 为单 Agent 使用 `runtime.manifest`，图编排使用 `runtime.orchestration_release`。Worker 使用已初始化的原 PostgreSQL EffectJournal 和原 Temporal Client。History 决定审批、唯一派发、父子取消和结果采纳。Activity 读取原 Workflow epoch 的控制状态，取消后先停止并核验 Sandbox，再报告原容器的停止回执。父 Run 的 `quiescent` 表示已完成原子任务和额度的收尾；回放使用已记录的 Action 和效果回执。
 
-本批验证范围为原 Worker 持有执行期间的取消和已保存 History 的回放。Worker 失联后缺少可信实际结束证据时，按原契约保留待核验状态，原任务不会重新提交。在线模型和跨 Worker 的物理恢复另行验收。
-
 设置本机专用测试服务的 `RELF_CLAUDE_TEMPORAL_ADDRESS`、`RELF_CLAUDE_POSTGRES_DSN` 和上述两个镜像变量后，运行 `python -m pytest -q tests/test_temporal_claude_readonly_service.py`。Ubuntu `remote-contracts` 沿原候选独立验收。
+
+## Worker 失联后的停止与恢复
+
+新 Release 可以为上述注册显式传入 `recovery_journal=postgres_effect_journal`。先初始化该日志，并在 `TemporalRuntime` 使用同一实例。替换 Worker 连接同一 PostgreSQL 数据集、Temporal namespace、Docker daemon 和原私有租约目录，使用固定的工具实现、镜像、模型和快照。原 Release 仍可按既有方式回放和运行。Docker 宿主或原 daemon 不可达时保留待核验状态。
+
+替换 Worker 等待原 Activity 超时、原 Tool Action 为 `outcome_unknown` 后，使用原 `reconcile(query=True)` 读取收据或退役原容器。已有原 Worker 回执时可以恢复该回执。没有回执时，先显式取消原 Run，再查询。同一次控制请求应复用原 `command_id`：
+
+~~~python
+await engine.cancel(run_id, command_id="cancel-original")
+# 等原 Action 进入 outcome_unknown 后查询。重复发同一个命令会返回原回执。
+await engine.reconcile(run_id, action_id, command_id="recover-original", query=True)
+~~~
+
+恢复 Activity 只获得原容器的退役权。它核对原 History 的派发身份和完整请求摘要，取得原容器租约，确认停止后先写 PostgreSQL 原生证据，再删除容器。容器退役后即使 Worker 再次失联，下一次查询也能使用该证据提交原执行结束回执。普通临时缺失或身份不匹配时依然保留原核验义务与额度。启用此能力的 Action 用原生查询确认，操作员填写的结果不能代替原生停止证据。原任务始终只派发一次。
+
+## 真实模型验收
+
+真实模型冒烟使用相同固定 Linux SDK／CLI 和原只读 Worker，向 DeepSeek Anthropic Messages 兼容端点发送合成快照，要求准确读出随机标识并报告缺失文件被拒绝。测试使用独立且有出站网络的临时容器，生产 `DockerSandbox` 保持原网络隔离配置。凭据使用现有 `DEEPSEEK_API_KEY`，或在 `ANTHROPIC_BASE_URL` 为该官方端点时使用 `ANTHROPIC_AUTH_TOKEN`。[DeepSeek Anthropic Messages 说明](https://api-docs.deepseek.com/guides/anthropic_api/)
+
+2026-11-29，Linux ARM64 上的 `deepseek-flash` 单例通过，Worker 报告一次允许读取和一次拒绝，模型复现了快照中的随机标识和拒绝标记。
+
+~~~sh
+RELF_CLAUDE_LIVE_IMAGE="$RELF_CLAUDE_OFFLINE_IMAGE" \
+  python -m pytest -q tests/test_claude_readonly_live.py
+~~~

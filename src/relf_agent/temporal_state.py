@@ -685,6 +685,10 @@ class TemporalRunState:
             return {"state_revision": self.revision, "evidence_pending": True}
         if "result" not in payload:
             raise ValidationError("Manual reconciliation requires explicit evidence")
+        from .temporal_tool_execution_state import requires_native_recovery
+
+        if requires_native_recovery(self.manifest["tools"][action["tool"]]):
+            raise ValidationError("This Action requires original native recovery with query=True")
         self.accept_tool(
             action["id"],
             {

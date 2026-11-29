@@ -1933,6 +1933,12 @@ class TemporalRuntime:
     async def reconcile_tool(self, request: dict) -> dict:
         try:
             envelope, tool = self._envelope(request)
+            from .temporal_tool_execution_state import requires_native_recovery
+
+            if requires_native_recovery(request["tool_manifest"]):
+                from .claude_temporal_recovery import reconcile
+
+                return await reconcile(self, request, envelope, tool)
             observation = (
                 None
                 if self.journal is None

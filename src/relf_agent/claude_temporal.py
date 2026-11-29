@@ -202,7 +202,9 @@ class _TemporalClaudeTool:
         await self._settle(sandbox, task, context, locator)
 
 
-def register_temporal_claude_tool(registry, runner, *, client, name="inspect_snapshot", cost=1):
+def register_temporal_claude_tool(
+    registry, runner, *, client, name="inspect_snapshot", cost=1, recovery_journal=None
+):
     """Register fixed Claude I/O for an approved managed History Tool Action."""
     from temporalio.client import Client
 
@@ -215,6 +217,11 @@ def register_temporal_claude_tool(registry, runner, *, client, name="inspect_sna
     ):
         raise ValidationError("Claude Temporal requires its verified SDK/CLI and explicit owner")
     adapter = _TemporalClaudeTool(runner, client, name)
+    if recovery_journal is not None:
+        from .claude_temporal_recovery import ClaudeRecovery
+
+        adapter._recovery = ClaudeRecovery(recovery_journal)
+        adapter._registration["recovery"] = adapter._recovery.identity
     registry.register(
         ToolSpec(
             name,
