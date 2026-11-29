@@ -1,5 +1,7 @@
 # Implementation status — Local SDK Alpha
 
+**离线交互首批（2026-11-29）。** 当前维护源码包含 `interactive` starter。示例沿用 Local SDK 的只读 Workspace、持久澄清、审批、原效果核验和事件游标，在独立进程中重连。范围限于离线示例；稳定性候选的 Ubuntu `remote-contracts` 按原门禁独立验收。[使用指南](interactive-starter.md)
+
 ## 当前交付摘要
 
 2026-11-01：四项 P2、根源码包与状态文档修复已随新的 SDK／资料助手候选按有限本地门槛收口。当前准确版本、1320项相同源码／安装回归、支持矩阵及后置事项以[当前交付](current-delivery.md)为准；下方历史记录不自动扩大资格。

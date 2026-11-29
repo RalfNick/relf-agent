@@ -13,6 +13,7 @@
 | 目标 | 生成命令 | 后续指南 |
 | --- | --- | --- |
 | 审批、业务工具与跨进程恢复 | `relf init my-agent` | [首用教程](../docs/getting-started.md) |
+| 只读诊断、持久澄清、审批登记与事件续读 | `relf init my-diagnosis --template interactive` | [离线交互教程](../docs/interactive-starter.md) |
 | 接入自己的模型 | `relf init my-model --template model` | [先填写模型与凭据配置](../docs/model-adapters.md) |
 | Python 之外的声明式装配 | `relf init my-config --template config` | [JSON／TOML 配置](../docs/runtime-assembly.md) |
 | 文档证据问答 | `relf init my-rag --template rag` | [记忆与 RAG](../docs/recall-and-rag.md) |
