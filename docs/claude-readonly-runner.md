@@ -84,13 +84,56 @@ await engine.reconcile(run_id, action_id, command_id="recover-original", query=T
 
 恢复 Activity 只获得原容器的退役权。它核对原 History 的派发身份和完整请求摘要，取得原容器租约，确认停止后先写 PostgreSQL 原生证据，再删除容器。容器退役后即使 Worker 再次失联，下一次查询也能使用该证据提交原执行结束回执。普通临时缺失或身份不匹配时依然保留原核验义务与额度。启用此能力的 Action 用原生查询确认，操作员填写的结果不能代替原生停止证据。原任务始终只派发一次。
 
+## 宿主受控模型出口
+
+需要在线模型时，为新 Release 显式配置 `ClaudeModelSandbox`。镜像安装当前 RELF wheel 和原固定 SDK／CLI。Local 继续使用 `register_coding_tool`，Temporal 继续使用 `register_temporal_claude_tool` 和原 PostgreSQL 日志。
+
+~~~python
+import os
+
+from relf_agent.claude_model_egress import ClaudeModelEgress
+from relf_agent.claude_model_sandbox import ClaudeModelSandbox
+from relf_agent.claude_readonly_runner import ClaudeReadOnlyRunner
+
+egress = ClaudeModelEgress(
+    model="deepseek-flash",
+    api_key=os.environ["DEEPSEEK_API_KEY"],
+    max_tokens=4096,
+    max_requests=8,
+    timeout=30,
+)
+sandbox = ClaudeModelSandbox(
+    docker_socket,
+    installed_image_id,
+    version="claude-model-1",
+    scopes=(scope,),
+    lease_root_path=private_lease_dir,
+    memory_bytes=1073741824,
+    egress=egress,
+)
+await sandbox.aopen()
+runner = ClaudeReadOnlyRunner(
+    sandbox,
+    documents={"notes.txt": "Approved diagnostic data"},
+    model="deepseek-flash",
+    cli_version="2.1.332",
+    timeout=90,
+)
+~~~
+
+- 容器保持 `network=none`、只读根文件系统、无宿主挂载和非特权用户。CLI 访问容器内回环。持有原容器租约的宿主通过 Docker exec 标准输入输出接收有界请求，宿主凭据仅用于外部 HTTPS 请求。[Docker Engine API](https://docs.docker.com/reference/api/engine/version/v1.44/)
+- 出口固定为 DeepSeek 的 Anthropic Messages 路径。支持显式选择 `deepseek-flash` 或 `deepseek-v4-pro`。宿主固定模型、限制请求次数、输出 Token、请求和响应字节及单次请求时间。文本和唯一快照读取工具转发。服务端工具、图片、文件 URL、重定向及代理环境变量不进入出口。[DeepSeek Anthropic Messages 说明](https://api-docs.deepseek.com/guides/anthropic_api/)
+- Local 和 Temporal 继续在原审批后启动容器。显式取消关闭原容器及宿主转发，之后才采用停止回执。失联恢复只查询或退役原容器，替换 Worker 不打开新的模型请求。外部服务对已收到请求的处理和计费遵循供应商规则。
+
 ## 真实模型验收
 
-真实模型冒烟使用相同固定 Linux SDK／CLI 和原只读 Worker，向 DeepSeek Anthropic Messages 兼容端点发送合成快照，要求准确读出随机标识并报告缺失文件被拒绝。测试使用独立且有出站网络的临时容器，生产 `DockerSandbox` 保持原网络隔离配置。凭据使用现有 `DEEPSEEK_API_KEY`，或在 `ANTHROPIC_BASE_URL` 为该官方端点时使用 `ANTHROPIC_AUTH_TOKEN`。[DeepSeek Anthropic Messages 说明](https://api-docs.deepseek.com/guides/anthropic_api/)
+已通过 Linux ARM64、SDK 0.2.189、CLI 2.1.332 与 `deepseek-flash` 的 Local 和 Temporal 端到端验收。原 Run 发起审批并采纳只读 Runner 结果。测试要求模型复现随机标识和拒绝标记，并在真实上游已响应时验证取消、容器退役和宿主转发关闭。Temporal 额外验证 Worker 失联后恢复原 Action，以及原 History 回放。外层 Agent 的工具选择用确定性夹具，在线评测覆盖 Runner 内的真实模型读工具循环。
 
-2026-11-29，Linux ARM64 上的 `deepseek-flash` 单例通过，Worker 报告一次允许读取和一次拒绝，模型复现了快照中的随机标识和拒绝标记。
+准备本机专用 Temporal、PostgreSQL 和固定 Linux 镜像。测试直接使用 `DEEPSEEK_API_KEY`，也支持在 `ANTHROPIC_BASE_URL` 等于官方兼容端点时读取 `ANTHROPIC_AUTH_TOKEN`。
 
 ~~~sh
-RELF_CLAUDE_LIVE_IMAGE="$RELF_CLAUDE_OFFLINE_IMAGE" \
-  python -m pytest -q tests/test_claude_readonly_live.py
+RELF_CLAUDE_EGRESS_IMAGE="$RELF_CLAUDE_OFFLINE_IMAGE" \
+  python -m pytest -q tests/test_claude_model_service.py
 ~~~
+
+第六批保留的 `test_claude_readonly_live.py` 使用独立有网络容器验证 SDK／CLI 协议。受控出口验收使用上面的 Local 和 Temporal 测试。

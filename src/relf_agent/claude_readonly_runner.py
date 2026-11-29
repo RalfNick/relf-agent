@@ -100,8 +100,15 @@ class ClaudeReadOnlyRunner:
     """One approved Action, one pinned SDK Worker. Recovery only inspects/stops."""
 
     def __init__(self, sandbox, *, documents, model, cli_version, timeout=30):
-        if type(sandbox) is not DockerSandbox:
+        from .claude_model_sandbox import ClaudeModelSandbox
+
+        if type(sandbox) not in (DockerSandbox, ClaudeModelSandbox):
             raise ValidationError("Claude requires the original opened DockerSandbox")
+        if type(sandbox) is ClaudeModelSandbox and (
+            sandbox.identity["claude_model_egress"]["policy"]["model"] != model
+            or cli_version != "2.1.332"
+        ):
+            raise ValidationError("Claude Runner differs from the fixed model channel")
         self._sandbox = sandbox
         self._snapshot = worker.validate_payload(
             {

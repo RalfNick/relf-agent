@@ -4,7 +4,7 @@
 | --- | --- |
 | 版本 | 0.1 设计稿 |
 | 日期 | 2026-11-29 |
-| 状态 | Local 离线交互、Codex 文件审批及选定的 Claude／Temporal 只读与 Worker 失联恢复路径已实现 |
+| 状态 | Local 离线交互、Codex 文件审批及 Claude 选定的真实模型、取消与 Worker 失联恢复路径已实现 |
 | 适用对象 | RELF SDK、CLI、应用宿主、Local 与 Temporal 开发者 |
 | 上位契约 | [AgentHarness](harness-runtime.md) · [Runner 能力](../specs/runner-capability-contract.md) · [委托 Coding Action](../specs/delegated-coding-action-contract.md) |
 
@@ -86,6 +86,7 @@ Claude SDK 的 `can_use_tool` 只收到按该配置实际走到回调的请求�
 | 4 · 受限 Claude 适配 | 用官方 Python Agent SDK 做可选只读 Runner 验证。先复用现有 Runner 契约和共享用例，SDK／CLI／沙箱分别固定与预检 | 验证允许／拒绝／回调覆盖、超时、原生子任务关闭、断线和未知结果。实际可用能力进入矩阵。两个适配器具备可验证共性后，再提取稳定的公共适配接口 |
 | 5 · Temporal 与编排 | 将经过本地验证的交互子集接入现有 History、原 Worker 版本／队列和相应父子编排。逐项验证范围再扩大 | 安装后的真实服务通过崩溃恢复、旧 History 回放、A → B → A Worker 演练、父子取消和预算／容量。保持原故障门禁和隔离安装。旧 Run 使用相应 Release |
 | 6 · Claude Worker 失联恢复 | 有原 Docker 控制面和 PostgreSQL 日志的替换 Worker 通过原 Action 查询退役。真实模型使用单独的合成输入验收 | 原 Worker 退出后仅定位、停止、退役原容器。回执丢失后读取已存证据，无可信证据时保留待核验。回放原 History，原任务不重跑 |
+| 7 · Claude 宿主模型出口 | 无网络容器通过原生租约下的 Docker exec 通道接到宿主。宿主授权固定端点、模型和请求额度 | Local 和 Temporal 跑真实模型成功、取消与原容器退役。Worker 失联后通过原 Action 收尾，复验 History 和隔离安装 |
 
 第 1 批提供 **原生只读诊断 → 澄清 → 受审批的测试登记 → 冷重连核验**。使用安装包生成 CLI／SDK 示例，每条命令可以在独立进程执行。[离线交互教程](../../docs/interactive-starter.md)
 
@@ -98,6 +99,8 @@ Claude SDK 的 `can_use_tool` 只收到按该配置实际走到回调的请求�
 第 5 批在真实 Docker 中完成固定 Claude SDK／CLI 的离线门禁，接入现有 Temporal ToolExecutionOwner 和 PostgreSQL EffectJournal。原 History 仍负责执行准入、父子取消和结果采纳；只在原 DockerSandbox 停止证据确认后报告实际执行结束。[固定门禁与 Temporal 装配](../../docs/claude-readonly-runner.md#temporal-与图编排)
 
 第 6 批在原 Tool Action 上增加显式的跨 Worker 查询。Docker 真实停止先持久化证据，再删除原容器。原 History 仍独占执行、取消和结果采纳，恢复只核验该次执行。在线只读单例和离线恢复分别验收。[Worker 失联恢复与模型验收](../../docs/claude-readonly-runner.md#worker-失联后的停止与恢复)
+
+第 7 批的 Claude 容器保留网络隔离和原审批身份。宿主代理只在实际容器所有者持有租约时接收单一 Messages 协议，原生恢复继续沿 PostgreSQL 停止证据与 History 路径收尾。[宿主模型出口](../../docs/claude-readonly-runner.md#宿主受控模型出口)
 
 后续首用评价记录从安装到找到原待办的命令数、恢复成功与失败原因。真实 Coding 评价另固定任务、允许的工具／工作区、验证脚本、失败与取消样本，并报告成功率、用量和延迟。离线协议成绩和真实任务成绩分别登记。
 
