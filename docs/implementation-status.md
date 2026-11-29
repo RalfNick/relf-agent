@@ -1,5 +1,7 @@
 # Implementation status — Local SDK Alpha
 
+**Claude 多文件审阅与分步发布（2026-11-29）。** 可隔离起草两个或三个已有文本文件，集中展示 diff，逐文件通过原 Workspace Action 审批和发布。版本冲突、取消与 Worker 失联沿原 History 和效果回执处理。已发布文件保留原回执。Ubuntu `remote-contracts` 沿原候选独立验收。[装配与验收](claude-multi-file-edit.md)
+
 **Claude 单文件审阅发布（2026-11-29）。** 可显式启用隔离单文件起草、原 Action diff 审阅与 Workspace CAS 发布。Local 和 Temporal 的真实模型验收覆盖原审批、拒绝、取消与 Worker 失联。替换 Worker 复用原提案或退役原容器。Ubuntu `remote-contracts` 沿原候选独立验收。[装配与验收](claude-file-edit.md)
 
 **Claude 宿主模型出口（2026-11-29）。** 新 Release 可显式使用 `ClaudeModelSandbox`，在无网络、无宿主挂载的容器中运行固定 Claude SDK／CLI，由宿主转发受限 DeepSeek Messages 请求。Local 和 Temporal 已通过 `deepseek-flash` 的成功、取消、Worker 失联恢复及 History 回放验收。Ubuntu `remote-contracts` 沿原候选独立验收。[装配及验收范围](claude-readonly-runner.md#宿主受控模型出口)

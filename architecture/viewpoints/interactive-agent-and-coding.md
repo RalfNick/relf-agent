@@ -4,7 +4,7 @@
 | --- | --- |
 | 版本 | 0.1 设计稿 |
 | 日期 | 2026-11-29 |
-| 状态 | Local 离线交互、Codex 文件审批及 Claude 单文件隔离起草、审阅和 Workspace 发布已实现 |
+| 状态 | Local 离线交互、Codex 文件审批及 Claude 单文件和有限多文件审阅发布已实现 |
 | 适用对象 | RELF SDK、CLI、应用宿主、Local 与 Temporal 开发者 |
 | 上位契约 | [AgentHarness](harness-runtime.md) · [Runner 能力](../specs/runner-capability-contract.md) · [委托 Coding Action](../specs/delegated-coding-action-contract.md) |
 
@@ -88,6 +88,7 @@ Claude SDK 的 `can_use_tool` 只收到按该配置实际走到回调的请求�
 | 6 · Claude Worker 失联恢复 | 有原 Docker 控制面和 PostgreSQL 日志的替换 Worker 通过原 Action 查询退役。真实模型使用单独的合成输入验收 | 原 Worker 退出后仅定位、停止、退役原容器。回执丢失后读取已存证据，无可信证据时保留待核验。回放原 History，原任务不重跑 |
 | 7 · Claude 宿主模型出口 | 无网络容器通过原生租约下的 Docker exec 通道接到宿主。宿主授权固定端点、模型和请求额度 | Local 和 Temporal 跑真实模型成功、取消与原容器退役。Worker 失联后通过原 Action 收尾，复验 History 和隔离安装 |
 | 8 · Claude 单文件审阅发布 | 原顺序 Workflow 中隔离起草和真实发布分别使用原 Tool Action。宿主记录单文件基线，审阅绑定 Workspace 的原版本和候选正文 | 现有 Workspace 工具执行 CAS 和回执核验。验证批准、拒绝、重复审批、取消、Worker 失联与 History 回放 |
+| 9 · Claude 多文件分步发布 | 隔离容器给出固定顺序的候选，宿主集中展示 diff。每个文件由原 Workspace Action 单独审批并提交 | 前项回执通过原执行权威后才开启下一项。验证版本冲突、部分发布后失联、重复审批、取消和 History 回放 |
 
 第 1 批提供 **原生只读诊断 → 澄清 → 受审批的测试登记 → 冷重连核验**。使用安装包生成 CLI／SDK 示例，每条命令可以在独立进程执行。[离线交互教程](../../docs/interactive-starter.md)
 
@@ -104,6 +105,8 @@ Claude SDK 的 `can_use_tool` 只收到按该配置实际走到回调的请求�
 第 7 批的 Claude 容器保留网络隔离和原审批身份。宿主代理只在实际容器所有者持有租约时接收单一 Messages 协议，原生恢复继续沿 PostgreSQL 停止证据与 History 路径收尾。[宿主模型出口](../../docs/claude-readonly-runner.md#宿主受控模型出口)
 
 第 8 批将 Claude 的隔离单文件候选接入原 Workspace 发布工具，分开批准起草与发布。审阅界面重算原待批摘要。原执行权威负责采纳候选、记录审批和保留恢复证据。[单文件装配与验收](../../docs/claude-file-edit.md)
+
+第 9 批用同一顺序 Workflow 承载多个候选，逐文件采用 Workspace 的版本约束和原效果回执。后续文件遇到冲突时，前项仍能按原 Action 查证。[多文件装配与恢复](../../docs/claude-multi-file-edit.md)
 
 后续首用评价记录从安装到找到原待办的命令数、恢复成功与失败原因。真实 Coding 评价另固定任务、允许的工具／工作区、验证脚本、失败与取消样本，并报告成功率、用量和延迟。离线协议成绩和真实任务成绩分别登记。
 

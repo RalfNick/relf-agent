@@ -100,9 +100,13 @@ class ClaudeReadOnlyRunner:
     """One approved Action, one pinned SDK Worker. Recovery only inspects/stops."""
 
     def __init__(self, sandbox, *, documents, model, cli_version, timeout=30):
-        from .claude_model_sandbox import ClaudeFileSandbox, ClaudeModelSandbox
+        from .claude_model_sandbox import (
+            ClaudeFileSandbox,
+            ClaudeModelSandbox,
+            ClaudeMultiFileSandbox,
+        )
 
-        model_sandboxes = (ClaudeModelSandbox, ClaudeFileSandbox)
+        model_sandboxes = (ClaudeModelSandbox, ClaudeFileSandbox, ClaudeMultiFileSandbox)
         if type(sandbox) not in (DockerSandbox, *model_sandboxes):
             raise ValidationError("Claude requires the original opened DockerSandbox")
         if type(sandbox) in model_sandboxes and (

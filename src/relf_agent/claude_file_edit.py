@@ -116,6 +116,48 @@ def _reviewed(baseline, value):
     }
 
 
+async def _file_tools(runner, source, temporal_client, recovery_journal, *, draft, publish_version):
+    if (temporal_client is None) != (recovery_journal is None):
+        raise ValidationError(
+            "Temporal Claude file editing requires its client and recovery journal"
+        )
+    registry = ToolRegistry()
+    if temporal_client is None:
+        register_coding_tool(registry, runner, name=draft)
+    else:
+        from .claude_temporal import register_temporal_claude_tool
+
+        register_temporal_claude_tool(
+            registry, runner, client=temporal_client, name=draft, recovery_journal=recovery_journal
+        )
+    await register_tool_source(
+        registry,
+        source,
+        policies={
+            _PUBLISH: ToolPolicy(
+                publish_version,
+                effect="idempotent_write",
+                requires_approval=True,
+                effect_key_argument="effect_key",
+                reconciler=source.reconcile,
+            ),
+        },
+    )
+    return registry
+
+
+def _approval_digest(run_id, action_id, scope, manifest, arguments):
+    return digest(
+        {
+            "run_id": run_id,
+            "action_id": action_id,
+            "scope": scope,
+            "tool": manifest,
+            "arguments": arguments,
+        }
+    )
+
+
 class _FileEditProvider:
     """Deterministic outer decisions. Only the isolated Runner calls the real model."""
 
@@ -250,35 +292,13 @@ class ClaudeFileEdit:
         return {name: _FileEditProvider(baseline, name) for name in (_DRAFT, _PUBLISH)}
 
     async def tool_registry(self, *, temporal_client=None, recovery_journal=None):
-        if (temporal_client is None) != (recovery_journal is None):
-            raise ValidationError(
-                "Temporal Claude file editing requires its client and recovery journal"
-            )
-        registry = ToolRegistry()
-        if temporal_client is None:
-            register_coding_tool(registry, self.runner, name=_DRAFT)
-        else:
-            from .claude_temporal import register_temporal_claude_tool
-
-            register_temporal_claude_tool(
-                registry,
-                self.runner,
-                client=temporal_client,
-                name=_DRAFT,
-                recovery_journal=recovery_journal,
-            )
-        await register_tool_source(
-            registry,
+        registry = await _file_tools(
+            self.runner,
             self._source,
-            policies={
-                _PUBLISH: ToolPolicy(
-                    "claude-file-publish-1",
-                    effect="idempotent_write",
-                    requires_approval=True,
-                    effect_key_argument="effect_key",
-                    reconciler=self._source.reconcile,
-                ),
-            },
+            temporal_client,
+            recovery_journal,
+            draft=_DRAFT,
+            publish_version="claude-file-publish-1",
         )
         self._publish_manifest = canonical(registry.get(_PUBLISH).manifest)
         return registry
@@ -303,14 +323,12 @@ class ClaudeFileEdit:
             or arguments["expected_version"] != snapshot["version"]
         ):
             raise ValidationError("Claude file approval does not match the original target version")
-        target = digest(
-            {
-                "run_id": status.run_id,
-                "action_id": pending["action_id"],
-                "scope": baseline["scope"],
-                "tool": json.loads(self._publish_manifest),
-                "arguments": arguments,
-            }
+        target = _approval_digest(
+            status.run_id,
+            pending["action_id"],
+            baseline["scope"],
+            json.loads(self._publish_manifest),
+            arguments,
         )
         if pending["digest"] != target:
             raise ValidationError("Claude file review differs from the original approval digest")

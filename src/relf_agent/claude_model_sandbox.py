@@ -315,3 +315,48 @@ class ClaudeFileSandbox(ClaudeModelSandbox):
         original_file(json.loads(request.argv[-1]))
         config["Cmd"] = ["-I", "-m", "relf_agent.claude_file_worker", request.argv[-1]]
         return config
+
+
+def _multi_file_profile():
+    from . import claude_file_worker as single
+    from . import claude_multi_file_worker as batch
+
+    return {
+        "version": "1",
+        "files": [batch.MIN_FILES, batch.MAX_FILES],
+        "max_file_bytes": batch.MAX_FILE_BYTES,
+        "implementation": [
+            executable_digest(function)
+            for function in (
+                batch.main,
+                batch._stage,
+                batch.originals,
+                batch.file_bytes,
+                batch.replacements,
+                batch.slot_name,
+                single._invoke,
+                single.file_text,
+                single._object,
+            )
+        ],
+    }
+
+
+class ClaudeMultiFileSandbox(ClaudeModelSandbox):
+    """Stage an ordered batch with the same native lease and model egress."""
+
+    def __init__(self, socket_path, image, *, egress, **sandbox_options):
+        super().__init__(socket_path, image, egress=egress, **sandbox_options)
+        self._config["claude_multi_file_edit"] = _multi_file_profile()
+        self._config_json = canonical(self._config)
+        self._config_digest = digest(self._config)
+
+    def _container_config(self, scope, invocation_id, request):
+        from .claude_multi_file_worker import originals
+
+        config = super()._container_config(scope, invocation_id, request)
+        if self._config["claude_multi_file_edit"] != _multi_file_profile():
+            raise DefinitionMismatch("Original Claude batch staging profile changed")
+        originals(json.loads(request.argv[-1]))
+        config["Cmd"] = ["-I", "-m", "relf_agent.claude_multi_file_worker", request.argv[-1]]
+        return config

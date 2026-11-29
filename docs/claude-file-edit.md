@@ -74,3 +74,5 @@ python -m pytest -q tests/test_claude_file_edit.py tests/test_claude_file_edit_s
 ~~~
 
 验收覆盖批准、拒绝草稿与发布、重复审批、取消、版本冲突、草稿期间失联、待发布时失联及 History 回放。待发布时替换 Worker 使用同一 diff、Action 和审批摘要，Workspace 仅产生一条写入回执。Ubuntu `remote-contracts` 继续沿原候选独立验收。
+
+两个或三个文件使用[多文件审阅与分步发布](claude-multi-file-edit.md)，各文件保留独立版本和发布审批。
