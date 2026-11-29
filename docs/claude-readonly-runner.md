@@ -28,4 +28,46 @@ register_coding_tool(tools, runner, name="diagnose")
 - SDK 返回最终文本并关闭连接之后，RELF 还需核对原容器已停止并退役，才采纳输出和读取计数。断线、超时或输出无效保留原 Action 的核验状态。显式取消沿原停止门禁推进，可以在停止已确认时结束 Run，同时保留未知的外部效果。
 - 冷恢复仅定位并退役原容器，或复用已持久化的原证据。若启动许可已记录而容器暂时不可见，状态保持待核验。请求摘要不一致的容器不接管。原任务不会自动重启。
 
-本批使用离线 SDK 与 Docker 控制夹具验证允许、拒绝、断线、取消及冷恢复，并在独立环境安装 wheel 后复验。当前验收范围是 Local 的离线只读配置，实际 Claude 模型、实际镜像的权限与停止矩阵，以及 Temporal 接入各有独立门禁。[SDK 固定版本接口](https://github.com/anthropics/claude-agent-sdk-python/blob/v0.2.189/src/claude_agent_sdk/types.py) · [Claude CLI 参数](https://code.claude.com/docs/en/cli-reference)
+Local 离线夹具覆盖 SDK 断线、拒绝、取消、关闭重试和冷恢复。下面的端到端门禁额外使用实际 SDK、CLI 和 Docker，模型回复仍来自回环夹具。[SDK 固定版本接口](https://github.com/anthropics/claude-agent-sdk-python/blob/v0.2.189/src/claude_agent_sdk/types.py) · [Claude CLI 参数](https://code.claude.com/docs/en/cli-reference)
+
+## 固定版本离线端到端
+
+已验证组合为 Linux ARM64、Python 3.12.15、Claude Agent SDK 0.2.189 和同一 SDK wheel 内的 Claude Code CLI 2.1.332。Linux ARM64 的 SDK wheel SHA256 为 `7e89e56f968a2f2b09e1a86cb66a937f004fc33948faad66425df847b07c5769`。先把固定 SDK 及依赖和待测 RELF wheel 放进本机构建目录的 `wheelhouse/`，记录 SHA256。本次从本地缓存加载 Python Linux ARM64 基础镜像 `sha256:739ba32ae445e8d58f3d90feb85f83bebc8346f8dd280fa1eb5848f4ff1ed163`。[官方 SDK wheel 校验值](https://pypi.org/project/claude-agent-sdk/0.2.189/#claude_agent_sdk-0.2.189-py3-none-manylinux_2_17_aarch64.whl)
+
+把 `tests/fixtures/claude_offline.Dockerfile` 作为构建目录下的 `Dockerfile`，并复制同目录的 `claude_offline_backend.py`。构建时指定已核验的本地镜像和 wheel 文件名：
+
+```sh
+DOCKER_BUILDKIT=0 docker build --network=none --pull=false \
+  --build-arg RELF_BASE_IMAGE="$LOCAL_PINNED_PYTHON_IMAGE" \
+  --build-arg RELF_WHEEL="$WHEEL_FILENAME" \
+  -t relf-claude-offline ./build-context
+export RELF_CLAUDE_OFFLINE_IMAGE="$(docker image inspect relf-claude-offline --format '{{.Id}}')"
+export RELF_CLAUDE_OFFLINE_SOCKET=/absolute/path/to/docker.sock
+python -m pytest -q tests/test_claude_readonly_docker.py
+```
+
+镜像内的回环夹具核验模型可见工具清单、允许工具结果和越界拒绝文本。固定 CLI 向模型转交拒绝文本时会省略 MCP 错误标志，RELF 还核对 Worker 的拒绝计数。取消测试等待实际 CLI 已发起回环请求，再检查原容器停止、退役和 Run 终态。
+
+## Temporal 与图编排
+
+将已经过上述门禁的固定镜像用于 Worker，显式注册同一只读能力：
+
+```python
+from relf_agent.claude_temporal import register_temporal_claude_tool
+from relf_agent import ToolExecutionOwner
+from relf_agent.temporal_activities import TemporalRuntime
+
+register_temporal_claude_tool(tools, runner, client=temporal_client)
+runtime = TemporalRuntime(
+    providers=providers,
+    tools=tools,
+    journal=postgres_effect_journal,
+    tool_execution=ToolExecutionOwner(version="claude-readonly-1"),
+)
+```
+
+为单 Agent 使用 `runtime.manifest`，图编排使用 `runtime.orchestration_release`。Worker 使用已初始化的原 PostgreSQL EffectJournal 和原 Temporal Client。History 决定审批、唯一派发、父子取消和结果采纳。Activity 读取原 Workflow epoch 的控制状态，取消后先停止并核验 Sandbox，再报告原容器的停止回执。父 Run 的 `quiescent` 表示已完成原子任务和额度的收尾；回放使用已记录的 Action 和效果回执。
+
+本批验证范围为原 Worker 持有执行期间的取消和已保存 History 的回放。Worker 失联后缺少可信实际结束证据时，按原契约保留待核验状态，原任务不会重新提交。在线模型和跨 Worker 的物理恢复另行验收。
+
+设置本机专用测试服务的 `RELF_CLAUDE_TEMPORAL_ADDRESS`、`RELF_CLAUDE_POSTGRES_DSN` 和上述两个镜像变量后，运行 `python -m pytest -q tests/test_temporal_claude_readonly_service.py`。Ubuntu `remote-contracts` 沿原候选独立验收。

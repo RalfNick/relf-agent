@@ -1,5 +1,7 @@
 # Implementation status — Local SDK Alpha
 
+**Claude 离线端到端与 Temporal（2026-11-29）。** 固定 SDK 0.2.189 与 CLI 2.1.332 的 Linux ARM64 镜像通过只读回环及停止验证。选定的 Temporal Agent 和图父子取消路径复用原 History 和 PostgreSQL 效果日志。在线模型、跨 Worker 物理恢复及 Ubuntu `remote-contracts` 保留独立门禁。[固定配置与验收](claude-readonly-runner.md)
+
 **Claude 只读 Runner（2026-11-29）。** 当前维护源码可显式登记 Local Claude Agent SDK Worker，复用原 Tool Action 和网络隔离的 DockerSandbox。只读快照、拒绝、断线、取消和冷恢复通过离线夹具验证。实际镜像和模型及 Ubuntu `remote-contracts` 分别按各自门禁验收。[使用指南](claude-readonly-runner.md)
 
 **受控 Codex 交互（2026-11-29）。** 当前维护源码提供 Local 原 Action 的只读进度、产物清单、停止诊断及显式文件审批桥接。固定 App Server 0.144.4 协议夹具覆盖批准、拒绝、原回执重试、跨进程观察、断线和取消。实际模型与稳定性候选的 Ubuntu `remote-contracts` 分别按各自门禁验收。[使用指南](codex-file-approval.md)

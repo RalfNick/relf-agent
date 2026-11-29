@@ -4,7 +4,7 @@
 | --- | --- |
 | 版本 | 0.1 设计稿 |
 | 日期 | 2026-11-29 |
-| 状态 | Local 离线交互、Codex 文件审批及可选 Claude 只读 Runner 已实现 |
+| 状态 | Local 离线交互、Codex 文件审批及选定的 Claude／Temporal 只读路径已实现 |
 | 适用对象 | RELF SDK、CLI、应用宿主、Local 与 Temporal 开发者 |
 | 上位契约 | [AgentHarness](harness-runtime.md) · [Runner 能力](../specs/runner-capability-contract.md) · [委托 Coding Action](../specs/delegated-coding-action-contract.md) |
 
@@ -93,6 +93,8 @@ Claude SDK 的 `can_use_tool` 只收到按该配置实际走到回调的请求�
 第 3 批提供可选的 Local 文件审批 Runner。原生回复出站前，原权威用一次事务消耗批准。审批回执、发送事实、停止证据和工具效果分别记录。[文件审批契约与使用](../../docs/codex-file-approval.md)
 
 第 4 批使用固定 Claude SDK Worker 和原 DockerSandbox。许可、停止证据及候选结果仍由原 Local Action 保存。选择的文本快照通过单一内存 MCP 工具读取，实际服务验证单独进行。[Claude 只读契约与使用](../../docs/claude-readonly-runner.md)
+
+第 5 批在真实 Docker 中完成固定 Claude SDK／CLI 的离线门禁，接入现有 Temporal ToolExecutionOwner 和 PostgreSQL EffectJournal。原 History 仍负责执行准入、父子取消和结果采纳；只在原 DockerSandbox 停止证据确认后报告实际执行结束。[固定门禁与 Temporal 装配](../../docs/claude-readonly-runner.md#temporal-与图编排)
 
 实际代码修改和外部模型放在后续批次。后续首用评价记录从安装到找到原待办的命令数、恢复成功与失败原因。真实 Coding 评价另固定任务、允许的工具／工作区、验证脚本、失败与取消样本，并报告成功率、用量和延迟。离线协议成绩和真实任务成绩分别登记。
 
