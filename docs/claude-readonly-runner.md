@@ -137,3 +137,5 @@ RELF_CLAUDE_EGRESS_IMAGE="$RELF_CLAUDE_OFFLINE_IMAGE" \
 ~~~
 
 第六批保留的 `test_claude_readonly_live.py` 使用独立有网络容器验证 SDK／CLI 协议。受控出口验收使用上面的 Local 和 Temporal 测试。
+
+需要起草并审阅一个文件时，使用[单文件审阅发布](claude-file-edit.md)。该入口沿用同一个宿主出口和原 Action 恢复契约。

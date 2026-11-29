@@ -1,5 +1,7 @@
 # Implementation status — Local SDK Alpha
 
+**Claude 单文件审阅发布（2026-11-29）。** 可显式启用隔离单文件起草、原 Action diff 审阅与 Workspace CAS 发布。Local 和 Temporal 的真实模型验收覆盖原审批、拒绝、取消与 Worker 失联。替换 Worker 复用原提案或退役原容器。Ubuntu `remote-contracts` 沿原候选独立验收。[装配与验收](claude-file-edit.md)
+
 **Claude 宿主模型出口（2026-11-29）。** 新 Release 可显式使用 `ClaudeModelSandbox`，在无网络、无宿主挂载的容器中运行固定 Claude SDK／CLI，由宿主转发受限 DeepSeek Messages 请求。Local 和 Temporal 已通过 `deepseek-flash` 的成功、取消、Worker 失联恢复及 History 回放验收。Ubuntu `remote-contracts` 沿原候选独立验收。[装配及验收范围](claude-readonly-runner.md#宿主受控模型出口)
 
 **Claude Temporal 跨 Worker 恢复（2026-11-29）。** 新 Release 可显式启用原容器停止、退役和回执恢复。替换 Worker 使用同一 Docker 控制面、私有租约和 PostgreSQL 效果日志。无可验证证据时保留原核验义务。真实模型冒烟使用独立验证容器，Ubuntu `remote-contracts` 沿原候选验收。[故障窗口与装配](claude-readonly-runner.md#worker-失联后的停止与恢复)

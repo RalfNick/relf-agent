@@ -6,6 +6,8 @@
 审批、预算、Run／Action 和恢复仍由原 Local／Temporal 管理。
 当前相关契约和六类实际 Temporal＋PostgreSQL 重启通过，最终冻结／安装／审查待完成。
 
+Claude 的[单文件审阅发布](claude-file-edit.md)复用这里的写入工具。审阅摘要绑定原目标版本和替换正文，Workspace 仍负责比较并交换、效果回执及核验。
+
 ## 从默认实现开始
 
 Memory 无额外依赖，适合测试；实例拥有独立、稳定的数据集身份，重新创建不能恢复旧可变数据。

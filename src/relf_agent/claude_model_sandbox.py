@@ -273,3 +273,45 @@ class ClaudeModelSandbox(DockerSandbox):
             cleanup.result()
             if cancelled:
                 raise asyncio.CancelledError
+
+
+def _file_profile():
+    from . import claude_file_worker as edit
+
+    return {
+        "version": "1",
+        "file": edit.FILE,
+        "max_bytes": edit.MAX_FILE_BYTES,
+        "implementation": [
+            executable_digest(function)
+            for function in (
+                edit.main,
+                edit._stage,
+                edit._invoke,
+                edit.original_file,
+                edit.replacement,
+                edit.file_text,
+                edit._object,
+            )
+        ],
+    }
+
+
+class ClaudeFileSandbox(ClaudeModelSandbox):
+    """Variant that materializes one replacement after the original Claude session exits."""
+
+    def __init__(self, socket_path, image, *, egress, **sandbox_options):
+        super().__init__(socket_path, image, egress=egress, **sandbox_options)
+        self._config["claude_file_edit"] = _file_profile()
+        self._config_json = canonical(self._config)
+        self._config_digest = digest(self._config)
+
+    def _container_config(self, scope, invocation_id, request):
+        from .claude_file_worker import original_file
+
+        config = super()._container_config(scope, invocation_id, request)
+        if self._config["claude_file_edit"] != _file_profile():
+            raise DefinitionMismatch("Original Claude file staging profile changed")
+        original_file(json.loads(request.argv[-1]))
+        config["Cmd"] = ["-I", "-m", "relf_agent.claude_file_worker", request.argv[-1]]
+        return config
