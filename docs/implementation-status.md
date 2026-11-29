@@ -1,5 +1,7 @@
 # Implementation status — Local SDK Alpha
 
+**受控 Codex 交互（2026-11-29）。** 当前维护源码提供 Local 原 Action 的只读进度、产物清单与停止诊断。固定 App Server 0.144.4 文件变更审批按拒绝路径验证。原生批准桥接、真实模型及稳定性候选的 Ubuntu `remote-contracts` 分别按各自门禁验收。[使用指南](codex-coding-observation.md)
+
 **离线交互首批（2026-11-29）。** 当前维护源码包含 `interactive` starter。示例沿用 Local SDK 的只读 Workspace、持久澄清、审批、原效果核验和事件游标，在独立进程中重连。范围限于离线示例；稳定性候选的 Ubuntu `remote-contracts` 按原门禁独立验收。[使用指南](interactive-starter.md)
 
 ## 当前交付摘要

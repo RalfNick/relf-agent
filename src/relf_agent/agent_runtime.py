@@ -560,6 +560,13 @@ class AgentRun:
     async def diagnostics(self):
         return await self._runtime._aobserve(self.ref, "diagnostics")
 
+    async def coding_status(self):
+        """Read the Local Codex Action's display-only progress and stop evidence."""
+        from .coding_view import coding_status
+
+        details = await self.diagnostics()
+        return coding_status(details.snapshot, details.manifest)
+
     def stream_updates(self, **options):
         """Typed run facts and marked deltas over the original resumable cursor."""
         from .stream_updates import AgentStreamSubscription

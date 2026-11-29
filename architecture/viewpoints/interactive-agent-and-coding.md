@@ -4,7 +4,7 @@
 | --- | --- |
 | 版本 | 0.1 设计稿 |
 | 日期 | 2026-11-29 |
-| 状态 | 第一批落地，后续批次为拟议设计 |
+| 状态 | 第一批落地，第二批 Local 展示与审批拒绝验证，后续批次为拟议设计 |
 | 适用对象 | RELF SDK、CLI、应用宿主、Local 与 Temporal 开发者 |
 | 上位契约 | [AgentHarness](harness-runtime.md) · [Runner 能力](../specs/runner-capability-contract.md) · [委托 Coding Action](../specs/delegated-coding-action-contract.md) |
 
@@ -86,6 +86,8 @@ Claude SDK 的 `can_use_tool` 只收到按该配置实际走到回调的请求�
 | 4 · Temporal 与编排 | 将经过本地验证的交互子集接入现有 History、原 Worker 版本／队列和相应父子编排。逐项验证范围再扩大 | 安装后的真实服务通过崩溃恢复、旧 History 回放、A → B → A Worker 演练、父子取消和预算／容量。保持原故障门禁和隔离安装。旧 Run 使用相应 Release |
 
 第 1 批提供 **原生只读诊断 → 澄清 → 受审批的测试登记 → 冷重连核验**。使用安装包生成 CLI／SDK 示例，每条命令可以在独立进程执行。[离线交互教程](../../docs/interactive-starter.md)
+
+第 2 批提供 Local Codex 的原 Action 进度、已采纳产物清单及停止诊断。文件变更审批使用固定协议单独验证拒绝和迟到回包。原生批准桥接仍需独立契约。[Coding 观察与恢复](../../docs/codex-coding-observation.md)
 
 实际代码修改和外部模型放在后续批次。后续首用评价记录从安装到找到原待办的命令数、恢复成功与失败原因。真实 Coding 评价另固定任务、允许的工具／工作区、验证脚本、失败与取消样本，并报告成功率、用量和延迟。离线协议成绩和真实任务成绩分别登记。
 

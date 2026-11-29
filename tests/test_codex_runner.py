@@ -173,20 +173,39 @@ def native_fixture(tmp_path, mode="completed", *, startup_delay=0):
 {startup} counts=root/'native-submissions.jsonl'
  workspace=pathlib.Path(next(m['Source'] for m in s['containers'][cid]['Mounts'] if m['Destination']=='/workspace'))
  def send(value):print(json.dumps(value),flush=True)
+ def file_approval():
+  params={{
+   'threadId':'thread-original','turnId':'other-turn' if mode=='wrong_file_approval' else 'turn-original',
+   'itemId':'private-item','reason':'private approval reason','startedAtMs':1000,'grantRoot':None
+  }}
+  if mode=='file_approval_missing_timestamp':del params['startedAtMs']
+  if mode=='file_approval_extra_root':params['grantRoot']='/private extra scope'
+  send({{'id':'file-edit-private-request','method':'item/fileChange/requestApproval','params':params}})
  for line in sys.stdin:
-  message=json.loads(line);method=message['method']
+  message=json.loads(line)
+  if 'method' not in message:
+   with (root/'native-replies.jsonl').open('a') as out:out.write(json.dumps(message)+'\\n')
+   continue
+  method=message['method']
   if method=='initialized':continue
   if method in control:result=control[method]
   elif method in ['thread/start','turn/start']:
    with counts.open('a') as out:out.write(json.dumps(message)+'\\n')
    if method=='thread/start':result=thread_response
    else:
-    if mode!='empty':(workspace/'answer.txt').write_text('fixture artifact\\n')
+    if mode not in ['empty','file_approval','wrong_file_approval','file_approval_disconnect',
+                    'file_approval_missing_timestamp','file_approval_extra_root']:
+     (workspace/'answer.txt').write_text('fixture artifact\\n')
+    if mode=='unsafe_preview':(workspace/'name\\x1b[31m.txt').write_text('private generated data')
     if mode=='lost_turn':time.sleep(10)
     result={{'turn':{{'id':'turn-original','items':[],'status':'inProgress'}}}}
     send({{'id':message['id'],'result':result}})
     if mode in ['approval','auth_request']:
      send({{'id':'pending-native','method':'item/commandExecution/requestApproval' if mode=='approval' else 'account/auth/request','params':{{'secret':'must never enter journal'}}}})
+    elif mode in ['file_approval','wrong_file_approval','file_approval_disconnect',
+                  'file_approval_missing_timestamp','file_approval_extra_root']:
+     file_approval()
+     if mode=='file_approval_disconnect':sys.exit(0)
     elif mode!='hang_turn':
      terminal=dict(turn)
      if mode=='failed_terminal':terminal['status']='failed'
@@ -201,6 +220,7 @@ def native_fixture(tmp_path, mode="completed", *, startup_delay=0):
    if mode=='late_auth_read_before':send({{'id':'late-auth','method':'account/auth/request','params':{{'secret':'must never enter journal'}}}})
   else:raise RuntimeError('unexpected native method')
   send({{'id':message['id'],'result':result}})
+  if method=='thread/read' and mode=='late_file_approval':file_approval()
   if method=='thread/read' and mode=='late_auth_read_after':send({{'id':'late-auth','method':'account/auth/request','params':{{'secret':'must never enter journal'}}}})
   if method=='thread/read' and mode=='late_auth_close':
    deadline=time.monotonic()+1

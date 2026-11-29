@@ -113,7 +113,7 @@ def main(argv=None):
     run.add_argument("--budget", type=int, default=32)
     run.add_argument("--session-id")
     run.add_argument("--submit-only", action="store_true")
-    for command in ("status", "inspect", "events", "resume", "cancel"):
+    for command in ("status", "inspect", "events", "coding-status", "resume", "cancel"):
         subparser = commands.add_parser(command)
         subparser.add_argument("run_id")
         if command == "events":
@@ -140,7 +140,7 @@ def main(argv=None):
             from .starter import create_starter
 
             result = asdict(create_starter(args.directory, template=args.template))
-        elif args.command in {"status", "inspect", "events"}:
+        elif args.command in {"status", "inspect", "events", "coding-status"}:
             with SQLiteStore(args.db, readonly=True) as store:
                 # A read transaction keeps the summary and credit totals in one
                 # SQLite snapshot while another process advances the Run.
@@ -156,6 +156,10 @@ def main(argv=None):
                     )
                 elif args.command == "status":
                     result = asdict(RunSnapshot.from_record(run))
+                elif args.command == "coding-status":
+                    from .coding_view import coding_status
+
+                    result = coding_status(RunSnapshot.from_record(run), run["manifest"])
                 else:
                     result = [
                         asdict(event) for event in store.events(args.run_id, args.after, args.limit)
