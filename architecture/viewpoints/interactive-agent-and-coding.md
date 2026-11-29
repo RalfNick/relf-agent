@@ -89,6 +89,7 @@ Claude SDK 的 `can_use_tool` 只收到按该配置实际走到回调的请求�
 | 7 · Claude 宿主模型出口 | 无网络容器通过原生租约下的 Docker exec 通道接到宿主。宿主授权固定端点、模型和请求额度 | Local 和 Temporal 跑真实模型成功、取消与原容器退役。Worker 失联后通过原 Action 收尾，复验 History 和隔离安装 |
 | 8 · Claude 单文件审阅发布 | 原顺序 Workflow 中隔离起草和真实发布分别使用原 Tool Action。宿主记录单文件基线，审阅绑定 Workspace 的原版本和候选正文 | 现有 Workspace 工具执行 CAS 和回执核验。验证批准、拒绝、重复审批、取消、Worker 失联与 History 回放 |
 | 9 · Claude 多文件分步发布 | 隔离容器给出固定顺序的候选，宿主集中展示 diff。每个文件由原 Workspace Action 单独审批并提交 | 前项回执通过原执行权威后才开启下一项。验证版本冲突、部分发布后失联、重复审批、取消和 History 回放 |
+| 10 · 多文件受控回退 | 从已结束的发布 Run 与已确认 Workspace 回执生成逆向 diff，再提交独立顺序 Workflow，逐文件审批 | 验证发布版本校验、重复审批、取消、Worker 失联及 History 回放。原发布与起草保持原执行记录 |
 
 第 1 批提供 **原生只读诊断 → 澄清 → 受审批的测试登记 → 冷重连核验**。使用安装包生成 CLI／SDK 示例，每条命令可以在独立进程执行。[离线交互教程](../../docs/interactive-starter.md)
 
@@ -107,6 +108,8 @@ Claude SDK 的 `can_use_tool` 只收到按该配置实际走到回调的请求�
 第 8 批将 Claude 的隔离单文件候选接入原 Workspace 发布工具，分开批准起草与发布。审阅界面重算原待批摘要。原执行权威负责采纳候选、记录审批和保留恢复证据。[单文件装配与验收](../../docs/claude-file-edit.md)
 
 第 9 批用同一顺序 Workflow 承载多个候选，逐文件采用 Workspace 的版本约束和原效果回执。后续文件遇到冲突时，前项仍能按原 Action 查证。[多文件装配与恢复](../../docs/claude-multi-file-edit.md)
+
+第 10 批基于原回执中确认的文件版本执行回退。逆向 diff 固定原内容、目标版本和来源，批准绑定回退 Run 的原 Action。Local 与 Temporal 分别沿原执行和效果核验契约推进，回退无 Runner 或模型依赖。[回退装配与恢复](../../docs/claude-file-rollback.md)
 
 后续首用评价记录从安装到找到原待办的命令数、恢复成功与失败原因。真实 Coding 评价另固定任务、允许的工具／工作区、验证脚本、失败与取消样本，并报告成功率、用量和延迟。离线协议成绩和真实任务成绩分别登记。
 

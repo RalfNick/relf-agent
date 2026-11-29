@@ -130,6 +130,11 @@ async def _file_tools(runner, source, temporal_client, recovery_journal, *, draf
         register_temporal_claude_tool(
             registry, runner, client=temporal_client, name=draft, recovery_journal=recovery_journal
         )
+    await _register_workspace_write(registry, source, publish_version)
+    return registry
+
+
+async def _register_workspace_write(registry, source, publish_version):
     await register_tool_source(
         registry,
         source,
@@ -143,7 +148,6 @@ async def _file_tools(runner, source, temporal_client, recovery_journal, *, draf
             ),
         },
     )
-    return registry
 
 
 def _approval_digest(run_id, action_id, scope, manifest, arguments):

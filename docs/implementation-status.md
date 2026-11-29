@@ -1,5 +1,7 @@
 # Implementation status — Local SDK Alpha
 
+**Claude 多文件受控回退（2026-11-29）。** 可从已结束的发布 Run 与原 Workspace 回执生成逆向 diff，逐文件批准并校验原发布版本。Local 和 Temporal 沿现有 Action、效果回执与 History 推进回退，原发布任务不自动重跑。[装配与验收](claude-file-rollback.md)
+
 **Claude 多文件审阅与分步发布（2026-11-29）。** 可隔离起草两个或三个已有文本文件，集中展示 diff，逐文件通过原 Workspace Action 审批和发布。版本冲突、取消与 Worker 失联沿原 History 和效果回执处理。已发布文件保留原回执。Ubuntu `remote-contracts` 沿原候选独立验收。[装配与验收](claude-multi-file-edit.md)
 
 **Claude 单文件审阅发布（2026-11-29）。** 可显式启用隔离单文件起草、原 Action diff 审阅与 Workspace CAS 发布。Local 和 Temporal 的真实模型验收覆盖原审批、拒绝、取消与 Worker 失联。替换 Worker 复用原提案或退役原容器。Ubuntu `remote-contracts` 沿原候选独立验收。[装配与验收](claude-file-edit.md)

@@ -47,6 +47,8 @@ engine.approve(approval["run_id"], approval["action_id"], approval["digest"],
 
 版本冲突、拒绝或取消会停住该 Run 的后续发布。早先已完成的文件及回执保留。冲突时原 Workspace 的版本校验保留并发修改，原 Run 根据受管 Action 的效果证据显示失败或待核验。
 
+需要还原已确认发布的文件时，保留原基线和权威诊断，使用独立的[受控回退](claude-file-rollback.md)逐文件审阅和批准。
+
 ## Temporal 恢复
 
 沿用[单文件 Temporal 装配](claude-file-edit.md#装配-temporal-与恢复)和初始化后的 PostgreSQL EffectJournal。使用 `await edit.tool_registry(temporal_client=client, recovery_journal=journal)`、`edit.providers` 和 `edit.definition`。审阅通过 `edit.preview(await engine.status(run_id))` 获取。
