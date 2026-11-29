@@ -31,6 +31,7 @@ Changelog = "https://github.com/RalfNick/relf-agent/blob/main/CHANGELOG.md"
 [project.optional-dependencies]
 skills = ["PyYAML>=6,<7"]
 pdf = ["pypdf>=6.20,<7"]
+claude = ["claude-agent-sdk==0.2.189"]
 tokenizer = ["tiktoken>=0.14,<0.15"]
 redis = ["redis>=5,<9"]
 postgres = ["psycopg[binary]>=3.2,<4"]

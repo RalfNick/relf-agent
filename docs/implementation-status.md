@@ -1,5 +1,7 @@
 # Implementation status — Local SDK Alpha
 
+**Claude 只读 Runner（2026-11-29）。** 当前维护源码可显式登记 Local Claude Agent SDK Worker，复用原 Tool Action 和网络隔离的 DockerSandbox。只读快照、拒绝、断线、取消和冷恢复通过离线夹具验证。实际镜像和模型及 Ubuntu `remote-contracts` 分别按各自门禁验收。[使用指南](claude-readonly-runner.md)
+
 **受控 Codex 交互（2026-11-29）。** 当前维护源码提供 Local 原 Action 的只读进度、产物清单、停止诊断及显式文件审批桥接。固定 App Server 0.144.4 协议夹具覆盖批准、拒绝、原回执重试、跨进程观察、断线和取消。实际模型与稳定性候选的 Ubuntu `remote-contracts` 分别按各自门禁验收。[使用指南](codex-file-approval.md)
 
 **离线交互首批（2026-11-29）。** 当前维护源码包含 `interactive` starter。示例沿用 Local SDK 的只读 Workspace、持久澄清、审批、原效果核验和事件游标，在独立进程中重连。范围限于离线示例；稳定性候选的 Ubuntu `remote-contracts` 按原门禁独立验收。[使用指南](interactive-starter.md)
