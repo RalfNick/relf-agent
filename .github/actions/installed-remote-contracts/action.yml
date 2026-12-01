@@ -1,0 +1,67 @@
+name: Installed remote contracts
+description: Run the shared installed-wheel contract suite outside the checkout.
+runs:
+  using: composite
+  steps:
+    - name: Installed Temporal Artifact bindings outside checkout
+      working-directory: ${{ runner.temp }}
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/artifact-contracts"
+        cp -R "$GITHUB_WORKSPACE/tests" "$RUNNER_TEMP/artifact-contracts/tests"
+        python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/artifact-contracts/tests/test_artifact_binding_temporal.py" "$RUNNER_TEMP/artifact-contracts/tests/test_artifact_binding_temporal_review.py" "$RUNNER_TEMP/artifact-contracts/tests/test_artifact_binding_temporal_service.py" "$RUNNER_TEMP/artifact-contracts/tests/test_artifact_binding_lifetime_service.py"
+    - name: Installed durable Local deployment admission outside checkout
+      working-directory: ${{ runner.temp }}
+      shell: bash
+      run: |
+        python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/artifact-contracts/tests/test_local_admission.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_admission_data.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_admission_legacy.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_admission_process.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_admission_profiles.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_admission_review.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_admission_storage.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_admission_store_contract.py" "$RUNNER_TEMP/artifact-contracts/tests/test_deployment_admission_policy.py"
+    - name: Installed persistent Local deadlines outside checkout
+      working-directory: ${{ runner.temp }}
+      shell: bash
+      run: |
+        python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/artifact-contracts/tests/test_local_deadline_facade.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_deadline_policy.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_deadline_process.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_deadline_profiles.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_deadline_review.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_deadline_storage.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_deadline_store_contract.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_deadlines.py"
+    - name: Installed declared Temporal policy recovery outside checkout
+      working-directory: ${{ runner.temp }}
+      shell: bash
+      run: |
+        python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_policy_profiles.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_policy_profiles_service.py"
+    - name: Installed scoped service audit and sealed evidence retention
+      working-directory: ${{ runner.temp }}
+      shell: bash
+      run: |
+        python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/artifact-contracts/tests/test_a2a_temporal_scope_audit_service.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_retention_service.py" "$RUNNER_TEMP/artifact-contracts/tests/test_postgres_effect_retention.py"
+    - name: Installed original SDK deployment dispatch outside checkout
+      working-directory: ${{ runner.temp }}
+      shell: bash
+      run: |
+        python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_execution_state.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_protocol.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_execution.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_dispatch_integration.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_dispatch_recovery.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_managed_contracts.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_dispatch_service.py"
+    - name: Installed public Temporal deployment outside checkout
+      working-directory: ${{ runner.temp }}
+      shell: bash
+      run: |
+        python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_public_registry.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_public_configuration.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_public_workflow.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_submissions.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_release_state.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_release.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_public_service.py"
+    - name: Installed Temporal deployment admission History foundation
+      shell: bash
+      run: |
+        cd "$RUNNER_TEMP"
+        python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_admission_state.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_admission_workflow.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_admission_service.py"
+    - name: Installed complete final history and Worker recovery outside checkout
+      working-directory: ${{ runner.temp }}
+      shell: bash
+      run: |
+        python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_model_history.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_model_history_service.py"
+    - name: Installed thinking model recovery outside checkout
+      working-directory: ${{ runner.temp }}
+      shell: bash
+      run: |
+        python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deepseek_thinking_service.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_responses_reasoning_service.py"
+    - name: Installed parent completion recovery outside checkout
+      working-directory: ${{ runner.temp }}
+      shell: bash
+      run: |
+        python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_parent_completion.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_parent_completion_service.py"
+    - name: Installed durable user input recovery outside checkout
+      working-directory: ${{ runner.temp }}
+      shell: bash
+      run: |
+        python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_user_input.py" "$RUNNER_TEMP/artifact-contracts/tests/test_user_input_api_temporal.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_user_input_service.py"
