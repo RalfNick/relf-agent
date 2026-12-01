@@ -21,6 +21,7 @@ include examples/local_documents/LICENSE examples/local_documents/NOTICE
 recursive-include .github *.md *.yml
 recursive-include tests *.py
 include tests/codex_control_fixture.json
+include tests/fixtures/claude_offline.Dockerfile
 include tests/fixtures/codex_environment_local105.json
 include tests/fixtures/release_gate_alpha2_agent_sessions.txt
 recursive-include evals *.json

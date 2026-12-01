@@ -464,7 +464,9 @@ async def recover(root, kind, window):
         )
         before_replay = copy.deepcopy(audit())
         for run_id in run_ids:
-            await replay_temporal_history(await client.get_workflow_handle(run_id).fetch_history())
+            await replay_temporal_history(
+                await client.get_workflow_handle(run_id).fetch_history(), namespace=client.namespace
+            )
             lifecycle({"phase": "history-replayed", "run_id": run_id})
         assert audit() == before_replay
         recovered.terminate()

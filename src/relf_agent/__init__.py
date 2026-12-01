@@ -36,6 +36,7 @@ from .binding_sessions import SessionBindingResource
 from .binding_skills import SkillBindingResource
 from .binding_types import AgentBindingDescriptor, BindingSelection
 from .binding_workspace import WorkspaceBindingResource
+from .bounded_loop import BoundedLoopPolicy
 from .business_evaluation import evaluate_business, load_business_cases
 from .chunking import CharacterChunker, Chunker, ParagraphChunker
 from .cli_tools import CLIToolSource
@@ -98,6 +99,7 @@ from .facts_adapter_contract import (
     FactsContractSession,
 )
 from .facts_adapter_contract_reference import offline_facts_fixture
+from .fan_out_planning import FanOutDAGPlanner
 from .file_artifacts import FileArtifactStore
 from .gemini_functions import GeminiFunctionProvider
 from .governance import DeploymentAdmissionPolicy, LocalExecutionPolicy, TemporalExecutionPolicy
@@ -184,6 +186,13 @@ from .model_protocol import ModelCapabilities, ModelStreamEvent, StreamingModelP
 from .model_query import ModelQueryTransform
 from .model_responses import OpenAIResponsesProvider
 from .native_session_history import read_native_history
+from .node_adapter_contract import (
+    NodeAdapterFixture,
+    NodeContractPause,
+    NodeContractResource,
+    NodeContractSession,
+)
+from .node_adapter_contract_reference import offline_node_fixture
 from .orchestration_evaluation import (
     OfflineOrchestrationProvider,
     evaluate_orchestration,
@@ -406,8 +415,15 @@ from .workflow import (
     WorkflowInterpreter,
     WorkflowSelection,
 )
+from .workflow_executors import (
+    IdentityNodeExecutor,
+    NodeExecutor,
+    NodeExecutorRegistry,
+    NodeExecutorSpec,
+    NodeReconciler,
+)
 
-__version__ = "0.1.0a8"
+__version__ = "0.1.0a8+unified.20261201.1"
 from .binding_artifacts import ArtifactBindingResource, ArtifactView
 from .binding_sandbox import SandboxBindingResource
 from .docker_sandbox import DockerSandbox
@@ -648,6 +664,8 @@ __all__ += [
     "ModelDAGPlanner",
     "PlanningConclusion",
     "RuleDAGPlanner",
+    "FanOutDAGPlanner",
+    "BoundedLoopPolicy",
     "A2AApplication",
     "A2AClient",
     "A2AError",
@@ -943,5 +961,21 @@ __all__ += [
     "offline_model_fixture",
 ]
 
+__all__ += [
+    "NodeAdapterFixture",
+    "NodeContractPause",
+    "NodeContractResource",
+    "NodeContractSession",
+    "offline_node_fixture",
+]
+
 __all__ += ["InventoryMemberCompletionVerifier"]
 __all__ += ["AgentStreamEvent", "StreamUpdatePolicy", "StreamedModelProvider", "emit_tool_delta"]
+
+__all__ += [
+    "IdentityNodeExecutor",
+    "NodeExecutor",
+    "NodeExecutorRegistry",
+    "NodeExecutorSpec",
+    "NodeReconciler",
+]

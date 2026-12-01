@@ -107,7 +107,8 @@ def test_actual_root_and_member_sessions_two_turns_and_replay(tmp_path, kind, ma
                             private.append(stage["intent"]["address"])
                         pending.extend(c["run_id"] for c in child.workflow.get("children", []))
                         await replay_temporal_history(
-                            await client.get_workflow_handle(run_id).fetch_history()
+                            await client.get_workflow_handle(run_id).fetch_history(),
+                            namespace=client.namespace,
                         )
                     members.append(private)
                 assert len(provider.calls) == 2
@@ -196,7 +197,8 @@ def test_cancelled_parent_retains_actual_root_handler_until_late_receipt(tmp_pat
                 assert backend.read(engine.scope, entry.ref.key.storage_key)[0] == 1
                 assert len(provider.calls) == 1
                 await replay_temporal_history(
-                    await client.get_workflow_handle(turn.turn.run.run_id).fetch_history()
+                    await client.get_workflow_handle(turn.turn.run.run_id).fetch_history(),
+                    namespace=client.namespace,
                 )
         finally:
             finish.set()
@@ -295,7 +297,8 @@ def test_additional_original_tree_execution_shapes(tmp_path, kind):
                             value["run_id"] for value in proof.workflow.get("children", [])
                         )
                         await replay_temporal_history(
-                            await client.get_workflow_handle(run_id).fetch_history()
+                            await client.get_workflow_handle(run_id).fetch_history(),
+                            namespace=client.namespace,
                         )
                     assert len(set(addresses)) == expected_calls + 1
                     saved.append(sorted(addresses))
@@ -388,7 +391,8 @@ def test_root_read_timeout_owns_actual_thread_and_turn_until_end(tmp_path):
                 assert (await engine.status(turn.turn.run.run_id)).state == "cancelled"
                 assert await execution.wait_session_executions(wait_timeout=3)
                 await replay_temporal_history(
-                    await client.get_workflow_handle(turn.turn.run.run_id).fetch_history()
+                    await client.get_workflow_handle(turn.turn.run.run_id).fetch_history(),
+                    namespace=client.namespace,
                 )
         finally:
             finish.set()

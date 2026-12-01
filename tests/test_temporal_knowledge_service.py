@@ -94,7 +94,8 @@ def test_knowledge_routes_and_accepted_member_survive_actual_worker_kill(tmp_pat
                 expected += [("retrieve", "B"), ("model", '["pool B evidence"]')]
             assert rows == expected
             await replay_temporal_history(
-                await client.get_workflow_handle(handle.run_id).fetch_history()
+                await client.get_workflow_handle(handle.run_id).fetch_history(),
+                namespace=client.namespace,
             )
         finally:
             for process in processes:

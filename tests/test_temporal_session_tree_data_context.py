@@ -95,7 +95,8 @@ def test_actual_tree_summary_and_offload_preserve_sources_across_turns(
                     assert raw["budget"]["reserved"] == raw["budget"]["unknown"] == 0
                     for run_id in (turn.turn.run.run_id, child_id):
                         await replay_temporal_history(
-                            await client.get_workflow_handle(run_id).fetch_history()
+                            await client.get_workflow_handle(run_id).fetch_history(),
+                            namespace=client.namespace,
                         )
                 assert execution.providers["default"].summaries >= 2
             # Exactly one original root and one original private snapshot per Turn,

@@ -1,6 +1,52 @@
 # Implementation status — Local SDK Alpha
 
+**统一候选（2026-12-01）。** SDK `0.1.0a8+unified.20261201.1` 包含开发分支编排与工具能力、Temporal 会话和回放维护、十批交互与 Coding 及资料助手审批预览修复。准确制品及本批验证状态见[当前交付](current-delivery.md)。
+
+**Claude 多文件受控回退（2026-11-29）。** 可从已结束的发布 Run 与原 Workspace 回执生成逆向 diff，逐文件批准并校验原发布版本。Local 和 Temporal 沿现有 Action、效果回执与 History 推进回退，原发布任务不自动重跑。[装配与验收](claude-file-rollback.md)
+
+**Claude 多文件审阅与分步发布（2026-11-29）。** 可隔离起草两个或三个已有文本文件，集中展示 diff，逐文件通过原 Workspace Action 审批和发布。版本冲突、取消与 Worker 失联沿原 History 和效果回执处理。已发布文件保留原回执。Ubuntu `remote-contracts` 沿原候选独立验收。[装配与验收](claude-multi-file-edit.md)
+
+**Claude 单文件审阅发布（2026-11-29）。** 可显式启用隔离单文件起草、原 Action diff 审阅与 Workspace CAS 发布。Local 和 Temporal 的真实模型验收覆盖原审批、拒绝、取消与 Worker 失联。替换 Worker 复用原提案或退役原容器。Ubuntu `remote-contracts` 沿原候选独立验收。[装配与验收](claude-file-edit.md)
+
+**Claude 宿主模型出口（2026-11-29）。** 新 Release 可显式使用 `ClaudeModelSandbox`，在无网络、无宿主挂载的容器中运行固定 Claude SDK／CLI，由宿主转发受限 DeepSeek Messages 请求。Local 和 Temporal 已通过 `deepseek-flash` 的成功、取消、Worker 失联恢复及 History 回放验收。Ubuntu `remote-contracts` 沿原候选独立验收。[装配及验收范围](claude-readonly-runner.md#宿主受控模型出口)
+
+**Claude Temporal 跨 Worker 恢复（2026-11-29）。** 新 Release 可显式启用原容器停止、退役和回执恢复。替换 Worker 使用同一 Docker 控制面、私有租约和 PostgreSQL 效果日志。无可验证证据时保留原核验义务。真实模型冒烟使用独立验证容器，Ubuntu `remote-contracts` 沿原候选验收。[故障窗口与装配](claude-readonly-runner.md#worker-失联后的停止与恢复)
+
+**Claude 离线端到端与 Temporal（2026-11-29）。** 固定 SDK 0.2.189 与 CLI 2.1.332 的 Linux ARM64 镜像通过只读回环及停止验证。选定的 Temporal Agent 和图父子取消路径复用原 History 和 PostgreSQL 效果日志。在线模型、跨 Worker 物理恢复及 Ubuntu `remote-contracts` 保留独立门禁。[固定配置与验收](claude-readonly-runner.md)
+
+**Claude 只读 Runner（2026-11-29）。** 当前维护源码可显式登记 Local Claude Agent SDK Worker，复用原 Tool Action 和网络隔离的 DockerSandbox。只读快照、拒绝、断线、取消和冷恢复通过离线夹具验证。实际镜像和模型及 Ubuntu `remote-contracts` 分别按各自门禁验收。[使用指南](claude-readonly-runner.md)
+
+**受控 Codex 交互（2026-11-29）。** 当前维护源码提供 Local 原 Action 的只读进度、产物清单、停止诊断及显式文件审批桥接。固定 App Server 0.144.4 协议夹具覆盖批准、拒绝、原回执重试、跨进程观察、断线和取消。实际模型与稳定性候选的 Ubuntu `remote-contracts` 分别按各自门禁验收。[使用指南](codex-file-approval.md)
+
+**离线交互首批（2026-11-29）。** 当前维护源码包含 `interactive` starter。示例沿用 Local SDK 的只读 Workspace、持久澄清、审批、原效果核验和事件游标，在独立进程中重连。范围限于离线示例；稳定性候选的 Ubuntu `remote-contracts` 按原门禁独立验收。[使用指南](interactive-starter.md)
+
+2026-11-10 固定 HTTP 写接口（有限验收完成）：在 `3965925` 基线补固定 PUT／PATCH 与严格 bool `allow_empty_204`，默认 POST／GET source 身份与传输实参保持。原 ToolPolicy、审批、unknown、线程所有权及 Local／Temporal 权威不变。源码／仓库外准确安装同12模块、280项各全过，零失败／跳过；原包／源码／安装所选 POST／GET Local 发布元数据一致。仅运行依赖9条检查含真实回环审批重开／重复回执、wheel／sdist 重建后运行；468产品一致。准确私有候选 `0.1.0a8+httpwrite.a4280abf0e1f6df9`，不替换推荐组合。原315份包、35份非本批文件与全部失败保留；本批未重跑全框架、真实Temporal／模型或平台矩阵，不关闭完整R项。见[工具指南](http-tools.md)、[能力对照](../architecture/reviews/2026-11-10-framework-comparison.md)与[验收](../architecture/reviews/2026-11-10-http-write-methods.md)。仅本地提交，不推送／公开发布。包内文档为冻结时快照，最终记录不重建原包。
+
 ## 当前交付摘要
+
+2026-11-10 有界循环（有限验收完成）：在 `085c0f5` 基线增加显式BoundedLoopPolicy及planners／plan_verifiers两个bounded-loop工厂。同一纯策略提出原单节点DAG并检查已采纳结果，使用原修订与父子Run，不新增执行权威或放开静态环。准确候选 `0.1.0a8+loop.1f1b6e386ee578cd` 固定468产品／1596执行输入；源码／目录外安装同26模块、692个ID全通过／零跳过；真实Temporal同2个ID各2/2通过，覆盖三轮收敛、第二轮审批静止窗口Worker进程重启、命令去重与History回放。仅运行依赖15条、指南首Python原文、完整审批应用及sdist468产品一致、所选8个catalog／普通发布与默认策略表兼容通过。同冻结输入完整离线自然退出0，16001通过／917条件跳过、零失败／错误，共16918项；旧16731个ID与原通过状态保持、新增187项、本批692项在整轮全过，原五个10秒恢复窗口通过。原313份包、35份非本批文件及封存证据SHA保持，pytest／guard与12个服务测试进程退出。原失败、推荐组合与Alpha保留，本轮仅本地提交，不推送／公开发布，不授予新平台、模型质量或完整R项。见[指南](bounded-loop-workflows.md)、[验收](../architecture/reviews/2026-11-10-bounded-loop.md)与[当前交付](current-delivery.md)。
+
+2026-11-10 有界批量规划（有限验收完成）：在 `aa77b90` 基线增加显式 `FanOutDAGPlanner` 与 `planners/fan-out` 工厂。有限列表按原索引绑定分发给已注册成员，可选由已有汇总成员处理稳定结果映射；Local／Temporal继续各自唯一执行权威。准确候选 `0.1.0a8+fanout.b4d9e82927e77bf2` 固定466产品／1588执行输入；源码与目录外安装同22模块、498个ID全部通过，零跳过；真实Temporal同2个ID各2/2通过，覆盖正常批处理与审批静止窗口Worker进程重启及History重放。仅运行依赖15条检查、指南首Python原文、跨进程完整示例、sdist466产品一致及所选8个catalog／默认发布身份兼容通过。同冻结输入完整离线自然退出0，15816通过／915条件跳过、零失败／错误，共16731项；原16631个ID与通过状态保持，新增100项及本批498个定向ID按实际审计核对，原五个10秒恢复窗口通过。两个Service条件跳过不代替其独立真实运行。原311份包、35份非本批文件与封存原始证据SHA保持，pytest／guard及本批8个服务测试进程已退出；原失败、推荐组合与Alpha保留，不关闭完整R项或授予模型质量／新平台资格。见[批量指南](fan-out-workflows.md)、[本批验收](../architecture/reviews/2026-11-10-fan-out-planning.md)与[交付入口](current-delivery.md)。本地提交以Git记录为准；未推送或公开发布。
+
+2026-11-09 节点／检索边界后续维护（有限验收完成）：在 `ec23ae5` 基线补齐 Local 节点六公共注册端口固定，以及向量与公共 RetrievalResult 返回时的 TTL 复核。复用现有边界，不新增 I/O、重试或执行权威。准确候选 `0.1.0a8+guards.34d5fe53e3fe66ef` 固定464产品／1580输入，源码／目录外安装同33模块、603个ID全部通过，零跳过；独立仅运行依赖10条、sdist重建464产品一致及所选Local／Temporal／节点／Knowledge身份和8个catalog摘要兼容通过。安装首轮600通过／3个旧starter构建夹具错误保留；只补隔离测试构建依赖及冻结输入，同603项重验通过，SDK仍从site-packages导入，不将开发依赖加到产品。同一冻结输入完整离线自然退出0：15718通过／913条件跳过、零失败／错误，共16631项，JUnit2347.255秒；准确分层结果见[本轮记录](../architecture/reviews/2026-11-09-framework-maintenance.md)和[交付入口](current-delivery.md)。
+
+最终审计确认原16598个ID及通过／跳过状态保持，新增33项、本批603项及原五个10秒窗口全过；冻结产品／输入、308份原包和封存历史证据SHA保持，原pytest／guard已退出。六入口保护限本机直接入口，不递归保护私有辅助函数；本轮已保存回执的await漂移场景保持原Run失败终态，恢复只采纳／结算该回执，不重派发或重开。TTL修复不替代原Engine后续来源validate。所有历史失败、推荐组合与容量维护包保持，不授予新的平台／模型／真实服务或完整 R 项资格。本地提交以Git记录为准，不推送或公开发布。
+
+2026-11-09 容量背压／关闭诊断维护（有限验收完成）：仅新默认 NodeCapacityOwner 的未 claim 容量证明沿原 Native History 有界 timer，保持原 Action／attempt／效果身份与预算；独立 History timer 完成和 Action 内持久 ACK 序号保障所选冷恢复。`CloseIncomplete` 增加兼容的只读诊断，原 report、取消及实际停止责任保持。准确候选 `0.1.0a8+capacity.c5a29d8fa601a9ec` 固定464产品／1578输入，源码／目录外安装各46模块884项通过／零跳过，真实Service同5个ID各5/5通过；仅运行依赖16条及sdist重建464产品一致通过，所选七catalog、普通／显式旧owner发布与原Context owner方法／通知描述保持。完整离线15685通过／913条件跳过、零失败／错误，共16598项；旧16490个ID全部保留，本批884个定向ID与原五个10秒恢复窗口全过。首轮沙箱本机端口阻断的中止记录保留，同门禁允许本机端口的完整轮自然退出0；Service5项的条件跳过不替代上述独立真实运行，见[本轮验收](../architecture/reviews/2026-11-09-temporal-capacity-close.md)。不关闭完整 R 项，原失败保留；新默认节点及所选 Coding／部署指纹变化，旧任务须原包／匹配 Worker。推荐组合仍是11月1日原包，快照选择见[交付简表](current-delivery.md#先选择交付快照)，诊断字段见[指南](close-diagnostics.md)。本地提交以Git记录为准；未推送、触发远端 CI 或公开发布。
+
+2026-11-09 节点扩展检查源码：`node-executor/core` N01–N10 通过原 Registry／LocalEngine／Store 验证 fixture 配置下的结构端口、JSON／Schema、漂移、审批重开及取消清理。默认无 fixture 不执行；旧四角色摘要保持。独立 SQLite 参考与可编辑示例见[指南](node-adapter-contracts.md)。源码／准确安装各815项和仅运行依赖14条检查已通过，完整源码回归15582通过／908条件跳过、零失败／错误，见[验收记录](../architecture/reviews/2026-11-09-node-executor-contract.md)。不认证写效果、Temporal、真实质量或外部采用。
+
+2026-11-05 Temporal 节点源码增量：显式 `workflow_executors` 与 `GraphNode(executor=...)` 沿原 Parent History 调度原 Native 单 Tool 子 Run，复用原审批、真实 cost 额度、unknown、ACK 与真实停止／关闭协议；无模型和 LocalEngine。范围为无会话静态串行／有界并行、显式 Agent 混图及 Team／Dynamic 嵌套。SDK 与 Temporal Profile 装配已实现，源码／准确隔离 wheel 各13项真实 Service 恢复测试和各690项同组离线回归通过；原完整轮15479通过／1项旧夹具失败／908条件跳过；夹具修复后原模块源码／安装各8项通过，产品未改，未再次全库运行。准确验证包与所选兼容边界见[本批验收](../architecture/reviews/2026-11-05-temporal-managed-nodes.md)，不关闭完整 R04／R08／R19。Session／Turn／native history、Coding composition、部署准入和 parent completion 继续拒绝，旧 Coding 恢复需原指纹包／Worker。见[指南](temporal-managed-nodes.md)及[当前交付](current-delivery.md)；原 a8／推荐候选／公开发行状态保持，旧成绩不代签。
+
+2026-11-05：基线 `e317a48` 已按授权推送开发分支、保留 `[skip ci]` 且核验 CI 为0。本轮按[框架对比](../architecture/reviews/2026-11-05-framework-alignment.md)先修复节点引用根、公共 Schema 隐式检索、Embedding 异常与聊天解析边界；[实际验收](../architecture/reviews/2026-11-05-framework-boundaries.md)：源码整轮15397通过／895配置跳过、准确安装1344项及运行依赖14条检查通过；原10秒窗口全过。原包／历史失败保留，未增加执行后端或关闭完整 R 项；本轮不推送或公开发布。
+
+2026-11-04 旧编排10秒专项：基线 `1c5bd47` 已按此前授权推送开发分支，本次后续修复仅本地提交。测试会话防空闲睡眠、独立阶段／8秒栈诊断和 SQLite 显式关闭已补齐；源码／准确安装相关集合各33项，旧新夹具双向20个进程及修复后完整离线回归 **15319 passed、895 skipped，零失败／错误** 通过。原窗口、期限和恢复断言保持，SDK产品455文件未改；历史具体停点与唯一原因未确认，原失败／制品保留。见[本批验收](../architecture/reviews/2026-11-04-orchestration-crash-timeouts.md)，不新增外部服务／平台或公开发行资格。
+
+2026-11-04：Local Workflow 增加通用受管理异步节点：结构化 `NodeExecutor`／可选 `NodeReconciler`、独立 Registry、`GraphNode(executor=...)`、默认 identity 组件及 JSON／TOML 工厂装配。编译复用原 Tool v2／并行 v3，审批、预算、未知效果、取消和恢复继续由原 LocalEngine 负责；不向 Agent 开放私有节点工具。已覆盖真实进程崩溃窗口与取消后关闭重试，最终源码／准确安装各1003项通过；首次全库失败保留，其后旧10秒专项的整轮复验见上条记录，首轮失败保持。范围及准确验证包见[本批验收](../architecture/reviews/2026-11-04-managed-async-nodes.md)与[使用指南](managed-async-nodes.md)。Temporal 仍拒绝此类节点及其 Local 配置；不新增分布式、流式数据流或循环能力。原推荐制品与历史记录保留，本批仅本地交付。
+
+2026-11-03：本地源码补齐固定HTTP GET／参数映射与`stream_updates/bounded`声明，相关源码／准确安装各440项通过；原推荐制品保持，新代码、测试与文档已本地提交，未推送；验证包仍仅本地保存。见[本批验收](../architecture/reviews/2026-11-03-foundation-gaps.md)，真实Service／模型／新平台资格独立。
+
+2026-11-01：本批Callable边界、安全审批呈现和交付链接／状态修复已冻结新SDK／应用候选，源码／准确安装各1407项回归通过。此前e94c57c已推送；本批仅本地提交，准确版本与后置资格以[当前交付](current-delivery.md)为准。
 
 2026-11-01：四项 P2、根源码包与状态文档修复已随新的 SDK／资料助手候选按有限本地门槛收口。当前准确版本、1320项相同源码／安装回归、支持矩阵及后置事项以[当前交付](current-delivery.md)为准；下方历史记录不自动扩大资格。
 
@@ -603,6 +649,8 @@ The [current remaining-work checklist](remaining-work.md) maps each layer to del
 subsets, missing capabilities and outstanding acceptance, with H1–H5 priorities.
 
 2026-10-13. Accepted product baseline: dev93; individual accepted subsets and evidence are recorded above. This is the M1 core preview. Full M1 acceptance, enterprise architecture and a production-ready v0.1 release have not been completed. Public interfaces remain experimental. Static Graph Workflow, managed Tool/MCP nodes, bounded parallel execution and explicit async component lifecycle are available. dev14 adds real Redis/PostgreSQL/Qdrant data adapters, bounded plan/execute/verify/replan and local child-Run teams. dev15 adds dynamic DAG/plan patches, nested local workflows, MQ/A2A handoff and an independently History-owned Temporal subset. dev16 adds native async A2A controls, shared PostgreSQL Inbox/Outbox and a packaged local HTTP service with tracked shutdown. dev17 adds History-owned distributed Graph/Team/Dynamic/nesting, fixed RAG snapshots with shared PG/Qdrant ports, per-Run execution policy/timers and an installed Temporal starter; business evaluation remains not_run without model configuration. dev18 adds replaceable UTF-8 parsing/chunking and atomic memory/SQLite/PostgreSQL ingestion receipts plus a user-document starter. dev19 adds explicit float HTTP embeddings, replaceable RRF/rerank and authority-validated parallel Hybrid retrieval with additive assembly and an offline user-document starter. dev20 adds opt-in pure context measurement/complete-group selection/excerpts, actual Harness-request measurement and scoped memory/SQLite artifacts with a seventeenth offline starter. dev21 adds opt-in sourced memory consolidation, managed model summaries, pure custom Temporal context and a bounded real DeepSeek trial. dev22 adds stateless native Responses/JSON/SSE, typed Python tools and an offline-first compatibility suite. dev47 adds explicit semantic/recall/Plan/Team combinations through existing authorities; see [H3 guide](h3-intelligent-combinations.md). Default native local-4/request/Manifest identities and original flat parents remain compatible; new nested/DAG definitions require dev15. Evidence is recorded in [implementation progress](implementation-progress.md).
+
+以下表格保留原批次已验收范围，其中 Workflow／Distributed execution 的 Agent-node 限定不包含后续节点源码增量。2026-11-05 的 executor 图当前实现、限制及独立验收状态见 [Temporal 节点指南](temporal-managed-nodes.md)与本文顶部摘要；不能将原表成绩自动授予后续增量。
 
 | Capability | Delivered in this increment | Boundary / next work |
 | --- | --- | --- |

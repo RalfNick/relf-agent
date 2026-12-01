@@ -11,6 +11,7 @@ SESSION_WORKFLOW = "ralf.temporal.sessions.v1"
 SESSION_ACTIVITY = "ralf.temporal.session-control.v1"
 CAPACITY = 4096
 HISTORY_CHARS = 262144
+HISTORY_ADMISSION_BYTES = 40 * 1024 * 1024
 TERMINAL = {"succeeded", "failed", "cancelled"}
 
 
@@ -302,6 +303,7 @@ class TemporalSessionState:
         self.receipts, self.identities, self.records = {}, {}, []
         self.command_refs = {}
         self.history, self.active, self.error = [], None, None
+        self.history_skip_turn_id = None
         self.native_history = {}
         self.started_runs = set()
         self.command(
@@ -344,8 +346,15 @@ class TemporalSessionState:
         command, kind = request.get("command_id"), request.get("kind")
         if type(command) is not str or not command.strip() or len(command) > 1024:
             raise ValidationError("Session command requires a bounded stable ID")
-        if kind not in {"open", "submit", "rebind"}:
+        if kind not in {"open", "submit", "rebind", "skip_history"}:
             raise ValidationError("Unsupported Session command")
+        if kind == "skip_history" and (
+            self.deployment_context is not None
+            or set(request) != {"kind", "scope", "command_id", "session_ref", "turn_id"}
+            or type(request["turn_id"]) is not str
+            or not 1 <= len(request["turn_id"]) <= 1024
+        ):
+            raise ValidationError("History skip requires an original ordinary Session Turn")
         identity = detached(request)
         if kind in {"open", "rebind"}:
             # The first accepted binding fixes the resolved release. Replays do
@@ -367,6 +376,16 @@ class TemporalSessionState:
             outcome = {}
             if not current:
                 outcome["error"] = "session_binding_mismatch"
+            elif kind == "skip_history":
+                turn_id = request["turn_id"]
+                if self.active is None or self.history_skip_turn_id != turn_id:
+                    raise ValidationError("Turn History has no confirmed capacity refusal")
+                outcome = {
+                    "turn_id": turn_id,
+                    "run": self.active["turn"]["run"],
+                    "reason": "session_history_capacity",
+                }
+                self.active = self.error = self.history_skip_turn_id = None
             elif self.active is not None:
                 outcome.update(error="session_busy", active_run=self.active["turn"]["run"])
             elif kind == "rebind":
@@ -612,6 +631,8 @@ class TemporalSessionState:
             ]
             if len(canonical(pair)) > HISTORY_CHARS:
                 self.error = {"code": "session_history_capacity"}
+                if self.deployment_context is None:
+                    self.history_skip_turn_id = turn["turn"]["turn_id"]
                 return False
             history = [*self.history, *pair]
             while len(history) > 128 or len(canonical(history)) > HISTORY_CHARS:
@@ -620,6 +641,7 @@ class TemporalSessionState:
         if native_candidate is not None:
             self.native_history = native_candidate
         self.active, self.error = None, None
+        self.history_skip_turn_id = None
         return True
 
     def deployment_turn(self, request=None):

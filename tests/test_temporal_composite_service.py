@@ -180,7 +180,8 @@ def test_real_distributed_graph_bindings_parallel_and_history_replay(tmp_path):
                 and details.budget["reserved"] == 0
             )
             await replay_temporal_history(
-                await engine.client.get_workflow_handle(handle.run_id).fetch_history()
+                await engine.client.get_workflow_handle(handle.run_id).fetch_history(),
+                namespace=engine.client.namespace,
             )
             assert (
                 sum(log.read_text().count("TEMPORAL_PROVIDER_CALLED") for _, log in processes) == 3
@@ -226,7 +227,8 @@ def test_real_nested_team_model_dag_child_approval_and_worker_restart(tmp_path):
             )
             child = details.workflow["children"][0]["run_id"]
             await replay_temporal_history(
-                await engine.client.get_workflow_handle(child).fetch_history()
+                await engine.client.get_workflow_handle(child).fetch_history(),
+                namespace=engine.client.namespace,
             )
 
     asyncio.run(run())
@@ -262,7 +264,8 @@ def test_real_deadline_retains_active_model_cap_and_late_evidence(tmp_path):
                 and details.budget["spent"] == 1
             )
             await replay_temporal_history(
-                await engine.client.get_workflow_handle(handle.run_id).fetch_history()
+                await engine.client.get_workflow_handle(handle.run_id).fetch_history(),
+                namespace=engine.client.namespace,
             )
 
     asyncio.run(run())
@@ -357,7 +360,8 @@ def test_real_distributed_rag_uses_shared_postgres_qdrant_and_replays_snapshot(t
                 sum(log.read_text().count("TEMPORAL_PROVIDER_CALLED") for _, log in processes) == 1
             )
             await replay_temporal_history(
-                await engine.client.get_workflow_handle(child).fetch_history()
+                await engine.client.get_workflow_handle(child).fetch_history(),
+                namespace=engine.client.namespace,
             )
             # A received snapshot pins source versions across real remote reads.
             await retriever.store.put(
@@ -426,7 +430,8 @@ def test_real_parent_cancel_keeps_cap_after_effect_query_without_remote_stop_pro
             )
             assert (await wait_effect(execution, label))[1] == 1
             await replay_temporal_history(
-                await engine.client.get_workflow_handle(handle.run_id).fetch_history()
+                await engine.client.get_workflow_handle(handle.run_id).fetch_history(),
+                namespace=engine.client.namespace,
             )
 
     asyncio.run(run())
@@ -464,7 +469,8 @@ def test_real_parent_cancel_releases_cap_after_actual_child_model_completion(tmp
                 and details.budget["unknown"] == 0
             )
             await replay_temporal_history(
-                await engine.client.get_workflow_handle(handle.run_id).fetch_history()
+                await engine.client.get_workflow_handle(handle.run_id).fetch_history(),
+                namespace=engine.client.namespace,
             )
 
     asyncio.run(run())
@@ -531,7 +537,8 @@ def test_real_dynamic_dag_patch_adds_pending_node_with_durable_cas(tmp_path):
             assert result.state == "succeeded"
             assert len((await engine.diagnostics(handle.run_id)).workflow["children"]) == 3
             await replay_temporal_history(
-                await engine.client.get_workflow_handle(handle.run_id).fetch_history()
+                await engine.client.get_workflow_handle(handle.run_id).fetch_history(),
+                namespace=engine.client.namespace,
             )
 
     asyncio.run(run())

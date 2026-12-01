@@ -108,6 +108,12 @@ class HostedHandle:
         await self.transport.check()
         return value
 
+    async def signal(self, *args, **options):
+        await self.describe()
+        value = await self.handle.signal(*args, **options)
+        await self.transport.check()
+        return value
+
     async def execute_update(self, *args, **options):
         await self.describe()
         value = await self.handle.execute_update(*args, **options)

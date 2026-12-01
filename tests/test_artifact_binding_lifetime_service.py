@@ -70,7 +70,8 @@ def test_actual_native_async_artifact_replacement_preserves_history_receipts(tmp
                 assert not resource._threads.has_active
                 assert await execution.wait_context_executions(wait_timeout=5)
                 await replay_temporal_history(
-                    await client.get_workflow_handle(handle.run_id).fetch_history()
+                    await client.get_workflow_handle(handle.run_id).fetch_history(),
+                    namespace=client.namespace,
                 )
             receipt = await target.put(scope, "alpha", "borrowed async replacement")
             assert await target.get(scope, receipt) == "borrowed async replacement"
@@ -162,7 +163,8 @@ def test_actual_cancel_and_close_retain_selected_sync_reader_until_original_end(
                     assert execution.context_execution.active_count == 0
                     assert not resource._threads.has_active
                     await replay_temporal_history(
-                        await client.get_workflow_handle(handle.run_id).fetch_history()
+                        await client.get_workflow_handle(handle.run_id).fetch_history(),
+                        namespace=client.namespace,
                     )
                 finally:
                     release.set()
@@ -287,7 +289,8 @@ def test_actual_independent_worker_kill_recovers_selected_intent_or_lost_receipt
                     while not (await engine.diagnostics(handle.run_id)).workflow["quiescent"]:  # noqa: ASYNC110 -- actual History polling
                         await asyncio.sleep(0.05)
             await replay_temporal_history(
-                await client.get_workflow_handle(handle.run_id).fetch_history()
+                await client.get_workflow_handle(handle.run_id).fetch_history(),
+                namespace=client.namespace,
             )
         finally:
             for process in processes:

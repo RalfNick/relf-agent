@@ -208,8 +208,14 @@ def validate_journal(engine, run):
             handler = registered_coding_tool(engine.tools.get(action["tool"]))
             recorded = step_manifest(run["manifest"], action["node"])
             check_action_runner(engine, run, action, handler)
+            identity = handler.identity
             request = state["request"]
             dispatch = request["dispatch"]
+            methods = (
+                {"claude/start"}
+                if identity.get("kind") == "claude-readonly-runner"
+                else {"prepare", "thread/start", "turn/start"}
+            )
             expected = {
                 "scope": run["scope"],
                 "run_id": run["id"],
@@ -225,7 +231,7 @@ def validate_journal(engine, run):
                 state["version"] != 1
                 or type(state["version"]) is not int
                 or handler is None
-                or state["runner"] != handler.identity
+                or state["runner"] != identity
                 or len(action["attempts"]) != 1
                 or action["approved"] is not True
                 or set(request)
@@ -253,7 +259,7 @@ def validate_journal(engine, run):
                 or type(state["pending_stop"]) is not bool
                 or type(state["fenced"]) is not bool
                 or type(state["grants"]) is not dict
-                or set(state["grants"]) - {"prepare", "thread/start", "turn/start"}
+                or set(state["grants"]) - methods
                 or state["effect_case"] not in {"pending", "unknown", "confirmed"}
             ):
                 raise DefinitionMismatch("Original delegated execution journal changed")
@@ -263,7 +269,7 @@ def validate_journal(engine, run):
                     or grant["request"] != request
                     or grant["execute"] is not False
                     or grant["binding"]["request"] != request
-                    or grant["binding"]["runner"] != handler.identity
+                    or grant["binding"]["runner"] != identity
                     or grant["binding"]["dispatch"] != dispatch
                 ):
                     raise DefinitionMismatch("Original delegated phase grant changed")
@@ -402,7 +408,27 @@ class LocalCodingAuthority:
 
             if self.cancelled():
                 raise AuthorizationDenied("Delegated coding submission was cancelled or fenced")
-            grant = grant_native(state, action, handler.identity, method, params, binding)
+            identity = handler.identity
+            if identity.get("kind") == "claude-readonly-runner":
+                from .claude_readonly_runner import ClaudeReadOnlyRunner
+                from .local_claude_authority import grant
+
+                runner = handler.runner
+                if type(runner) is not ClaudeReadOnlyRunner:
+                    raise AuthorizationDenied("Claude requires the registered Local Sandbox Runner")
+                grant = grant(state, runner, method, params, binding, _envelope(state))
+            elif identity.get("native_file_approval") == 1 and method in {
+                "thread/start",
+                "turn/start",
+            }:
+                from .codex_file_approval_runner import CodexFileApprovalRunner
+                from .local_coding_approval import grant_start
+
+                if type(handler.runner) is not CodexFileApprovalRunner:
+                    raise AuthorizationDenied("Native file approval requires its registered Runner")
+                grant = grant_start(state, action, identity, method, params, binding)
+            else:
+                grant = grant_native(state, action, identity, method, params, binding)
             if not grant["execute"]:
                 return grant
             self._engine._commit(
@@ -433,7 +459,14 @@ class LocalCodingAuthority:
             self.check(_envelope(state), handler.identity)
             from .coding_execution_rules import adopt as adopt_native
 
-            if kind == "create_not_dispatched":
+            if handler.identity.get("kind") == "claude-readonly-runner":
+                from .claude_readonly_runner import ClaudeReadOnlyRunner
+                from .local_claude_authority import adopt
+
+                if type(handler.runner) is not ClaudeReadOnlyRunner:
+                    raise AuthorizationDenied("Claude requires the registered Local Sandbox Runner")
+                adopt(state, kind, evidence)
+            elif kind == "create_not_dispatched":
                 from .coding_execution_rules import adopt_create_not_dispatched
 
                 adopt_create_not_dispatched(state, handler.identity, evidence)

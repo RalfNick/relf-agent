@@ -13,7 +13,8 @@ def test_current_metadata_and_installed_entry_version_agree():
     import relf_agent
 
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
-    assert project["version"] == relf_agent.__version__ == "0.1.0a8"
+    assert project["version"] == relf_agent.__version__
+    assert relf_agent.__version__.partition("+")[0] == "0.1.0a8"
     assert project["name"] == "relf-agent"
     assert project["scripts"]["relf"] == "relf_agent.cli:main"
     assert project["description"].startswith("Relf-Agent:")

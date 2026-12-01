@@ -16,6 +16,7 @@ with workflow.unsafe.imports_passed_through():
         coding_create_inventory,  # Pure native inventory schema used during Session activation.
         temporal_context_read_protocol,
         temporal_context_read_state,
+        temporal_node_capacity,
         temporal_parent_completion_state,
         temporal_session_identity,  # noqa: F401 -- preload pure Session addressing
     )
@@ -23,6 +24,7 @@ with workflow.unsafe.imports_passed_through():
     from .temporal_session_deployment_dto import ORIGIN_FIELDS, decode_control_body
     from .temporal_session_deployment_state import START_SELECTOR_FIELDS, selected
     from .temporal_session_state import (
+        HISTORY_ADMISSION_BYTES,
         SESSION_ACTIVITY,
         SESSION_WORKFLOW,
         TemporalSessionState,
@@ -65,6 +67,12 @@ class TemporalSessionWorkflow:
         self.wake_revision = 0
 
     async def _control(self, mode, intent):
+        activity_intent = intent
+        if mode == "observe" and workflow.patched("ralf-session-observe-input-v1"):
+            # Observation reads the original Run. Only registration needs its full request.
+            activity_intent = {
+                key: intent[key] for key in ("run_id", "command_id", "task_queue", "manifest")
+            }
         try:
             return await workflow.execute_activity(
                 SESSION_ACTIVITY,
@@ -72,7 +80,7 @@ class TemporalSessionWorkflow:
                     "mode": mode,
                     "scope": self.state.scope,
                     "namespace_id": self.state.namespace_id,
-                    "intent": intent,
+                    "intent": activity_intent,
                 },
                 task_queue=intent["task_queue"],
                 start_to_close_timeout=timedelta(seconds=intent["activity_timeout"]),
@@ -294,6 +302,23 @@ class TemporalSessionWorkflow:
                 type=getattr(exc, "code", "validation_error"),
                 non_retryable=True,
             ) from None
+
+    @command.validator
+    def validate_command(self, request: dict) -> None:
+        if (
+            self.state.deployment_context is None
+            and type(request) is dict
+            and request.get("kind") == "submit"
+            and request.get("scope") == self.state.scope
+            and type(request.get("command_id")) is str
+            and request["command_id"] not in self.state.identities
+            and workflow.info().get_current_history_size() >= HISTORY_ADMISSION_BYTES
+        ):
+            raise ApplicationError(
+                "Session History has reached its admission budget",
+                type="session_history_admission_capacity",
+                non_retryable=True,
+            )
 
     @workflow.update(name="start_receipt")
     async def start_receipt(self, request: dict) -> dict:

@@ -143,7 +143,8 @@ def test_actual_workspace_write_members_approval_restart_once_and_history(tmp_pa
                     else:
                         assert done.result == saved
                     await replay_temporal_history(
-                        await client.get_workflow_handle(handle.run_id).fetch_history()
+                        await client.get_workflow_handle(handle.run_id).fetch_history(),
+                        namespace=client.namespace,
                     )
             finally:
                 await assembly.aclose(wait_timeout=30)

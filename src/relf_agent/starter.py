@@ -14,6 +14,7 @@ from .dag_starter import DAG_FILES, NESTED_FILES
 from .errors import ValidationError
 from .hybrid_starter import hybrid_files
 from .ingestion_starter import ingestion_files
+from .interactive_starter import INTERACTIVE_FILES
 from .mcp_starter import MCP_FILES
 from .memory_starter import MEMORY_FILES
 from .model_check_starter import MODEL_CHECK_FILES
@@ -883,6 +884,7 @@ def create_starter(destination, *, template="oncall") -> StarterProject:
         "observable",
         "sessions",
         "user-input",
+        "interactive",
         "adapter-contracts",
         "session-contracts",
         "facts-contracts",
@@ -890,7 +892,7 @@ def create_starter(destination, *, template="oncall") -> StarterProject:
         "memory-index",
     ):
         raise ValidationError(
-            "Starter template must be oncall, rag, config, model, graph, mcp, cli, parallel, async, plan, team, dag, nested, a2a, temporal, ingest, hybrid, context, memory, model-check, observable, sessions, user-input, adapter-contracts, session-contracts, facts-contracts, model-contracts or memory-index"
+            "Starter template must be oncall, rag, config, model, graph, mcp, cli, parallel, async, plan, team, dag, nested, a2a, temporal, ingest, hybrid, context, memory, model-check, observable, sessions, user-input, interactive, adapter-contracts, session-contracts, facts-contracts, model-contracts or memory-index"
         )
     files = {
         "oncall": _FILES,
@@ -916,6 +918,7 @@ def create_starter(destination, *, template="oncall") -> StarterProject:
         "observable": OBSERVABLE_FILES,
         "sessions": SESSIONS_FILES,
         "user-input": USER_INPUT_FILES,
+        "interactive": INTERACTIVE_FILES,
         "adapter-contracts": None,
         "session-contracts": None,
         "facts-contracts": None,

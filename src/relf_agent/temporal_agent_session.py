@@ -95,6 +95,18 @@ class TemporalAgentSession:
 
         return await self.runtime._supervisor.call(operation())
 
+    async def skip_history(self, turn_id, *, command_id):
+        """Leave a capacity-refused Turn out of this Session's conversation."""
+        self._check(accepting=True)
+
+        async def operation():
+            client = await self.runtime._session_client()
+            receipt = await client.skip_history(self.ref, turn_id, command_id=command_id)
+            self._check()
+            return receipt
+
+        return await self.runtime._supervisor.call(operation())
+
     async def aclose(self):
         self._closed = True
 

@@ -292,7 +292,9 @@ async def recover(root, kind, window):
             run_ids.update((second.ref.run_id, workflow_id(entry.ref.key)))
         original_audit = copy.deepcopy(audit())
         for run_id in run_ids:
-            await replay_temporal_history(await client.get_workflow_handle(run_id).fetch_history())
+            await replay_temporal_history(
+                await client.get_workflow_handle(run_id).fetch_history(), namespace=client.namespace
+            )
             lifecycle({"phase": "history-replayed", "run_id": run_id})
         assert audit() == original_audit
         recovered_worker.terminate()

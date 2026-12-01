@@ -113,7 +113,8 @@ def test_actual_tree_bound_memory_and_rag_finish_before_root_save(
                             assert (await engine.session_stages(run_id))[0]["status"] == "completed"
                         assert proof.budget["reserved"] == proof.budget["unknown"] == 0
                         await replay_temporal_history(
-                            await client.get_workflow_handle(run_id).fetch_history()
+                            await client.get_workflow_handle(run_id).fetch_history(),
+                            namespace=client.namespace,
                         )
                     assert members == 2
                     assert sessions.read(scope, entry.ref.key.storage_key)[0] == index + 1

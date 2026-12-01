@@ -99,6 +99,10 @@ dev103 的 `ToolSpec.config.delegated_runner` 使用严格版本 1 标记，固�
 
 Local 的冷启动取消、异常、abandoned attempt、一般 cancelling 收尾和 deadline 路径，均不能用“没有活跃 Python task”直接关闭委托 Run。Temporal 的取消 Update、deadline、Activity 超时／失败、结果采纳与核验路径同样受此门禁约束。旧非委托路径保持历史行为。
 
+Local 可显式登记一个原生 Codex 文件变更决定。决策是已批准 Tool Action 下的第二个审批目标，复用原命令回执、Scope 和 Run 事务，拥有独立摘要与期限。发送前再次核对原生 Item、请求关联、完整提案摘要、资源代次、连接及取消意图，持久化一次性许可。原连接丢失后仅按原 Action 的停止与效果核验路径恢复。[文件审批契约与使用](../../docs/codex-file-approval.md)
+
+Local 的 Claude 只读 Worker 使用单次 `claude/start` 许可。原 Action 固定 Sandbox 请求摘要及调用标识，采用原停止门禁验证容器退役。冷恢复仅操作持有原标签、原请求摘要和原作用域的容器；在已发放启动许可后，仅有容器不存在的观察仍保留为未知。[Claude 只读契约与使用](../../docs/claude-readonly-runner.md)
+
 ## 4. 生命周期与停止门禁
 
 待实现的 Action 生命周期记录至少保留：完整原绑定与请求、启动阶段／独占准入、原 Handle、观察水位／证据摘要、已应用取消意图、原生取消 ack、原生终态、传输结束、整容器停止、过期执行防护、独立未知效果案件和停止门禁结果。

@@ -241,7 +241,9 @@ def test_actual_temporal_rejected_receipt_replays_without_unknown_execution(kind
                 json.dumps(asdict(value))
             )
             history = await client.get_workflow_handle(handle.run_id).fetch_history()
-        await replay_temporal_history(WorkflowHistory.from_json(handle.run_id, history.to_json()))
+        await replay_temporal_history(
+            WorkflowHistory.from_json(handle.run_id, history.to_json()), namespace=client.namespace
+        )
         async with build_temporal_worker(client, task_queue=queue, runtime=runtime):
             assert (await engine.status(handle.run_id)).state == "failed"
             assert (await engine.diagnostics(handle.run_id)).budget["unknown"] == 0

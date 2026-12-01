@@ -59,7 +59,8 @@ def test_session_conversation_and_turn_replay_on_actual_service():
                 from relf_agent.temporal_session_state import workflow_id
 
                 await replay_temporal_history(
-                    await client.get_workflow_handle(workflow_id(session.ref.key)).fetch_history()
+                    await client.get_workflow_handle(workflow_id(session.ref.key)).fetch_history(),
+                    namespace=client.namespace,
                 )
         finally:
             await runtime.aclose()
@@ -163,3 +164,106 @@ def test_approval_busy_receipt_alias_reconnect_and_idle_rebind(graph):
             await engine.aclose()
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("history_pressure", [False, True])
+def test_history_capacity_skip_survives_a_worker_restart_and_resumes_session(
+    monkeypatch, history_pressure
+):
+    from relf_agent import temporal_session_state
+
+    if history_pressure:
+        monkeypatch.setattr(
+            temporal_session_state, "HISTORY_ADMISSION_BYTES", 100_000, raising=False
+        )
+
+    async def run():
+        from temporalio.client import Client
+
+        from relf_agent.errors import CapacityExceeded, SessionBusy, ValidationError
+        from relf_agent.temporal_session_state import workflow_id
+
+        class LargeFinal:
+            identity = {"kind": "session-large-final", "version": "1"}
+
+            def __init__(self):
+                self.calls = []
+
+            async def complete(self, messages, tools):
+                self.calls.append(messages)
+                output = "L" * 300_000 if messages[-1]["content"] == "large" else "answer"
+                return ModelResponse(output=output)
+
+        provider = LargeFinal()
+        client = await Client.connect(os.environ["RALF_TEST_TEMPORAL_ADDRESS"])
+        queue = "session-history-skip-" + uuid.uuid4().hex
+        execution = TemporalRuntime(
+            providers={"default": provider}, tools=ToolRegistry(), enable_sessions=True
+        )
+        engine = TemporalEngine(
+            client, task_queue=queue, release=execution.manifest, scope=Scope("skip-history", queue)
+        )
+        host = Runtime.from_temporal(engine)
+        try:
+            async with build_temporal_worker(client, task_queue=queue, runtime=execution):
+                entry = await host.open_session(
+                    AgentSpec("answer", "Answer"), "chat", command_id="open"
+                )
+                original = await entry.submit("large", command_id="first")
+                result = await original.wait(wait_timeout=30, terminal_only=True)
+                assert (
+                    result.snapshot.state == "succeeded" and len(result.snapshot.result) == 300_000
+                )
+                async with asyncio.timeout(15):
+                    while True:
+                        if (await entry.diagnostics())["error"] == {
+                            "code": "session_history_capacity"
+                        }:
+                            break
+                        await asyncio.sleep(0.05)
+                with pytest.raises(CapacityExceeded if history_pressure else SessionBusy):
+                    await entry.submit("later", command_id="blocked")
+            await host.aclose()
+            host = Runtime.from_temporal(engine)
+            async with build_temporal_worker(client, task_queue=queue, runtime=execution):
+                entry = await host.aattach_session(entry.ref)
+                with pytest.raises(ValidationError):
+                    await entry.skip_history("wrong-turn", command_id="wrong")
+                repair = await entry.skip_history(original.turn.turn_id, command_id="skip")
+                assert repair.outcome["run"] == original.ref.to_dict()
+                assert await entry.skip_history(original.turn.turn_id, command_id="skip") == repair
+                if history_pressure:
+                    assert (await entry.submit("large", command_id="first")).ref == original.ref
+                    with pytest.raises(CapacityExceeded, match="Session History"):
+                        await entry.submit("too late", command_id="limited")
+                    assert not (await entry.status()).busy
+                    assert [turn.run for turn in await entry.turns()] == [original.ref]
+                    await replay_temporal_history(
+                        await client.get_workflow_handle(
+                            workflow_id(entry.ref.key)
+                        ).fetch_history(),
+                        namespace=client.namespace,
+                    )
+                    return
+                second = await entry.submit("later", command_id="second")
+                assert (
+                    await second.wait(wait_timeout=30, terminal_only=True)
+                ).snapshot.result == "answer"
+                async with asyncio.timeout(15):
+                    while (await entry.status()).busy:  # noqa: ASYNC110 -- observe the second Turn release
+                        await asyncio.sleep(0.05)
+                assert [turn.run for turn in await entry.turns()] == [original.ref, second.ref]
+                assert len(provider.calls) == 2
+                assert [m["content"] for m in provider.calls[1] if m["role"] == "user"] == ["later"]
+                assert (
+                    await (await host.aattach(original.ref)).status()
+                ).result == result.snapshot.result
+                await replay_temporal_history(
+                    await client.get_workflow_handle(workflow_id(entry.ref.key)).fetch_history(),
+                    namespace=client.namespace,
+                )
+        finally:
+            await host.aclose()
+            await engine.aclose()
+
+    asyncio.run(asyncio.wait_for(run(), 120))

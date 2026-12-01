@@ -171,7 +171,8 @@ def test_actual_session_two_turns_preserve_native_tool_signature_and_replay(
                     assert all(actual[len(expected)]["role"] == "user" for actual in matching)
                 for run_id in runs + [workflow_id(entry.ref.key)]:
                     await replay_temporal_history(
-                        await client.get_workflow_handle(run_id).fetch_history()
+                        await client.get_workflow_handle(run_id).fetch_history(),
+                        namespace=client.namespace,
                     )
         finally:
             await execution.close_context_execution(wait_timeout=5)
@@ -320,7 +321,8 @@ def test_actual_worker_loss_after_native_final_receipt_restores_original_episode
                 workflow_id(entry.ref.key),
             }:
                 await replay_temporal_history(
-                    await client.get_workflow_handle(run_id).fetch_history()
+                    await client.get_workflow_handle(run_id).fetch_history(),
+                    namespace=client.namespace,
                 )
             recovered.terminate()
             await asyncio.to_thread(recovered.wait, timeout=10)
@@ -417,14 +419,16 @@ def test_actual_failed_parent_excludes_saved_leaf_candidates_over_two_turns(tmp_
                         == seq
                     )
                     await replay_temporal_history(
-                        await client.get_workflow_handle(turn.ref.run_id).fetch_history()
+                        await client.get_workflow_handle(turn.ref.run_id).fetch_history(),
+                        namespace=client.namespace,
                     )
                 assert provider.calls[3] == [
                     {"role": "system", "content": "Answer"},
                     {"role": "user", "content": "turn-2"},
                 ]
                 await replay_temporal_history(
-                    await client.get_workflow_handle(workflow_id(entry.ref.key)).fetch_history()
+                    await client.get_workflow_handle(workflow_id(entry.ref.key)).fetch_history(),
+                    namespace=client.namespace,
                 )
         finally:
             await execution.close_context_execution(wait_timeout=5)
@@ -481,7 +485,8 @@ def test_actual_nullable_output_keeps_null_native_final_over_two_turns():
                         while (await entry.status()).busy:  # noqa: ASYNC110 -- actual null-output publication
                             await asyncio.sleep(0.05)
                     await replay_temporal_history(
-                        await client.get_workflow_handle(turn.ref.run_id).fetch_history()
+                        await client.get_workflow_handle(turn.ref.run_id).fetch_history(),
+                        namespace=client.namespace,
                     )
                 assert provider.calls[1][2] == {
                     "role": "assistant",
@@ -490,7 +495,8 @@ def test_actual_nullable_output_keeps_null_native_final_over_two_turns():
                 }
                 assert provider.calls[1][-1] == {"role": "user", "content": "turn-2"}
                 await replay_temporal_history(
-                    await client.get_workflow_handle(workflow_id(entry.ref.key)).fetch_history()
+                    await client.get_workflow_handle(workflow_id(entry.ref.key)).fetch_history(),
+                    namespace=client.namespace,
                 )
         finally:
             await host.aclose()
@@ -619,7 +625,8 @@ def test_actual_model_planner_has_separate_complete_native_history(tmp_path, man
                 )
                 for run_id in run_ids + [workflow_id(entry.ref.key)]:
                     await replay_temporal_history(
-                        await client.get_workflow_handle(run_id).fetch_history()
+                        await client.get_workflow_handle(run_id).fetch_history(),
+                        namespace=client.namespace,
                     )
         finally:
             await execution.close_context_execution(wait_timeout=5)
@@ -687,10 +694,12 @@ def test_actual_full_native_stream_rejects_129th_model_and_releases_session(tmp_
                 assert provider.calls == 128
                 assert not (await entry.status()).busy
                 await replay_temporal_history(
-                    await client.get_workflow_handle(turn.ref.run_id).fetch_history()
+                    await client.get_workflow_handle(turn.ref.run_id).fetch_history(),
+                    namespace=client.namespace,
                 )
                 await replay_temporal_history(
-                    await client.get_workflow_handle(workflow_id(entry.ref.key)).fetch_history()
+                    await client.get_workflow_handle(workflow_id(entry.ref.key)).fetch_history(),
+                    namespace=client.namespace,
                 )
         finally:
             await execution.close_context_execution(wait_timeout=5)

@@ -83,6 +83,35 @@ async def validate_tree_activity(client, request, *, workflow_id):
         raise DefinitionMismatch("Session tree Activity changed actual Run or namespace")
 
 
+def _session_observation(proof):
+    snapshot = proof["snapshot"]
+    evidence = {key: snapshot[key] for key in ("run_id", "state", "result")}
+    if snapshot["state"] == "succeeded" and proof.get("native_history_episodes"):
+        actions = []
+        for action in snapshot["actions"]:
+            if action["kind"] == "model" or "native_history_message" in action:
+                model_evidence = {
+                    key: action[key]
+                    for key in (
+                        "kind",
+                        "node",
+                        "status",
+                        "response",
+                        "received_response",
+                        "native_history_message",
+                    )
+                    if key in action
+                }
+                if action["kind"] == "model" and action.get("dispatch_request") is not None:
+                    # Publication checks the original system message and current task.
+                    model_evidence["dispatch_request"] = {
+                        "messages": action["dispatch_request"]["messages"][:2],
+                    }
+                actions.append(model_evidence)
+        evidence["actions"] = actions
+    return {**proof, "snapshot": evidence}
+
+
 def registered_session_activities(runtime, client):
     if runtime.manifest.get("session_deployment_protocol") == 1:
         from .temporal_session_deployment_control import registered_session_deployment_activities
@@ -135,9 +164,10 @@ def registered_session_activities(runtime, client):
                                 )
                             seen.add(child["run_id"])
                             evidence = await engine._view(child["run_id"], "session_proof")
-                            descendants.append(evidence)
+                            descendants.append(_session_observation(evidence))
                             pending.append(evidence)
                     result["descendants"] = descendants
+                result = _session_observation(result)
             runtime.validate_release(intent["manifest"])
             if await namespace_id(client) != value["namespace_id"]:
                 raise DefinitionMismatch("Session control namespace changed during I/O")

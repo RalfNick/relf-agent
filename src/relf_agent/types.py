@@ -210,6 +210,14 @@ class RunSnapshot:
             for action in run["actions"]
             if action["status"] == "waiting_approval"
         )
+        for action in run["actions"]:
+            if "file_approval" not in action.get("delegated_execution", {}):
+                continue
+            from .local_coding_approval import CONTROL, projection
+
+            approval = projection(action, run["state"])
+            if approval["state"] == "pending":
+                pending += ({"kind": CONTROL, "action_id": action["id"], **approval},)
         journals = [run["input_requests"]] if "input_requests" in run else []
         journals.extend(
             frame["execution"]["input_requests"]

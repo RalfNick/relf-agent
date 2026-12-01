@@ -3,6 +3,12 @@ name: ci
 on:
   push:
   pull_request:
+  workflow_dispatch:
+    inputs:
+      staging_release_id:
+        description: Private draft ID containing the exact unified candidate archives
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -224,8 +230,53 @@ jobs:
           python -m agent_app
           python -m agent_app
 
-  remote-contracts:
+  stage-unified-candidate:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'RalfNick/relf-agent'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # Required to read a private draft. The staging tool only performs GETs.
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check the frozen source is in this candidate
+        run: |
+          source="$(python3 -c 'import json, re; from pathlib import Path; sha = json.loads(Path("tools/unified_candidate_artifacts.json").read_text())["artifact_source_commit"]; assert re.fullmatch("[0-9a-f]{40}", sha); print(sha)')"
+          git merge-base --is-ancestor "$source" HEAD
+          git diff --exit-code "$source" HEAD -- src examples tests pyproject.toml MANIFEST.in
+      - name: Verify and stage the exact wheels and sdists
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          STAGING_RELEASE_ID: ${{ inputs.staging_release_id }}
+        run: |
+          python3 tools/stage_alpha1_candidate.py --manifest tools/unified_candidate_artifacts.json \
+            --repository RalfNick/relf-agent --release-id "$STAGING_RELEASE_ID" \
+            --output "$RUNNER_TEMP/unified-stage"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relf-unified-candidate
+          path: ${{ runner.temp }}/unified-stage/candidate/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Preserve private staging evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relf-unified-stage-proof-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/unified-stage/proof.json
+          if-no-files-found: ignore
+
+  remote-contract-shards:
+    needs: stage-unified-candidate
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.stage-unified-candidate.result == 'success') }}
+    name: remote-contracts / ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [data, history, deployment, composition, installed]
     timeout-minutes: 45
     services:
       redis:
@@ -249,6 +300,7 @@ jobs:
         ports: ['6333:6333']
     env:
       RALF_TEST_REDIS_URL: 'redis://127.0.0.1:6379/0'
+      RALF_TEST_NATIVE_REDIS_URL: 'redis://127.0.0.1:6379/1'
       RALF_TEST_POSTGRES_DSN: 'host=127.0.0.1 user=postgres password=local-test-only dbname=postgres'
       RALF_TEST_QDRANT_URL: 'http://127.0.0.1:6333'
     steps:
@@ -259,7 +311,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y redis-server
       - run: python -m pip install -e '.[dev,remote,server,temporal,skills]'
       - run: timeout 30 bash -c 'until curl --fail --silent http://127.0.0.1:6333/healthz; do sleep 1; done'
-      - run: >-
+      - if: matrix.shard == 'data'
+        run: >-
           python -m pytest -q -W error
           tests/test_redis_memory_adapter.py tests/test_postgres_adapter.py
           tests/test_fact_index_redis.py tests/test_fact_index_postgres.py
@@ -273,92 +326,165 @@ jobs:
           tests/test_memory_pipeline_remote.py tests/test_temporal_session_data_remote.py
           tests/test_service_lifecycle.py tests/test_a2a_starter.py
       - name: Start an actual persisted Temporal Service
+        if: matrix.shard != 'data'
         run: |
           python -m tests.temporal_service_runner --state-dir "$RUNNER_TEMP/ralf-temporal" > "$RUNNER_TEMP/ralf-temporal.log" 2>&1 &
           timeout 120 bash -c 'until test -s "$RUNNER_TEMP/ralf-temporal/address"; do sleep 1; done'
           echo "RALF_TEST_TEMPORAL_ADDRESS=$(cat "$RUNNER_TEMP/ralf-temporal/address")" >> "$GITHUB_ENV"
       - name: Two-worker Temporal contracts and History replay
-        run: python -m pytest -q -W error tests/test_model_adoption_contracts.py tests/test_recent_session_context.py tests/test_temporal_engine.py tests/test_temporal_service.py tests/test_a2a_temporal.py tests/test_temporal_composite_service.py tests/test_temporal_composites.py tests/test_temporal_context.py tests/test_temporal_facts.py tests/test_temporal_facts_service.py tests/test_temporal_knowledge_bindings.py tests/test_temporal_knowledge_service.py tests/test_temporal_sessions.py tests/test_temporal_session_client.py tests/test_temporal_session_service.py tests/test_temporal_session_recovery_service.py tests/test_temporal_limits.py tests/test_temporal_limits_service.py tests/test_temporal_completion.py tests/test_temporal_completion_service.py tests/test_temporal_decision.py tests/test_temporal_decision_service.py tests/test_temporal_binding_service.py tests/test_temporal_managed_context_service.py tests/test_temporal_session_data.py tests/test_temporal_session_data_service.py tests/test_temporal_parent_facade.py tests/test_temporal_starter.py tests/test_temporal_review.py tests/test_temporal_custom_context.py tests/test_temporal_custom_service.py tests/test_observable_temporal_service.py tests/test_temporal_session_tree_service.py tests/test_temporal_session_tree_crash_service.py tests/test_temporal_session_tree_remote.py tests/test_temporal_session_tree_data_context.py tests/test_temporal_session_tree_memory_rag.py tests/test_temporal_context_read_service.py tests/test_temporal_context_read_crash_service.py tests/test_temporal_context_read_remote.py tests/test_temporal_context_read_h3_service.py
+        if: matrix.shard == 'history'
+        run: python -m pytest -q -W error tests/test_temporal_cold_approval.py tests/test_model_adoption_contracts.py tests/test_recent_session_context.py tests/test_temporal_engine.py tests/test_temporal_service.py tests/test_a2a_temporal.py tests/test_temporal_composite_service.py tests/test_temporal_composites.py tests/test_temporal_context.py tests/test_temporal_facts.py tests/test_temporal_facts_service.py tests/test_temporal_knowledge_bindings.py tests/test_temporal_knowledge_service.py tests/test_temporal_sessions.py tests/test_temporal_session_client.py tests/test_temporal_session_service.py tests/test_temporal_session_recovery_service.py tests/test_temporal_limits.py tests/test_temporal_limits_service.py tests/test_temporal_completion.py tests/test_temporal_completion_service.py tests/test_temporal_decision.py tests/test_temporal_decision_service.py tests/test_temporal_binding_service.py tests/test_temporal_managed_context_service.py tests/test_temporal_session_data.py tests/test_temporal_session_data_service.py tests/test_temporal_parent_facade.py tests/test_temporal_starter.py tests/test_temporal_review.py tests/test_temporal_custom_context.py tests/test_temporal_custom_service.py tests/test_observable_temporal_service.py tests/test_temporal_session_tree_service.py tests/test_temporal_session_tree_crash_service.py tests/test_temporal_session_tree_remote.py tests/test_temporal_session_tree_data_context.py tests/test_temporal_session_tree_memory_rag.py tests/test_temporal_context_read_service.py tests/test_temporal_context_read_crash_service.py tests/test_temporal_context_read_remote.py tests/test_temporal_context_read_h3_service.py
       - name: Temporal Profile factories, owned shutdown and recovery
+        if: matrix.shard == 'deployment'
         run: python -m pytest -q -W error tests/test_temporal_assembly_review.py tests/test_temporal_profiles.py tests/test_temporal_runtime_profile.py tests/test_temporal_assembly.py tests/test_temporal_assembly_lifetime.py tests/test_temporal_assembly_cleanup.py tests/test_temporal_worker_wrapping.py tests/test_temporal_profile_example.py tests/test_temporal_profile_service.py tests/test_temporal_profile_remote.py tests/test_temporal_profile_close_service.py
       - name: Declared Temporal policy and original expiry recovery
+        if: matrix.shard == 'deployment'
         run: python -m pytest -q -W error tests/test_temporal_policy_profiles.py tests/test_temporal_policy_profiles_service.py
       - name: Original SDK deployment dispatch and managed stage digests
+        if: matrix.shard == 'deployment'
         run: python -m pytest -q -W error tests/test_temporal_deployment_execution_state.py tests/test_temporal_deployment_protocol.py tests/test_temporal_deployment_execution.py tests/test_temporal_deployment_dispatch_integration.py tests/test_temporal_deployment_dispatch_recovery.py tests/test_temporal_deployment_managed_contracts.py tests/test_temporal_deployment_dispatch_service.py
       - name: Public Temporal first acceptance and verified tree retirement
+        if: matrix.shard == 'deployment'
         run: python -m pytest -q -W error tests/test_temporal_deployment_public_registry.py tests/test_temporal_deployment_public_configuration.py tests/test_temporal_deployment_public_workflow.py tests/test_temporal_deployment_submissions.py tests/test_temporal_deployment_release_state.py tests/test_temporal_deployment_release.py tests/test_temporal_deployment_public_service.py
       - name: Original Temporal deployment admission History foundation
+        if: matrix.shard == 'deployment'
         run: python -m pytest -q -W error tests/test_temporal_deployment_admission_state.py tests/test_temporal_deployment_admission_workflow.py tests/test_temporal_deployment_admission_service.py
       - name: Temporal multiversion Host and original queues
+        if: matrix.shard == 'deployment'
         run: python -m pytest -q -W error tests/test_temporal_catalog_assembly.py tests/test_temporal_catalog_lifetime.py tests/test_temporal_profile_host.py tests/test_temporal_host_lifetime.py tests/test_temporal_host_routing.py tests/test_temporal_host_sessions.py tests/test_temporal_journal_configuration.py tests/test_temporal_catalog_example.py tests/test_temporal_profile_host_service.py tests/test_temporal_host_close_service.py tests/test_temporal_host_review.py tests/test_temporal_startup_options.py tests/test_temporal_host_preflight.py tests/test_temporal_host_preflight_service.py tests/test_cli_temporal_service.py tests/test_http_temporal_service.py tests/test_mcp_http_temporal_service.py tests/test_workspace_temporal_service.py tests/test_workspace_binding_temporal.py tests/test_workspace_binding_review.py tests/test_workspace_binding_temporal_service.py tests/test_workspace_write_execution.py tests/test_workspace_write_temporal_service.py tests/test_skill_execution.py tests/test_skill_temporal_service.py tests/test_skill_binding_temporal.py tests/test_skill_binding_temporal_service.py tests/test_skill_document_temporal_service.py tests/test_workspace_write_lifetime_service.py
       - name: Actual Temporal Artifact bindings and independent Worker recovery
+        if: matrix.shard == 'composition'
         run: python -m pytest -q -W error tests/test_artifact_binding_temporal.py tests/test_artifact_binding_temporal_review.py tests/test_artifact_binding_temporal_service.py tests/test_artifact_binding_lifetime_service.py
       - name: Actual native model receipt and signed tool continuation recovery
+        if: matrix.shard == 'composition'
         run: python -m pytest -q -W error tests/test_temporal_model_continuation.py tests/test_temporal_continuation_service.py
       - name: Actual thinking model and complete Session continuation recovery
-        run: python -m pytest -q -W error tests/test_temporal_deepseek_thinking_service.py tests/test_temporal_responses_reasoning_service.py tests/test_temporal_session_model_history_service.py
+        if: matrix.shard == 'composition'
+        run: |
+          : "${RALF_TEST_NATIVE_REDIS_URL:?Native Session Redis is required}"
+          python -m pytest -q -W error tests/test_temporal_deepseek_thinking_service.py tests/test_temporal_responses_reasoning_service.py tests/test_temporal_session_model_history_service.py
       - name: Actual parent completion Worker recovery and History replay
+        if: matrix.shard == 'composition'
         run: python -m pytest -q -W error tests/test_temporal_parent_completion_service.py
       - name: Actual durable user input Worker recovery and History replay
+        if: matrix.shard == 'composition'
         run: python -m pytest -q -W error tests/test_temporal_user_input_service.py
       - name: Actual scoped service audit and sealed evidence retention
+        if: matrix.shard == 'composition'
         run: python -m pytest -q -W error tests/test_a2a_temporal_scope_audit_service.py tests/test_temporal_retention_service.py tests/test_postgres_effect_retention.py
-      - run: python -m build
-      - run: python -m pip install --force-reinstall --no-deps dist/*.whl
+      - if: matrix.shard == 'installed' && github.event_name != 'workflow_dispatch'
+        run: python -m build
+      - if: matrix.shard == 'installed' && github.event_name != 'workflow_dispatch'
+        run: python -m pip install --force-reinstall --no-deps dist/*.whl
+      - name: Download exact unified candidate
+        if: matrix.shard == 'installed' && github.event_name == 'workflow_dispatch'
+        uses: actions/download-artifact@v4
+        with:
+          name: relf-unified-candidate
+          path: ${{ runner.temp }}/unified-candidate/
+      - name: Verify and install the frozen SDK wheel
+        if: matrix.shard == 'installed' && github.event_name == 'workflow_dispatch'
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          from subprocess import run
+          import sys
+
+          manifest = json.loads(Path("tools/unified_candidate_artifacts.json").read_text())
+          folder = Path(os.environ["RUNNER_TEMP"]) / "unified-candidate"
+          assert {path.name for path in folder.iterdir()} == set(manifest["artifacts"])
+          for filename, expected in manifest["artifacts"].items():
+              assert hashlib.sha256((folder / filename).read_bytes()).hexdigest() == expected
+          wheel, = folder.glob("relf_agent-*.whl")
+          run([sys.executable, "-m", "pip", "install", "--force-reinstall", "--no-deps", str(wheel)], check=True)
+          PY
       - name: Installed Temporal Artifact bindings outside checkout
+        if: matrix.shard == 'installed'
         working-directory: ${{ runner.temp }}
         run: |
           mkdir -p "$RUNNER_TEMP/artifact-contracts"
           cp -R "$GITHUB_WORKSPACE/tests" "$RUNNER_TEMP/artifact-contracts/tests"
           python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/artifact-contracts/tests/test_artifact_binding_temporal.py" "$RUNNER_TEMP/artifact-contracts/tests/test_artifact_binding_temporal_review.py" "$RUNNER_TEMP/artifact-contracts/tests/test_artifact_binding_temporal_service.py" "$RUNNER_TEMP/artifact-contracts/tests/test_artifact_binding_lifetime_service.py"
       - name: Installed durable Local deployment admission outside checkout
+        if: matrix.shard == 'installed'
         working-directory: ${{ runner.temp }}
         run: |
           python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/artifact-contracts/tests/test_local_admission.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_admission_data.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_admission_legacy.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_admission_process.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_admission_profiles.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_admission_review.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_admission_storage.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_admission_store_contract.py" "$RUNNER_TEMP/artifact-contracts/tests/test_deployment_admission_policy.py"
       - name: Installed persistent Local deadlines outside checkout
+        if: matrix.shard == 'installed'
         working-directory: ${{ runner.temp }}
         run: |
           python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/artifact-contracts/tests/test_local_deadline_facade.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_deadline_policy.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_deadline_process.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_deadline_profiles.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_deadline_review.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_deadline_storage.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_deadline_store_contract.py" "$RUNNER_TEMP/artifact-contracts/tests/test_local_deadlines.py"
       - name: Installed declared Temporal policy recovery outside checkout
+        if: matrix.shard == 'installed'
         working-directory: ${{ runner.temp }}
         run: |
           python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_policy_profiles.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_policy_profiles_service.py"
       - name: Installed scoped service audit and sealed evidence retention
+        if: matrix.shard == 'installed'
         working-directory: ${{ runner.temp }}
         run: |
           python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/artifact-contracts/tests/test_a2a_temporal_scope_audit_service.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_retention_service.py" "$RUNNER_TEMP/artifact-contracts/tests/test_postgres_effect_retention.py"
       - name: Installed original SDK deployment dispatch outside checkout
+        if: matrix.shard == 'installed'
         working-directory: ${{ runner.temp }}
         run: |
           python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_execution_state.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_protocol.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_execution.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_dispatch_integration.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_dispatch_recovery.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_managed_contracts.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_dispatch_service.py"
       - name: Installed public Temporal deployment outside checkout
+        if: matrix.shard == 'installed'
         working-directory: ${{ runner.temp }}
         run: |
           python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_public_registry.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_public_configuration.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_public_workflow.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_submissions.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_release_state.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_release.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_public_service.py"
       - name: Installed Temporal deployment admission History foundation
+        if: matrix.shard == 'installed'
         run: |
           cd "$RUNNER_TEMP"
           python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_admission_state.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_admission_workflow.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deployment_admission_service.py"
       - name: Installed complete final history and Worker recovery outside checkout
+        if: matrix.shard == 'installed'
         working-directory: ${{ runner.temp }}
         run: |
           python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_model_history.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_model_history_service.py"
       - name: Installed thinking model recovery outside checkout
+        if: matrix.shard == 'installed'
         working-directory: ${{ runner.temp }}
         run: |
           python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_deepseek_thinking_service.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_responses_reasoning_service.py"
       - name: Installed parent completion recovery outside checkout
+        if: matrix.shard == 'installed'
         working-directory: ${{ runner.temp }}
         run: |
           python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_parent_completion.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_parent_completion_service.py"
       - name: Installed durable user input recovery outside checkout
+        if: matrix.shard == 'installed'
         working-directory: ${{ runner.temp }}
         run: |
           python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_user_input.py" "$RUNNER_TEMP/artifact-contracts/tests/test_user_input_api_temporal.py" "$RUNNER_TEMP/artifact-contracts/tests/test_temporal_user_input_service.py"
       - name: Stop task-owned Temporal Service
-        if: always()
+        if: always() && matrix.shard != 'data'
         run: |
           if test -d "$RUNNER_TEMP/ralf-temporal"; then
             touch "$RUNNER_TEMP/ralf-temporal/stop"
             timeout 30 bash -c 'until test -f "$RUNNER_TEMP/ralf-temporal/stopped"; do sleep 1; done'
           fi
+
+      - name: Retain Temporal Service log
+        if: always() && matrix.shard != 'data'
+        uses: actions/upload-artifact@v4
+        with:
+          name: temporal-service-${{ matrix.shard }}
+          path: ${{ runner.temp }}/ralf-temporal.log
+          if-no-files-found: ignore
+
+  remote-contracts:
+    runs-on: ubuntu-latest
+    needs: remote-contract-shards
+    if: always()
+    steps:
+      - name: Require all remote contract shards
+        env:
+          SHARDS_RESULT: ${{ needs.remote-contract-shards.result }}
+        run: test "$SHARDS_RESULT" = success

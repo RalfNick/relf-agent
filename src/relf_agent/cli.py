@@ -13,7 +13,13 @@ from pathlib import Path
 from . import __version__
 from .cli_views import diagnostics_inspection, inspection, render_inspection, render_result
 from .demo import create_demo_engine, demo_spec
-from .errors import AuthorizationDenied, DefinitionMismatch, RalfError, ValidationError
+from .errors import (
+    AuthorizationDenied,
+    CloseIncomplete,
+    DefinitionMismatch,
+    RalfError,
+    ValidationError,
+)
 from .ports import _has_engine_close, close_engine, is_sync_callable, validate_engine
 from .storage import SQLiteStore
 from .types import RunSnapshot, Scope
@@ -98,7 +104,7 @@ def main(argv=None):
     init.add_argument(
         "--template",
         default="oncall",
-        help="Starter template: oncall, rag, config, model, graph, mcp, cli, parallel, async, plan, team, dag, nested, a2a, temporal, ingest, hybrid, context, memory, model-check, observable, sessions, user-input, adapter-contracts, session-contracts, facts-contracts, model-contracts or memory-index",
+        help="Starter template: oncall, rag, config, model, graph, mcp, cli, parallel, async, plan, team, dag, nested, a2a, temporal, ingest, hybrid, context, memory, model-check, observable, sessions, user-input, interactive, adapter-contracts, session-contracts, facts-contracts, model-contracts or memory-index",
     )
     run = commands.add_parser(
         "run", help="Submit an Agent/Workflow declaration using a runtime config or factory"
@@ -113,7 +119,7 @@ def main(argv=None):
     run.add_argument("--budget", type=int, default=32)
     run.add_argument("--session-id")
     run.add_argument("--submit-only", action="store_true")
-    for command in ("status", "inspect", "events", "resume", "cancel"):
+    for command in ("status", "inspect", "events", "coding-status", "resume", "cancel"):
         subparser = commands.add_parser(command)
         subparser.add_argument("run_id")
         if command == "events":
@@ -140,7 +146,7 @@ def main(argv=None):
             from .starter import create_starter
 
             result = asdict(create_starter(args.directory, template=args.template))
-        elif args.command in {"status", "inspect", "events"}:
+        elif args.command in {"status", "inspect", "events", "coding-status"}:
             with SQLiteStore(args.db, readonly=True) as store:
                 # A read transaction keeps the summary and credit totals in one
                 # SQLite snapshot while another process advances the Run.
@@ -156,6 +162,10 @@ def main(argv=None):
                     )
                 elif args.command == "status":
                     result = asdict(RunSnapshot.from_record(run))
+                elif args.command == "coding-status":
+                    from .coding_view import coding_status
+
+                    result = coding_status(RunSnapshot.from_record(run), run["manifest"])
                 else:
                     result = [
                         asdict(event) for event in store.events(args.run_id, args.after, args.limit)
@@ -262,10 +272,32 @@ def main(argv=None):
             print(json.dumps(result, ensure_ascii=False, allow_nan=False))
         return 0
     except RalfError as exc:
+        from .runtime_builder import RuntimeBuildError
+
+        cause = exc.__cause__ if type(exc) is RuntimeBuildError else None
+        diagnostics = (
+            exc.diagnostics
+            if isinstance(exc, CloseIncomplete)
+            else cause.diagnostics
+            if type(cause) is CloseIncomplete
+            else None
+        )
         message = (
             f"{exc.code}: {exc}"
+            + (
+                f"; stage={diagnostics['stage']}; retry={diagnostics['retry_action']}"
+                if diagnostics is not None
+                else ""
+            )
             if args.format == "text"
-            else json.dumps({"code": exc.code, "message": str(exc)}, ensure_ascii=False)
+            else json.dumps(
+                {
+                    "code": exc.code,
+                    "message": str(exc),
+                    **({"diagnostics": diagnostics} if diagnostics is not None else {}),
+                },
+                ensure_ascii=False,
+            )
         )
         print(message, file=sys.stderr)
         return 2

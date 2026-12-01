@@ -166,3 +166,23 @@ def test_alpha4_staging_isolated_from_alpha3(staging, inputs, tmp_path, tag):
         receipt = staging.stage(17, output, spec, lambda _: release, blobs.__getitem__)
         assert receipt["status"] == "verified_original_candidate"
         assert {p.name for p in (output / "candidate").iterdir()} == set(spec["artifacts"])
+
+
+@pytest.mark.parametrize("tag", ["relf-unified-private-stage-qa", "relf-alpha8-private-stage-qa"])
+def test_unified_staging_checks_candidate_namespace(staging, inputs, tmp_path, tag):
+    spec, release, blobs = inputs
+    spec.update(
+        version="0.1.0a8+unified.20261201.1",
+        distribution_name="relf-agent",
+        python_module="relf_agent",
+        cli_name="relf",
+    )
+    release["tag_name"] = tag
+    out = tmp_path / "unified"
+    if tag.startswith("relf-unified-private-stage-"):
+        result = staging.stage(17, out, spec, lambda _: release, blobs.__getitem__)
+        assert result["artifacts"] == spec["artifacts"]
+    else:
+        with pytest.raises(RuntimeError, match="private_staging_release_mismatch"):
+            staging.stage(17, out, spec, lambda _: release, blobs.__getitem__)
+        assert not (out / "candidate").exists()

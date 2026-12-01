@@ -1,10 +1,18 @@
 # Relf-Agent 文档
 
+2026-11-10 框架对照更新见[LangChain／AgentScope／AutoGen 比较](../architecture/reviews/2026-11-10-framework-comparison.md)；固定 HTTP 写方法见[工具指南](http-tools.md)。这不改变原推荐组合。
+
 > 2026-11-01 示例交付更新：[本地资料助手首版已按所选门槛验收并冻结](local-documents-assistant.md)，提供精确制品与完整安装／审批／恢复流程。本批维护候选与首版原包分别固定，准确版本以当前交付入口为准。
 
 本轮唯一推荐包、精确提交／哈希、安装命令、支持矩阵和剩余状态见[当前交付入口](current-delivery.md)。本地候选已组合事件／展示流、连续应用及组件替换、Local无模型Tool配置与必要维护修复；不与原Alpha或历史私有包混用资格。
 
-本地资料助手已完成首版交付，本批四项 P2 与源码包修复也已按[当前交付入口](current-delivery.md)完成本地验收。安装与启动见[资料助手交付](local-documents-assistant.md)。独立业务接入继续使用[空目录接入与验收流程](independent-onboarding.md)，作为后续事项；内部示例与独立采用分别记录。历史制品保留原资格，本批不推送、远端 CI、部署或公开发布。
+2026-11-10新增[有界执行与检查](bounded-loop-workflows.md)私有候选 `0.1.0a8+loop.1f1b6e386ee578cd`，复用原Dynamic修订与Local／Temporal执行权威。源码／准确安装各692项、各2项真实Service和15条运行依赖检查通过；完整成绩见[验收](../architecture/reviews/2026-11-10-bounded-loop.md)。它不替换原推荐组合或原FanOut候选。
+
+2026-11-10新增[有界批量工作流](fan-out-workflows.md)私有候选 `0.1.0a8+fanout.b4d9e82927e77bf2`，复用原DAG与Local／Temporal执行权威。源码／准确安装各498项、仅运行依赖15条及真实Service各2项通过；完整离线成绩与范围见[本批验收](../architecture/reviews/2026-11-10-fan-out-planning.md)。它不替换原推荐组合。
+
+2026-11-09容量背压／关闭诊断维护包已冻结为 `0.1.0a8+capacity.c5a29d8fa601a9ec`，所选源码／准确安装各884项、同5项Service及运行依赖16条检查通过，sdist重建464产品一致；完整离线15685通过／913条件跳过、零失败／错误，本轮有限维护已验收。它不替换11月1日推荐SDK／应用组合，使用前按[快照简表](current-delivery.md#先选择交付快照)选择。
+
+资料助手首版及此前维护源码e94c57c已合入main；后续源码、推荐SDK／应用与各批验证包保持各自精确版本，先按[当前交付简表](current-delivery.md#先选择交付快照)选择。已推开发源码和本轮仅本地维护不等于更新了推荐包、官网或公开发行。安装见[资料助手交付](local-documents-assistant.md)；独立采用与历史资格继续分开记录。
 
 [项目首页](../README.md) · [示例目录](../examples/README.md) · [贡献指南](../CONTRIBUTING.md)
 
@@ -34,12 +42,14 @@
 | [可复现发布门禁](release-gate.md) | 固定制品、离线依赖、精确测试集合、平台矩阵及失败证据 |
 | [安装与环境](installation.md) | 源码／wheel 安装、可选依赖和安装排障 |
 | [第一次使用](getting-started.md) | 生成独立工程，完成提交、审批、跨进程恢复 |
+| [离线交互式诊断](interactive-starter.md) | 在同一个 Run 中读项目、回答澄清、审批登记和按游标重连 |
 | [一个工单逐步加入能力](support-journey.md) | 同一应用接模型、Session、RAG、Facts 和 Workflow |
 | [核心概念](concepts.md) | 理解 Agent、Run、Action、Session、记忆和执行权威 |
 | [基础能力](basic-capabilities.md) | 默认组件及定制路径、基础交付边界 |
 | [模型与 Python 工具 SDK](sdk-model-tools.md) | 接入真实模型，注册自己的函数工具 |
 | [示例与 starter](../examples/README.md) | 选择离线示例和安装包内工程模板 |
 | [恢复与排障](recovery-guide.md) | 按错误码／状态定位；审批、配置不匹配、未知写效果和关闭失败 |
+| [关闭诊断与重试](close-diagnostics.md) | 解释已确认的关闭阻塞，保留原实例和资源后安全重试 |
 
 ## Agent、模型与工具
 
@@ -53,9 +63,12 @@
 ## 工作流与多 Agent
 
 - [静态 Workflow](static-workflows.md)：顺序步骤、依赖、分支与输入映射。
+- [受管理异步节点](managed-async-nodes.md)：完整 JSON／config、版本化 NodeExecutor、原审批／预算／恢复及 JSON／TOML 装配；可运行[离线审批与重开示例](../examples/managed_async_nodes.py)。
 - [有界并行 Workflow](parallel-workflows.md)：并行节点、共享预算与分支恢复。
 - [动态规划与团队](orchestration.md)：Plan／Team 入口及可替换策略。
 - [动态 DAG 与嵌套编排](dynamic-dag.md)：计划补丁、依赖图及复合成员。
+- [有界批量工作流](fan-out-workflows.md)：显式列表分发／可选汇总成员，复用原动态DAG与Local／Temporal恢复契约。
+- [有界执行与检查](bounded-loop-workflows.md)：显式双角色策略、迭代停止条件、轮数上限及原审批／恢复。
 - [Plan／Team 业务完成验证](parent-completion.md)：以工具回执和规则验证业务结果。
 - [知识、召回与 Plan／Team 组合](h3-intelligent-combinations.md)：显式语义能力组合及边界。
 
@@ -71,8 +84,9 @@
 
 ## 配置、扩展与 API 参考
 
+- **Schema：** [固定资源与引用校验](schema-validation.md)，无隐式外部检索、节点独立引用根与原任务升级边界。
 - **配置与扩展：** [JSON／TOML 运行装配](runtime-assembly.md)、[每 Agent 能力绑定](agent-bindings.md)、[扩展端口与生命周期](extending.md)。
-- **API：** [常用 SDK 与 CLI](api-reference.md)、[Session 适配契约](session-adapter-contracts.md)、[Facts 适配契约](facts-adapter-contracts.md)、[知识适配契约](adapter-contracts.md)、[模型替换契约](model-adapter-contracts.md)。
+- **API：** [常用 SDK 与 CLI](api-reference.md)、[Session 适配契约](session-adapter-contracts.md)、[Facts 适配契约](facts-adapter-contracts.md)、[知识适配契约](adapter-contracts.md)、[模型替换契约](model-adapter-contracts.md)、[节点扩展检查](node-adapter-contracts.md)。
 - **契约与设计：** [整体架构](../architecture/design.md)、[Run 命令](../architecture/specs/run-command-contract.md)、[Action 恢复](../architecture/specs/action-recovery-contract.md)、[Runner 能力](../architecture/specs/runner-capability-contract.md)。
 
 ## 部署、服务与 Coding
@@ -89,6 +103,7 @@
 ### Temporal
 
 - **起步与装配：** [独立执行](temporal-execution.md)、[分布式编排](temporal-composition.md)、[Agent API](temporal-agent-api.md)、[Profile／Host](temporal-profiles.md)、[执行期限与策略](temporal-execution-policy.md)。
+- **受管理异步节点：** [Temporal executor 图](temporal-managed-nodes.md)，原 Parent History／单 Tool 子 Run、stateless 限制及显式 [Service 示例](../examples/temporal_managed_nodes.py)；当前源码／准确隔离 wheel 的有限真实 Service、恢复与安装范围见[独立验收](../architecture/reviews/2026-11-05-temporal-managed-nodes.md)。
 - **策略与生命周期：** [执行限制](temporal-agent-limits.md)、[完成验证](temporal-completion-verification.md)、[DecisionPolicy](temporal-decision-policy.md)、[工具真实执行生命周期](temporal-tool-execution.md)。
 - **记忆与知识：** [自动记忆绑定](temporal-memory-bindings.md)、[Facts 召回](temporal-facts.md)、[Knowledge namespace](temporal-knowledge-bindings.md)。
 - **会话：** [Session／Turn](temporal-sessions.md)、[固定会话读取](temporal-session-data-reads.md)、[外置会话保存](temporal-session-data-writes.md)、[根／成员会话树](temporal-session-trees.md)。
@@ -102,7 +117,7 @@
 
 ## 评测、支持状态与贡献
 
-- **当前框架对齐：** [AgentScope／LangChain／LangGraph 能力 review](../architecture/reviews/2026-10-29-framework-alignment.md)，区分实现、验收和仍缺失的能力。
+- **当前框架对齐：** [AgentScope／LangChain／LangGraph 能力 review](../architecture/reviews/2026-11-10-bounded-loop-alignment.md)，区分实现、验收和仍缺失的能力。
 - **评测方法：** [业务任务](business-evaluation.md)、[规划质量](planning-evaluation.md)、[RAG 与编排完整任务](task-evaluation.md)。离线运行协议、真实模型质量和实际外部服务验证分别报告。
 - **当前支持：** [实现清单](implementation-status.md)、[剩余能力](remaining-work.md)、[阶段二矩阵](phase2-support-matrix.md)、[阶段三矩阵](phase3-support-matrix.md)。
 - **开发路线与门槛：** [能力对齐路线](agentscope-alignment.md)、[持续开发队列](continuous-development.md)、[交付门槛](delivery-gates.md)、[M1 验收协议](m1-acceptance.md)。

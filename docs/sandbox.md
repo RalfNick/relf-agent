@@ -57,6 +57,8 @@ no-new-privileges 和 Docker 内置 seccomp；禁止宿主挂载、设备、priv
 `read_only` 表示此固定配置没有外部业务、网络或宿主持久文件效果。
 原生退出码、stdout、stderr 和停止证据仍需业务 Verifier 判断任务正确性。
 
+Claude 只读 Runner 另有显式的 `ClaudeModelSandbox`。它沿用容器的无网络、无宿主挂载和原生租约，宿主通过原容器的 Docker exec 通道转发固定模型请求。通用 Sandbox 工具仍沿用上面的默认配置。[Claude 宿主模型出口](claude-readonly-runner.md#宿主受控模型出口)
+
 ## Profile 配置
 
 Local `RuntimeBuilder.abuild` 与 Temporal 的异步装配共用显式
