@@ -141,7 +141,7 @@ asyncio.run(main())
 
 ```bash
 mkdir ../stream-app
-git show 6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef:examples/stream_updates.py > ../stream-app/stream_updates.py
+git show 61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56:examples/stream_updates.py > ../stream-app/stream_updates.py
 cd ../stream-app
 python stream_updates.py --db .ralf/stream-example.sqlite --command-id stream-1
 python stream_updates.py --db .ralf/stream-example.sqlite --command-id stream-1
@@ -192,7 +192,7 @@ API 和部分组合仍在 Alpha 阶段。部署判断使用你的实际组件与
 
 ## 验证基线与支持边界
 
-本站基于页首所示固定源码提交的 SDK **0.1.0a8 基版本维护源码**，验证日期 **2026-11-09**。日期记录这些教程的验证，不表示每种部署或线上型号均获保证。
+本站基于页首所示固定源码提交的 SDK **0.1.0a8+unified.20261201.1 统一候选**，验证日期 **2026-12-01**。日期记录这些教程的验证，不表示每种部署或线上型号均获保证。
 
 | 组合 | 文档状态 | 使用前继续验证 |
 | --- | --- | --- |

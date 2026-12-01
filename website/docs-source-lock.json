@@ -2,16 +2,16 @@
   "note": "Record only after reviewing both locales against the listed repository sources.",
   "repository": {
     "url": "https://github.com/RalfNick/relf-agent",
-    "ref": "6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef",
-    "sdkVersion": "0.1.0a8",
-    "verifiedAt": "2026-11-27",
-    "publishedRef": "refs/heads/codex/callable-preview-fixes"
+    "ref": "61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56",
+    "sdkVersion": "0.1.0a8+unified.20261201.1",
+    "verifiedAt": "2026-12-01",
+    "publishedRef": "refs/heads/main"
   },
   "guides": {
     "api-reference": {
       "translations": {
-        "zh": "e00cebce2abdfb8f966da0ff20921bb2c1d8c3e0e8c51a16949012e5f2c4e6dd",
-        "en": "4085cac1f43f802cbd9aed0b7bc793be51c0c199d0095b59727587550e136578"
+        "zh": "7e03dbe47de6d08a8779fd8edab6c86781994ea7583311de237f181d8bb0daad",
+        "en": "6e4c6f7a40f007c35eaeeaaefe8da71796345d14ca9e1be692e9cdd8ffbbb882"
       },
       "sources": {
         "docs/agent-api.md": "be4af9af2bd3d40cae6f3332521771f675c1c64dac9bc6cd2ae82d517602f445",
@@ -34,12 +34,12 @@
     },
     "app-tutorial": {
       "translations": {
-        "zh": "40871dc3ba639a10690c01943a46d6046fd6dae921926d0fe5ea3c3ffcb0d368",
-        "en": "d8ec83ed169ea34cac89b5fd023aef68884418572c314bc7fd8f52a7feb8a2ec"
+        "zh": "2289a75b96bd3def659f041c9396b0fa4d75f6ef55966bea8d002f412a63cc3a",
+        "en": "e3dd4f1a21ba995e8a2febe251e8769386181ae9a13ac4bf6376c8df512de52e"
       },
       "sources": {
         "docs/agent-api.md": "be4af9af2bd3d40cae6f3332521771f675c1c64dac9bc6cd2ae82d517602f445",
-        "docs/current-delivery.md": "32cc97399c34aafcbd4510ed7935a71fa9335039d79a27d56d4a131f12528a5f",
+        "docs/current-delivery.md": "59ca1a5c734b548ffe5751c07073b71ccd346ce074a2dc752eaee64aede6162c",
         "docs/installation.md": "6510a19562538e16cd355d657672cc4495920d998c95f584df696f9062744ea0",
         "docs/local-documents-assistant.md": "a161b8662c95b8d855fd7d6c5d05585c75095aeb402a8d40b91f684c5d39cb1f",
         "docs/managed-memory.md": "c0d80a31c782104c2ab01ba811b156a221137dbb05bf79b49d5e1465332999b9",
@@ -65,11 +65,11 @@
     },
     "installation": {
       "translations": {
-        "zh": "48f14984f39a2a7655498ba015030607369743be1959a9cc000ba9079ef98758",
-        "en": "e9c0e46ca357187d1beddc86179f477f77aee844d6c07092e7eddd2177d85a3b"
+        "zh": "bebd963b08e07e263e5291a44f43c48fc02b1ea87236cee948fd36f5a97b3545",
+        "en": "14d4d96680682ad0911adf7fabbfa3a451fab4ad71dacd083b74c7683ba35cb4"
       },
       "sources": {
-        "docs/current-delivery.md": "32cc97399c34aafcbd4510ed7935a71fa9335039d79a27d56d4a131f12528a5f",
+        "docs/current-delivery.md": "59ca1a5c734b548ffe5751c07073b71ccd346ce074a2dc752eaee64aede6162c",
         "docs/getting-started.md": "5d41b268cfca9c8524ccdab4de3bee88fd6f647201d4121e899b89744aae02e3",
         "docs/installation.md": "6510a19562538e16cd355d657672cc4495920d998c95f584df696f9062744ea0",
         "docs/project-naming.md": "19571c67dfb973ccc17e342bcff790881c81648fe3392458b0815174d86a8dd8"
@@ -88,9 +88,9 @@
         "docs/managed-tools.md": "c5074a0640d553e8ae1505bc289594684d0e79ab0e8662901d214c9073cc3b49",
         "docs/mcp-http.md": "cb5527eed888ed15fad8518810970147d8070ba861db989ff4fc32484694562e",
         "docs/model-adapters.md": "b63fc7bdb85befd14eb0bea3d0026f10366d79a7af73e9005ed76c207ee4dfd4",
-        "docs/sandbox.md": "a252ec9fa13138b86ba70a8996eff11ca6910a144f28baf7d4f4d5fb80895b8b",
+        "docs/sandbox.md": "c5fb5a436ababbe765de2c470b16aed17872f8ebe1be72f8419d89e393146add",
         "docs/skills.md": "232a83f6679401373658349d7021c4e2e63d64d25820bd132d70bf2bf63f7c25",
-        "docs/workspace-writes.md": "7c3c936c55338ece7160ecee6a829ba76e4bceae681622fc8b315eabd72fccd7",
+        "docs/workspace-writes.md": "8ebf7fe4c13302c710f7b39f827e6d5bb3065483510f82d7fcf4176e58b9bab3",
         "docs/workspace.md": "826a6b16454ebc34b1af23a18848f62ec88903d867ce74c95cc40a0fe2ae6fb8"
       }
     },
@@ -100,7 +100,7 @@
         "en": "1115bb76c14f02ae431de2cda5e5ca0a55967a7df8dc3900d6fedd732f289c37"
       },
       "sources": {
-        "README.md": "c7fe5fa6fd11b98a9ded3580e67ecbb3345eae37a34dc4828a10b1da3a5ad454",
+        "README.md": "173c204795b58465d34407e3a35ac680bdaf0a5be7ae6ddc2cfcedebc4425e86",
         "docs/agent-api.md": "be4af9af2bd3d40cae6f3332521771f675c1c64dac9bc6cd2ae82d517602f445",
         "docs/completion-verification.md": "22c10c5277f9968d9070c425814f678d9e39c1e84babd2558c8c81fcd6e947f8",
         "docs/extending.md": "8d972ecf44342c33096562592434079a09fadadda3e1d7add98d7631384951e3",
@@ -113,8 +113,8 @@
     },
     "operations": {
       "translations": {
-        "zh": "c64ac1b6b5bb5f22b9946396d309747844f6b7f5ac79443bd3069d8ff953244a",
-        "en": "0eaee5bec059217c18e9fed415f3ddaa0f3da22c6780a96fb733a5831630e35a"
+        "zh": "1f7cd5edef4f5bfdadbfd8f855813922c3670edbd71130c5da812f08f26fed0b",
+        "en": "e9cf27912fa2bbff34406abb3f92e081be55a699aee522186f540946e9757c50"
       },
       "sources": {
         "docs/agent-api.md": "be4af9af2bd3d40cae6f3332521771f675c1c64dac9bc6cd2ae82d517602f445",
@@ -129,8 +129,8 @@
     },
     "overview": {
       "translations": {
-        "zh": "b26c195330af845057045c776be5cefb89e2cf16db9a120eb9491e2b850149ee",
-        "en": "af0544148b7986a5436bf8540b26014a3bbcda28c8949a68b421750c6461a88d"
+        "zh": "8905561d2c8398ea66bd1998589945cfcdfb8a2597d13c7f1aaf04dc52ea9a61",
+        "en": "082c6cfe28f44a9f9988550343721ef575108194564b1aa8348105b98b071861"
       },
       "sources": {
         "docs/agent-api.md": "be4af9af2bd3d40cae6f3332521771f675c1c64dac9bc6cd2ae82d517602f445",
@@ -148,8 +148,8 @@
     },
     "quickstart": {
       "translations": {
-        "zh": "acabf28f76e7bd8dffebf96ea6a422edc5f36106dc879af2cf4a6be1b66a2bbb",
-        "en": "6fb05f299124e526471637b20d543785b94e898e209d4b02f6a3166127597bd7"
+        "zh": "7bfbb0d27a12f6d269a7fe4521d293ec9f2b4d231f40f04d25bb90e1d3c6b086",
+        "en": "64ba4c8097ba30cdfeff32a6d632c13784c91abc85170bb42ec133db7aeeacd0"
       },
       "sources": {
         "docs/getting-started.md": "5d41b268cfca9c8524ccdab4de3bee88fd6f647201d4121e899b89744aae02e3",
@@ -194,8 +194,8 @@
     },
     "testing": {
       "translations": {
-        "zh": "a501a2eca0ef5b52e0471e98bf0e4f0995f868cfae4f2211e58d040875ee066c",
-        "en": "dd6f47ed64f6e2893acce48266a423b0854c760b5f07fbd415424c8e7b29c5aa"
+        "zh": "85baf09d5acc7ad0fb8d926338026a02933cf21facd893edd296048d909479cb",
+        "en": "0ec6351c25afb2fdaa403e5b9441327f2954e0829c2254376d79a1ba46c1009e"
       },
       "sources": {
         "docs/adapter-contracts.md": "216ed488e21fa2e791cc7c44d98160ea4c93f9c78fa46b25a40021bfd4f9c800",
@@ -215,8 +215,8 @@
     },
     "user-input": {
       "translations": {
-        "zh": "b6b4b0909aeee1ba35c58de66f0fd0a42b1f43725e5c3a5fbdfad94001207f7d",
-        "en": "26aaac48cecce8f11e8e2f5c32c218247374cf9c14e3c2ff7eb16a38ae21554c"
+        "zh": "dae6ae6efbab112821b2293a44972958bf38265d4a10e753021ebfe54e4e72b6",
+        "en": "fae150380b3e0c99ec32b9e165120b6c7d5d971fa3b03180b717f21746b6f6a9"
       },
       "sources": {
         "docs/agent-api.md": "be4af9af2bd3d40cae6f3332521771f675c1c64dac9bc6cd2ae82d517602f445",
@@ -227,8 +227,8 @@
     },
     "workflows": {
       "translations": {
-        "zh": "e2aaf1d09d757646e03337099d7b30b2134537ed28c2406a47421a0fed35fb3d",
-        "en": "0e558259a34be6d32f2c9030b59213b47e9875719184fbc2017c30089ca607ce"
+        "zh": "dcd0c1e942153550acd2a87800a32599fdc4de328b8db6ddf695374930baea75",
+        "en": "f95287f97656f8a3db6a3b3bd5bebcd18c313aab79c3421fba8498185d35b8eb"
       },
       "sources": {
         "docs/bounded-loop-workflows.md": "1aa72456af097ab7c62409638d35fa277216eeb2f07a194f74df25a98c17351f",

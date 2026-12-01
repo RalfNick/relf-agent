@@ -12,7 +12,7 @@ Relf-Agent 是开源 Python Agent 框架。你定义模型、业务工具与任�
 
 全称是 **Reliable and Extensible Lifecycle Framework for Intelligent Agents**，即**可靠、可扩展的智能体全生命周期框架**。定位是：**灵活构建智能体，可靠运行智能应用。** 模型推理、规划与成员协作提供智能能力，可替换组件支持业务定制，持久执行负责审批与恢复。
 
-Relf-Agent 的源码仓库为 `RalfNick/relf-agent`。本站教程固定 SDK **0.1.0a8** 基版本维护源码，统一使用 `relf-agent`、`relf_agent`、`relf`／`relf-*`。从[安装与环境](/zh/docs/installation/)准备对应环境；公开发行、平台和旧任务恢复资格另行核验。
+Relf-Agent 的源码仓库为 `RalfNick/relf-agent`。本站教程固定 SDK **0.1.0a8+unified.20261201.1** 统一候选，统一使用 `relf-agent`、`relf_agent`、`relf`／`relf-*`。从[安装与环境](/zh/docs/installation/)准备对应环境；公开发行、平台和旧任务恢复资格另行核验。
 
 一个典型工单流程是：读取工单 → 检索运维手册 → 提出变更 → 人工审批 → 执行工具 → 检查结果。可以先用一个 Agent 完成，再把固定步骤组合成 Workflow；需要成员协作时，再加入 Plan 或 Team。
 

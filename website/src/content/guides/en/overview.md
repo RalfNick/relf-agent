@@ -12,7 +12,7 @@ Relf-Agent is an open-source Python agent framework. You define models, business
 
 The name expands to **Reliable and Extensible Lifecycle Framework for Intelligent Agents**. **Build intelligent agents. Run them reliably.** Model reasoning, planning and member collaboration provide intelligence; replaceable components support customization; durable execution handles approval and recovery.
 
-Relf-Agent lives at `RalfNick/relf-agent`. These tutorials pin the **0.1.0a8** maintenance source with that base version and use `relf-agent`, `relf_agent`, and `relf` / `relf-*` throughout. Prepare its matching environment in [installation](/en/docs/installation/); public release, platform and old-run recovery qualifications are separate checks.
+Relf-Agent lives at `RalfNick/relf-agent`. These tutorials pin the **0.1.0a8+unified.20261201.1** maintenance source with that base version and use `relf-agent`, `relf_agent`, and `relf` / `relf-*` throughout. Prepare its matching environment in [installation](/en/docs/installation/); public release, platform and old-run recovery qualifications are separate checks.
 
 A ticket flow might read a ticket, retrieve a runbook, propose a change, wait for approval, execute a tool and inspect the result. Start with one agent. Compose fixed steps into a workflow, then add plans or teams when the task needs delegation.
 

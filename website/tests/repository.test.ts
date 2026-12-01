@@ -9,7 +9,7 @@ import { checkBuiltRepositoryLinks, checkRepositoryTargets } from '../scripts/ch
 
 test('repository links pin the published commit and retain section fragments', () => {
   assert.equal(repositoryUrl('docs/user-input.md#receipts-restart-and-session-occupancy'),
-    'https://github.com/RalfNick/relf-agent/blob/6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef/docs/user-input.md#receipts-restart-and-session-occupancy');
+    'https://github.com/RalfNick/relf-agent/blob/61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56/docs/user-input.md#receipts-restart-and-session-occupancy');
   assert.match(repositoryUrl('docs', 'tree'), /\/tree\/[a-f0-9]{40}\/docs$/);
 });
 
@@ -32,7 +32,7 @@ test('current delivery links reach main while ordinary repository links remain p
   const result = markdownToHtml('[Current](current-delivery:docs/current-delivery.md) [Record][delivery] [Snapshot](repo:docs/current-delivery.md)\n\n[delivery]: current-delivery:docs/current-delivery.md',
     { mdastPlugins: [repositoryLinks] });
   assert.equal((result.html.match(/href="https:\/\/github.com\/RalfNick\/relf-agent\/blob\/main\/docs\/current-delivery.md"/g) ?? []).length, 2);
-  assert.ok(result.html.includes('href="https://github.com/RalfNick/relf-agent/blob/6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef/docs/current-delivery.md"'));
+  assert.ok(result.html.includes('href="https://github.com/RalfNick/relf-agent/blob/61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56/docs/current-delivery.md"'));
   assert.ok(!result.html.includes('href="current-delivery:'));
 });
 

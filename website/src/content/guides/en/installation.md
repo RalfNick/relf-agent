@@ -12,14 +12,14 @@ Use **Python 3.11 or newer** in a virtual environment. The local introduction us
 
 Relf-Agent is in Alpha. APIs and deployment combinations continue to evolve. See the repository's [implementation status (Chinese)](repo:docs/implementation-status.md) for the actual verification scope of each combination.
 
-This guide pins the **0.1.0a8** source of Relf-Agent at `RalfNick/relf-agent`. Its distribution, Python import and CLI names are `relf-agent`, `relf_agent`, and `relf` / `relf-*`.
+This guide pins the **0.1.0a8+unified.20261201.1** source of Relf-Agent at `RalfNick/relf-agent`. Its distribution, Python import and CLI names are `relf-agent`, `relf_agent`, and `relf` / `relf-*`.
 
 ## Install from source
 
 ```bash
 git clone https://github.com/RalfNick/relf-agent.git
 cd relf-agent
-git checkout 6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef
+git checkout 61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56
 git rev-parse HEAD
 python3 -m venv .venv
 source .venv/bin/activate
@@ -28,9 +28,9 @@ relf --version
 python -m pip check
 ```
 
-This documentation baseline is SDK **0.1.0a8**, commit `6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef`, verified on 2026-11-27. The checkout command pins it; `relf --version` should show `0.1.0a8`. The base dependencies include `httpx` and `jsonschema`. Newer source may differ; keep the original SDK and configuration for old runs.
+This documentation baseline is SDK **0.1.0a8+unified.20261201.1**, commit `61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56`, verified on 2026-12-01. The checkout command pins it; `relf --version` should show `0.1.0a8+unified.20261201.1`. The base dependencies include `httpx` and `jsonschema`. Newer source may differ; keep the original SDK and configuration for old runs.
 
-> This site pins the public development branch `codex/callable-preview-fixes`, including fixed HTTP JSON tools, managed async nodes, bounded fan-out and iteration. That source has not merged into main and is not a new public package release. Maintenance retains the a8 base version: also check `git rev-parse HEAD`, because `relf --version` alone cannot identify capabilities. The original `0.1.0a8` archive, recommended private combination and individual validation wheels retain their separate scopes and do not contain every increment. Consult the [delivery record at this fixed source (Chinese)](repo:docs/current-delivery.md); the [current entry on main (Chinese)](current-delivery:docs/current-delivery.md) may lag development changes. This page adds no platform, live-model or independent-adoption qualification. The [historical a2 archive](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a2) retains its evidence. Keep environments separate: old Runs, History and callable identity do not migrate automatically.
+> This snapshot pins the unified local candidate. The clone recipe is available once main includes this commit. For local evaluation, install its frozen wheel or use the candidate checkout. See the [candidate delivery record (Chinese)](repo:docs/current-delivery.md) for checks and hashes. The [historical a2 archive](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a2) retains its original evidence. Keep the matching SDK, Release and configuration for old Runs.
 
 If you have a local wheel, install it in a virtual environment with `python -m pip install /actual/path/package.whl`. Verify its source and version.
 

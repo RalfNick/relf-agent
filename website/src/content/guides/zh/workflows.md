@@ -100,7 +100,7 @@ relf --db .ralf/tool-graph.sqlite --format text inspect RUN_ID
 
 ```bash
 mkdir ../managed-node-app
-git show 6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef:examples/managed_async_nodes.py > ../managed-node-app/managed_async_nodes.py
+git show 61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56:examples/managed_async_nodes.py > ../managed-node-app/managed_async_nodes.py
 cd ../managed-node-app
 python managed_async_nodes.py --db .ralf/receipts.sqlite --command-id receipt-1 --pause-before-approval
 python managed_async_nodes.py --db .ralf/receipts.sqlite --command-id receipt-1
@@ -159,8 +159,8 @@ Temporal 的 SDK 入口为 `TemporalRuntime(providers={}, tools=ToolRegistry(), 
 在安装时的固定源码根目录运行下列命令，选择不存在的目标目录并保持虚拟环境激活。两个示例仅使用 Local SQLite 和只读算术。脚本仅对本地夹具内的已知操作自动批准。
 ```bash
 mkdir ../bounded-workflow-app
-git show 6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef:examples/fan_out_workflow.py > ../bounded-workflow-app/fan_out_workflow.py
-git show 6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef:examples/bounded_loop_workflow.py > ../bounded-workflow-app/bounded_loop_workflow.py
+git show 61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56:examples/fan_out_workflow.py > ../bounded-workflow-app/fan_out_workflow.py
+git show 61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56:examples/bounded_loop_workflow.py > ../bounded-workflow-app/bounded_loop_workflow.py
 cd ../bounded-workflow-app
 python fan_out_workflow.py --db .ralf/batch.sqlite --command-id batch-1 --pause-before-approval
 python fan_out_workflow.py --db .ralf/batch.sqlite --command-id batch-1

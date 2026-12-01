@@ -6,7 +6,7 @@ slug: testing
 sources: [docs/sdk-model-tools.md, docs/business-evaluation.md, docs/task-evaluation.md, docs/planning-evaluation.md, docs/agent-api.md, docs/completion-verification.md, docs/agent-stream-updates.md, docs/managed-tools.md, docs/node-adapter-contracts.md, docs/adapter-contracts.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md, docs/http-tools.md]
 ---
 
-先按[快速开始](/zh/docs/quickstart/)安装 SDK `0.1.0a8` 并激活 Python 环境。下面的离线路径不需要模型密钥、网络服务或 pytest，已对照固定的 a8 基版本维护提交验证。
+先按[快速开始](/zh/docs/quickstart/)安装 SDK `0.1.0a8+unified.20261201.1` 并激活 Python 环境。下面的离线路径不需要模型密钥、网络服务或 pytest，已对照固定的 a8 基版本维护提交验证。
 
 ## 先选择需要的证据
 

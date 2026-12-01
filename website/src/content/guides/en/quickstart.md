@@ -15,7 +15,7 @@ In a terminal, create a virtual environment and install:
 ```bash
 git clone https://github.com/RalfNick/relf-agent.git
 cd relf-agent
-git checkout 6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef
+git checkout 61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e .
@@ -24,7 +24,7 @@ relf --version
 
 > This guide uses source installation. Check your actual revision. Relf-Agent is in Alpha, and APIs and deployment combinations continue to evolve. A public PyPI release has not been verified as the installation path for this guide.
 
-The checkout pins the documentation baseline **0.1.0a8**, verified on 2026-11-09; confirm that version before continuing. See [installation](/en/docs/installation/) if your version differs.
+The checkout pins the documentation baseline **0.1.0a8+unified.20261201.1**, verified on 2026-12-01; confirm that version before continuing. See [installation](/en/docs/installation/) if your version differs.
 
 ## 2. Create an offline ticket project
 

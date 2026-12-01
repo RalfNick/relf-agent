@@ -100,7 +100,7 @@ Return to the **fixed framework source root** used for installation, keep the en
 
 ```bash
 mkdir ../managed-node-app
-git show 6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef:examples/managed_async_nodes.py > ../managed-node-app/managed_async_nodes.py
+git show 61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56:examples/managed_async_nodes.py > ../managed-node-app/managed_async_nodes.py
 cd ../managed-node-app
 python managed_async_nodes.py --db .ralf/receipts.sqlite --command-id receipt-1 --pause-before-approval
 python managed_async_nodes.py --db .ralf/receipts.sqlite --command-id receipt-1
@@ -159,8 +159,8 @@ The new default `NodeCapacityOwner` still has 16 execution slots. When they are 
 From the pinned SDK checkout used for installation, keep its virtual environment activated and choose a new destination directory. The two examples use Local SQLite and read-only arithmetic. Automatic approval in these scripts is for their known local fixtures.
 ```bash
 mkdir ../bounded-workflow-app
-git show 6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef:examples/fan_out_workflow.py > ../bounded-workflow-app/fan_out_workflow.py
-git show 6b5fe32fdf666b8ab40b4227cd1d24ee2ac5b6ef:examples/bounded_loop_workflow.py > ../bounded-workflow-app/bounded_loop_workflow.py
+git show 61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56:examples/fan_out_workflow.py > ../bounded-workflow-app/fan_out_workflow.py
+git show 61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56:examples/bounded_loop_workflow.py > ../bounded-workflow-app/bounded_loop_workflow.py
 cd ../bounded-workflow-app
 python fan_out_workflow.py --db .ralf/batch.sqlite --command-id batch-1 --pause-before-approval
 python fan_out_workflow.py --db .ralf/batch.sqlite --command-id batch-1
