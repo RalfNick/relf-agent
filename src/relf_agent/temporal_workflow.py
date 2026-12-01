@@ -68,6 +68,7 @@ with workflow.unsafe.imports_passed_through():
         MODEL_ACTIVITY,
         MODEL_ADOPTION_ACTIVITY,
         RECONCILE_ACTIVITY,
+        TERMINAL,
         TOOL_ACTIVITY,
         WORKFLOW_NAME,
         TemporalRunState,
@@ -1695,6 +1696,10 @@ class TemporalRunWorkflow:
     async def _notify_session(self):
         from .temporal_session_deployment_state import selected
 
+        # A busy Turn cannot notify completion. Avoid materializing nested
+        # diagnostics at every model, tool and Session storage transition.
+        if self.state.state not in TERMINAL:
+            return
         if selected(self.state.manifest):
             await self._notify_deployment_session()
             return
@@ -1703,9 +1708,8 @@ class TemporalRunWorkflow:
             return
         from .temporal_session_state import quiet
 
-        if (
-            quiet(self.state.diagnostics())
-            and getattr(self, "_session_notified", None) != self.state.revision
+        if getattr(self, "_session_notified", None) != self.state.revision and quiet(
+            self.state.diagnostics()
         ):
             await workflow.get_external_workflow_handle(turn["coordinator_id"]).signal(
                 "wake", {"scope": self.state.scope}

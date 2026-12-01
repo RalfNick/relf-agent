@@ -27,6 +27,38 @@ def test_temporal_backend_exposes_explicit_async_network_controls():
         assert inspect.iscoroutinefunction(getattr(TemporalEngine, name)), name
 
 
+def test_detach_copies_native_evidence_without_generic_deepcopy(monkeypatch):
+    pytest.importorskip("temporalio")
+    from relf_agent import temporal_state
+
+    source = {"z": [{"value": True}], "a": None}
+    source["alias"] = source["z"]
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Native Temporal evidence took the generic deepcopy path")
+
+    monkeypatch.setattr(temporal_state.copy, "deepcopy", unexpected)
+    clone = temporal_state.detached(source)
+    assert list(clone) == ["z", "a", "alias"]
+    assert clone == source and clone["alias"] is clone["z"]
+    assert clone["z"] is not source["z"] and clone["z"][0] is not source["z"][0]
+    clone["alias"][0]["value"] = False
+    assert source["z"][0]["value"] is True
+
+
+def test_detach_retains_python_tuple_and_json_validation():
+    pytest.importorskip("temporalio")
+    from relf_agent.temporal_state import detached
+
+    value = {"result": [{"value": 2}]}
+    original = (value, value)
+    clone = detached(original)
+    assert type(clone) is tuple
+    assert clone == original and clone[0] is clone[1] and clone[0] is not value
+    with pytest.raises(ValidationError, match="finite JSON"):
+        detached({"value": float("nan")})
+
+
 class Provider:
     identity = {"kind": "temporal-test-provider", "version": "1"}
 

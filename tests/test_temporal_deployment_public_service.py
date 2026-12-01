@@ -100,6 +100,11 @@ class SDKFaultHandle:
         return getattr(self.original, name)
 
     async def signal(self, name, value):
+        if name == "retire_deployment_root" and self.client.block_release:
+            self.client.release_attempted.set()
+            raise self.client.unavailable(
+                "injected unavailable original Registry retirement Signal"
+            )
         if (
             name == "execution_ended"
             and value.get("operation") == "deployment_call_ended"
@@ -109,22 +114,29 @@ class SDKFaultHandle:
             raise self.client.unavailable("injected unavailable original call-end ACK transport")
         return await self.original.signal(name, value)
 
+    async def query(self, name, value, *args, **kwargs):
+        result = await self.original.query(name, value, *args, **kwargs)
+        boundary = (
+            {
+                "deployment_reserve_receipt": "reserve",
+                "deployment_retirement_observation": "release",
+            }.get(value.get("kind"))
+            if name == "view" and isinstance(value, dict)
+            else None
+        )
+        if boundary is not None and self.client.lose == boundary:
+            observation = result.get("result") if isinstance(result, dict) else None
+            if isinstance(observation, dict) and observation.get("ok") is True:
+                self.client.lose = None
+                self.client.dropped.append({"kind": boundary, "workflow_id": self.original.id})
+                raise self.client.unavailable("injected loss of committed Registry observation")
+        return result
+
     async def execute_update(self, name, *args, **kwargs):
-        if name == "release_deployment_root" and self.client.block_release:
-            self.client.release_attempted.set()
-            raise self.client.unavailable(
-                "injected unavailable original Registry release transport"
-            )
         if name == "deployment_call_ended" and self.client.block_end:
             self.client.end_attempted.set()
             raise self.client.unavailable("injected unavailable original call-end ACK transport")
-        result = await self.original.execute_update(name, *args, **kwargs)
-        expected = {"reserve": "reserve", "release_deployment_root": "release"}.get(name)
-        if expected is not None and self.client.lose == expected:
-            self.client.lose = None
-            self.client.dropped.append({"kind": expected, "workflow_id": self.original.id})
-            raise self.client.unavailable("injected loss after actual original Registry Update")
-        return result
+        return await self.original.execute_update(name, *args, **kwargs)
 
 
 class SQLiteEffectEvidence:
@@ -638,8 +650,9 @@ def test_actual_lost_first_acceptance_reply_recovers_original_queue_release_and_
             first = None
             try:
                 first = await system.submit(spec, value, engine=first_engine)
-            except RPCError:
-                pass  # The injected loss is an actual accepted SDK operation.
+            except RPCError as error:
+                # An unrelated SDK failure must not satisfy the injected loss assertion.
+                assert "injected loss" in str(error)
             assert fault.dropped and fault.lose is None
             await system.count(1)
             recorded = await system.submission(spec, value)

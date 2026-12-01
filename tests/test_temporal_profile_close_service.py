@@ -17,6 +17,7 @@ from relf_agent import (
     ThreadedMemoryAdapter,
 )
 from relf_agent.errors import CloseIncomplete
+from relf_agent.runtime_builder import EchoProvider
 
 from .test_composite_data_context import Provider, agent, registry
 
@@ -164,3 +165,31 @@ def test_actual_profile_close_retains_worker_until_handler_and_original_ack(tmp_
             await assembled.aclose(wait_timeout=20)
 
     asyncio.run(asyncio.wait_for(run(), 90))
+
+
+def test_actual_sdk_fatal_worker_validation_releases_owned_profile(tmp_path):
+    async def run():
+        from temporalio.client import Client
+
+        closed = []
+
+        class Provider(EchoProvider):
+            async def aclose(self):
+                closed.append(True)
+
+        registry = ComponentRegistry()
+        registry.register("provider", "owned", lambda config, ctx: ctx.own_async(Provider("owned")))
+        profile = TemporalProfile("fatal", "1", {"default": {"adapter": "owned"}})
+        assembly = await TemporalRuntimeBuilder(registry, base_dir=tmp_path).abuild(profile)
+        namespace = "missing-profile-" + uuid.uuid4().hex
+        client = await Client.connect(os.environ["RALF_TEST_TEMPORAL_ADDRESS"], namespace=namespace)
+        await assembly.start_worker(client, task_queue="profile-fatal")
+        await asyncio.gather(assembly._worker_start, return_exceptions=True)
+        assert assembly._worker_start.cancelled()
+        with pytest.raises(RuntimeError, match=namespace):
+            await assembly.aclose(wait_timeout=10)
+        assert closed == [True]
+        await assembly.aclose(wait_timeout=10)
+        assert closed == [True]
+
+    asyncio.run(asyncio.wait_for(run(), 20))

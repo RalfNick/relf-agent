@@ -119,9 +119,40 @@ def test_concurrent_construction_cleanup_refuses_without_losing_resources(tmp_pa
     asyncio.run(run())
 
 
-def test_actual_sdk_fatal_error_surfaces_after_owned_cleanup(tmp_path, monkeypatch):
-    Worker = pytest.importorskip("temporalio.worker").Worker
+class FaultingWorker:
+    """Exercise the SDK's public context, cancellation and shutdown contract."""
 
+    def __init__(self, error, events):
+        self.error = error
+        self.events = events
+        self.trigger = asyncio.Event()
+        self.stopped = False
+
+    async def __aenter__(self):
+        host = asyncio.current_task()
+
+        async def fail():
+            await self.trigger.wait()
+            if not self.stopped:
+                host.cancel()
+
+        self.run_task = asyncio.create_task(fail())
+        return self
+
+    async def shutdown(self):
+        if not self.stopped:
+            self.events.append("sdk-shutdown")
+            self.stopped = True
+        self.trigger.set()
+        await self.run_task
+
+    async def __aexit__(self, exc_type, *_):
+        await self.shutdown()
+        if exc_type is asyncio.CancelledError:
+            raise self.error
+
+
+def test_sdk_fatal_error_surfaces_after_owned_cleanup(tmp_path, monkeypatch):
     async def run():
         error = RuntimeError("actual worker fatal")
         events = []
@@ -134,24 +165,7 @@ def test_actual_sdk_fatal_error_surfaces_after_owned_cleanup(tmp_path, monkeypat
             context.own_async(Client())
             return EchoProvider("test")
 
-        class ActualSDKContext:
-            __aenter__ = Worker.__aenter__
-            __aexit__ = Worker.__aexit__
-
-            def __init__(self):
-                self._async_context_inner_task = None
-                self._async_context_run_task = None
-                self._async_context_run_exception = None
-                self.trigger = asyncio.Event()
-
-            async def run(self):
-                await self.trigger.wait()
-                raise error
-
-            async def shutdown(self):
-                events.append("sdk-shutdown")
-
-        worker = ActualSDKContext()
+        worker = FaultingWorker(error, events)
         monkeypatch.setattr("relf_agent.temporal.build_temporal_worker", lambda *a, **kw: worker)
         registry = ComponentRegistry()
         registry.register_async("provider", "test", factory)
@@ -161,11 +175,12 @@ def test_actual_sdk_fatal_error_surfaces_after_owned_cleanup(tmp_path, monkeypat
         await asyncio.gather(assembled._worker_start, return_exceptions=True)
         with pytest.raises(RuntimeError) as caught:
             await assembled.aclose()
-        assert caught.value is error and events[-1] == "resource-closed"
+        assert caught.value is error and events == ["sdk-shutdown", "resource-closed"]
         assert assembled._closed
         await assembled.aclose()
+        assert events == ["sdk-shutdown", "resource-closed"]
 
-    asyncio.run(run())
+    asyncio.run(asyncio.wait_for(run(), 10))
 
 
 def test_indexed_memory_implicit_sqlite_gets_temporal_data_path(tmp_path):

@@ -46,7 +46,34 @@ CONTEXT_ACTIVITY = "ralf.temporal.context.v1"
 
 def detached(value):
     canonical(value)
-    return copy.deepcopy(value)
+    return _copy_json_tree(value, {})
+
+
+def _copy_json_tree(value, memo):
+    # Most History evidence is made of native JSON containers. Keep their
+    # order and shared references, and delegate Python-specific values such
+    # as tuples and subclasses to the original copy implementation.
+    kind = type(value)
+    if value is None or kind is str or kind is int or kind is bool or kind is float:
+        return value
+    identity = id(value)
+    previous = memo.get(identity, memo)
+    if previous is not memo:
+        return previous
+    if kind is list:
+        items = []
+        memo[identity] = items
+        for item in value:
+            items.append(_copy_json_tree(item, memo))
+        return items
+    if kind is dict:
+        fields = {}
+        memo[identity] = fields
+        for key, item in value.items():
+            copied = _copy_json_tree(item, memo)
+            fields[_copy_json_tree(key, memo)] = copied
+        return fields
+    return copy.deepcopy(value, memo)
 
 
 def text(value, label):

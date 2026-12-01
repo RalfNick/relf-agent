@@ -97,6 +97,25 @@ def original(monkeypatch, *, parent=False):
 
 
 @pytest.mark.parametrize("parent", [False, True])
+@pytest.mark.parametrize("deployment", [False, True])
+def test_running_session_does_not_materialize_completion_diagnostics(
+    monkeypatch, parent, deployment
+):
+    instance, _, sent, _ = original(monkeypatch, parent=parent)
+    if not deployment:
+        instance.state.manifest = {}
+        instance.state.request = {"session_turn": {"coordinator_id": "session"}}
+    instance.state.state = "running"
+
+    def unexpected():
+        pytest.fail("A running Turn cannot emit completion evidence")
+
+    monkeypatch.setattr(instance.state, "diagnostics", unexpected)
+    asyncio.run(instance._notify_session())
+    assert sent == []
+
+
+@pytest.mark.parametrize("parent", [False, True])
 def test_quiet_observation_before_retirement_gets_new_postretirement_wake(monkeypatch, parent):
     instance, observer, sent, _ = original(monkeypatch, parent=parent)
     asyncio.run(instance._notify_session())

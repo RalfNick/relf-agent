@@ -36,3 +36,5 @@ SDK `0.1.0a8+unified.20261201.1` 和资料助手 `0.1.0+unified.20261201.1` 共�
 本机 Docker Desktop 启动超时且 Unix 套接字未建立。Ubuntu 验收待执行。本地真实数据和 Temporal 服务证据对应 macOS ARM64。
 
 获准远端操作后，使用本候选提交和四份固定制品。按现有暂存模式创建 `relf-unified-private-stage-` 前缀的未发布草稿，在候选分支手动 dispatch `.github/workflows/ci.yml`，传入草稿 ID。暂存步骤检查候选源码归属、草稿状态、文件名和 SHA256。Ubuntu 安装组下载并安装经核对的原 SDK wheel；数据、History、部署和组合组使用同一候选源码。原 26 条 pytest 命令、五组汇总、每组 45 分钟及 Redis 7、PostgreSQL 16、Qdrant 1.19.2 保持原门禁。
+
+远端第 1 次执行已结束。数据组通过，History、组合和安装组失败，部署组达到 45 分钟上限后取消。四份冻结原包通过草稿 SHA256 校验并保留。失败分类、修复及本地回归见 [Ubuntu 回归定位](2026-12-01-unified-ubuntu-regressions.md)。[原 GitHub Actions 运行](https://github.com/RalfNick/relf-agent/actions/runs/46571185178)
