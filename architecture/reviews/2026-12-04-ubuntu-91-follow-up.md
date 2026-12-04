@@ -38,3 +38,13 @@ Data 通过 294 项、跳过 22 项。Installed 有一项失败，另外三组�
 8 项，覆盖三个归档边界、真实 Workspace、ACK 的三个执行义务和原封印退休恢复。
 Temporal SDK 1.35.0 与 1.37.0 均回放通过同一组 20 份归档 History。
 源码定向与打包回归共通过 182 项。原 120 秒和 45 分钟门槛继续用于后续 Ubuntu 同包验收。
+
+## .92 复验制品
+
+本地冻结 SDK `0.1.0a8+alignment.20261204.92` 与同批资料助手 `0.1.0+alignment.20261204.92`。
+四份原始 wheel／sdist 来自同一不可变源码，均核对 SHA-256。由各自 sdist 及 SDK sdist 的
+内嵌资料助手源码重建的 wheel 与原 wheel 字节一致。两套隔离安装均通过 `pip check`。
+
+源码目录外安装本批 SDK，搭配 Temporal SDK 1.37.0，通过了受控 ACK 退休延迟、PostgreSQL 动态图和 Worker 重启
+三项真实服务用例。两套隔离安装各回放通过相同的 20 份 History。
+[.92 固定门禁清单](../../tools/unified_candidate_artifacts.json)
