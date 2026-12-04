@@ -20,6 +20,9 @@
 
 公开接口从 `relf_agent` 导入：`Harness`、`NativeHarness`、`ModelRequest`、`DecisionProposal`。
 
+应用可通过 `GuardedHarness` 组合原策略和同步校验器，对已准备的请求及待采纳的决策
+应用业务规则。独立 `Agent` 可通过 `harness_policy` 选择同一策略。[Harness 请求与决策校验](harness-guards.md)
+
 ```python
 from relf_agent import ModelRequest, NativeHarness
 

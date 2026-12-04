@@ -4,12 +4,13 @@ import copy
 import json
 import math
 from collections.abc import AsyncIterator
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Protocol
 from urllib.parse import urlsplit
 
 from .errors import ValidationError
 from .types import ModelResponse, ToolCall, canonical
+from .vision import validate_message_parts
 
 
 @dataclass(frozen=True)
@@ -17,6 +18,7 @@ class ModelCapabilities:
     text: bool = True
     tools: bool = True
     streaming: bool = True
+    images: bool = False
 
     def __post_init__(self):
         if any(type(value) is not bool for value in asdict(self).values()):
@@ -42,6 +44,39 @@ class ModelStreamEvent:
             raise ValidationError("Unsupported model stream event")
 
 
+@dataclass(frozen=True, kw_only=True)
+class ModelToolCallDelta(ModelStreamEvent):
+    """Provisional fragments indexed within a single model invocation."""
+
+    index: int
+    arguments: str = ""
+    call_id: str = ""
+    name: str = ""
+    kind: str = field(init=False, default="tool_call_delta")
+    text: str = field(init=False, default="")
+    response: ModelResponse | None = field(init=False, default=None)
+
+    def __post_init__(self):
+        fragments = (self.arguments, self.call_id, self.name)
+        if (
+            type(self.index) is not int
+            or not 0 <= self.index < 1000
+            or any(type(fragment) is not str for fragment in fragments)
+            or not any(fragments)
+            or sum(map(len, fragments)) > 1_048_576
+        ):
+            raise ValidationError("Invalid model tool call delta")
+
+    @property
+    def payload(self):
+        return {
+            "index": self.index,
+            "arguments": self.arguments,
+            "call_id": self.call_id,
+            "name": self.name,
+        }
+
+
 class StreamingModelProvider(Protocol):
     capabilities: ModelCapabilities
 
@@ -50,7 +85,7 @@ class StreamingModelProvider(Protocol):
     ) -> AsyncIterator[ModelStreamEvent]: ...
 
 
-def json_object(text):
+def json_value(text):
     def pairs(items):
         value = {}
         for key, item in items:
@@ -63,12 +98,17 @@ def json_object(text):
         raise ValueError("Non-finite response number")
 
     value = json.loads(text, object_pairs_hook=pairs, parse_constant=invalid)
-    if not isinstance(value, dict):
-        raise ValueError("Expected a JSON object")
     try:
         canonical(value)
     except ValidationError as exc:
         raise ValueError("Invalid JSON response") from exc
+    return value
+
+
+def json_object(text):
+    value = json_value(text)
+    if not isinstance(value, dict):
+        raise ValueError("Expected a JSON object")
     return value
 
 
@@ -169,13 +209,16 @@ def request(messages, tools, capabilities):
         or any(not isinstance(item, dict) for item in messages + tools)
     ):
         raise ValidationError("Model messages/tools must be lists of JSON objects")
+    validate_message_parts(messages, capabilities.images)
     canonical(messages)
     canonical(tools)
     for message in messages:
         if message.get("role") not in {"system", "user", "assistant", "tool"}:
             raise ValidationError("Unsupported model message role")
         content = message.get("content")
-        if not isinstance(content, str) and not (content is None and message.get("tool_calls")):
+        if not isinstance(content, (str, list)) and not (
+            content is None and message.get("tool_calls")
+        ):
             raise ValidationError("This adapter supports text messages only")
         if not capabilities.tools and (message.get("tool_calls") or message["role"] == "tool"):
             raise ValidationError("Tool history requires tool capability")

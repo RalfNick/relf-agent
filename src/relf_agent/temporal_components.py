@@ -1,7 +1,5 @@
 """Explicit worker registries; default native releases retain their v1 identity."""
 
-from dataclasses import asdict
-
 from .dag_planning import ModelDAGPlanner, RuleDAGPlanner
 from .errors import ValidationError
 from .planning import CompleteVerifier, ModelPlanner, RulePlanner
@@ -47,5 +45,5 @@ def orchestration_identity(teams, planners, verifiers):
                 agent = getattr(component, "agent", None)
                 if agent is not None and (not isinstance(agent, AgentSpec) or agent.tools):
                     raise ValidationError("Managed planner must declare a tool-free AgentSpec")
-                result[kind][name]["agent"] = None if agent is None else asdict(agent)
+                result[kind][name]["agent"] = None if agent is None else agent.to_dict()
     return result

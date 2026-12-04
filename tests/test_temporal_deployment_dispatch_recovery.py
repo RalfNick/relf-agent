@@ -54,6 +54,7 @@ def test_invalid_selected_metadata_fails_in_sdk_owned_run_instead_of_initializer
             parent=None,
         ),
     )
+    monkeypatch.setattr(workflow, "time_ns", lambda: 1)
     instance = TemporalRunWorkflow(
         {
             "scope": asdict(Scope()),

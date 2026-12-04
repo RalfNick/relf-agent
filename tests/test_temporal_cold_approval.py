@@ -49,6 +49,7 @@ def runs(monkeypatch, *, preceding_read=False):
     monkeypatch.setattr(
         workflow, "info", lambda: SimpleNamespace(workflow_id="run", run_id="epoch")
     )
+    monkeypatch.setattr(workflow, "time_ns", lambda: 1)
     cold, observed = TemporalRunWorkflow(accepted), TemporalRunWorkflow(accepted)
     model, _ = cold.state.next_operation()
     observed_model, _ = observed.state.next_operation()

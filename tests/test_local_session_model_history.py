@@ -286,3 +286,48 @@ def test_selected_session_history_can_be_enabled_without_global_session_policy(t
             assert engine.store.run(handle.run_id)["messages"][1]["content"] == "task-1"
 
     asyncio.run(scenario())
+
+
+def test_rejection_feedback_reopens_with_the_original_native_tool_group(tmp_path):
+    async def scenario():
+        requests, queries, attempts = [], [], []
+        path = tmp_path / "rejection.sqlite"
+        settings = options(requests, queries)
+        registry = r.ToolRegistry()
+
+        @registry.tool(
+            name="lookup",
+            effect="read_only",
+            requires_approval=True,
+            approval_rejection="model_feedback",
+        )
+        async def lookup() -> dict:
+            attempts.append("executed")
+            return {}
+
+        settings["tools"] = registry
+        for index in range(2):
+            with r.LocalEngine(r.SQLiteStore(path), **settings) as engine:
+                handle = engine.submit(
+                    spec(), f"task-{index}", session_id="same", command_id=f"turn-{index}"
+                )
+                waiting = await engine.drive(handle.run_id)
+                assert waiting.state == "waiting_approval"
+                (target,) = waiting.pending
+                engine.approve(
+                    handle.run_id,
+                    target["action_id"],
+                    target["digest"],
+                    command_id=f"deny-{index}",
+                    approved=False,
+                )
+                assert (await engine.drive(handle.run_id)).state == "succeeded"
+        prior_call, prior_feedback = requests[2][2:4]
+        assert prior_call["tool_calls"][0]["id"] == prior_feedback["tool_call_id"]
+        assert json.loads(prior_feedback["content"]) == {
+            "error": {"code": "approval_rejected"},
+            "executed": False,
+        }
+        assert not attempts
+
+    asyncio.run(scenario())

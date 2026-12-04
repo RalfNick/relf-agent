@@ -17,13 +17,23 @@ def stage_request(policy, input=None, manifest=None):
 
 def registration(policy, manifest, runtime):
     from .binding_types import AgentBindingDescriptor
-    from .parent_completion_protocol import policy_registration, validate_policy
+    from .parent_completion_protocol import executor_release, policy_registration, validate_policy
     from .temporal_bindings import effective_manifest, effective_step, step_descriptor
     from .temporal_state import detached
 
     validate_policy(policy)
     result = policy_registration(policy)
     result["effective_agent_release"] = None
+    if policy.executor_stage is not None:
+        from .workflow_executors import alias_name
+
+        (node,) = policy.executor_stage.workflow.nodes
+        registered = manifest.get("workflow_nodes", {}).get("registrations", {})
+        descriptor = registered.get(alias_name(node.executor))
+        if descriptor is None:
+            raise ValidationError("Parent verifier executor must be registered on this Runtime")
+        result["effective_executor_release"] = executor_release(policy, descriptor)
+        return json.loads(canonical(result))
     if policy.model_stage is None:
         return json.loads(canonical(result))
     request = stage_request(policy, manifest=manifest)
@@ -129,7 +139,7 @@ async def evaluate(runtime, value):
             verdict = gate_verdict(policy, request)
             prepared = (
                 prepare_stage_input(policy, request)
-                if (verdict.status == "accept" and policy.model_stage is not None)
+                if (verdict.status == "accept" and policy.managed_stage is not None)
                 else None
             )
             proposal = {"gate_verdict": verdict.to_dict(), "prepared_input": prepared}

@@ -10,12 +10,15 @@ from dataclasses import asdict
 
 from relf_agent import (
     AgentSpec,
+    InputMap,
     LocalEngine,
     ModelResponse,
     SQLiteStore,
     ToolCall,
+    ToolOutputPolicy,
     ToolRegistry,
     ToolSpec,
+    ValueRef,
 )
 
 
@@ -145,13 +148,21 @@ def create_engine(path, scenario, *, trigger_event=None, trigger_mode="crash"):
                         "required": ["value"],
                         "additionalProperties": False,
                     },
-                    effect=scenario,
+                    effect="unqueryable_write" if scenario.endswith("_output") else scenario,
                     cost=3,
                     config={"evidence": evidence.path},
                 ),
                 evidence.write,
                 reconciler=evidence.reconcile if scenario == "queryable_write" else None,
             )
+            if scenario.endswith("_output"):
+                tools.project_output(
+                    "write",
+                    ToolOutputPolicy(
+                        projection=InputMap({"written": ValueRef(path=("written",))}),
+                        schema=False if scenario == "blocked_output" else None,
+                    ),
+                )
         engine = LocalEngine(
             store, providers={"default": ReceiptProvider(evidence, scenario)}, tools=tools
         )
@@ -165,7 +176,16 @@ def create_engine(path, scenario, *, trigger_event=None, trigger_mode="crash"):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("database")
-    parser.add_argument("scenario", choices=("final", "queryable_write", "unqueryable_write"))
+    parser.add_argument(
+        "scenario",
+        choices=(
+            "final",
+            "queryable_write",
+            "unqueryable_write",
+            "filtered_output",
+            "blocked_output",
+        ),
+    )
     parser.add_argument("--trigger-event")
     parser.add_argument("--trigger-mode", choices=("crash", "cancel"), default="crash")
     parser.add_argument("--run-id")

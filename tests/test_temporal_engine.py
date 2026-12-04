@@ -96,6 +96,7 @@ def test_history_controls_are_initialized_before_workflow_run(monkeypatch):
     monkeypatch.setattr(
         workflow, "info", lambda: SimpleNamespace(workflow_id="run", run_id="epoch")
     )
+    monkeypatch.setattr(workflow, "time_ns", lambda: 1_000_000_000)
     # Temporal can deliver a Query/Update before scheduling the run coroutine.
     run = TemporalRunWorkflow(
         {

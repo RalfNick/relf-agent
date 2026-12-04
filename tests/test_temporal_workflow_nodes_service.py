@@ -58,7 +58,7 @@ class Workers:
         )
         self.processes = []
 
-    async def start(self, label):
+    async def start(self, label, *, module="tests.temporal_workflow_nodes_worker"):
         environment = {
             key: os.environ[key] for key in ("PATH", "HOME", "TMPDIR") if key in os.environ
         }
@@ -77,7 +77,7 @@ class Workers:
                 sys.executable,
                 "-u",
                 "-m",
-                "tests.temporal_workflow_nodes_worker",
+                module,
                 env=environment,
                 stdout=stream,
                 stderr=stream,

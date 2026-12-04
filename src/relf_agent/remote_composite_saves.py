@@ -8,6 +8,8 @@ from .remote_session_saves import TERMINAL, _inspect, _original, _pause
 from .session_composites import KINDS, result_message
 from .session_receipts import validate_inspection
 from .types import canonical
+from .workflow import is_parallel_plan
+from .workflow_runtime import record_skipped_nodes
 
 
 def _state(run):
@@ -153,10 +155,8 @@ async def save_result(engine, run_id, result, *, skipped=()):
                 "message": message,
                 "skipped": value["skipped"],
             }
-            for node in skipped:
-                if run["workflow"]["nodes"][node]["state"] != "skipped":
-                    run["workflow"]["nodes"][node] = {"state": "skipped"}
-                    engine.store.emit(run_id, "workflow_node_skipped", {"node_id": node})
+            transitions = record_skipped_nodes(engine.store, run, skipped)
+            engine._capture_graph_checkpoint(run, transitions)
             engine._commit(
                 run,
                 "remote_session_save_intended",
@@ -235,7 +235,7 @@ async def resume_result(engine, run_id):
                 save_composite_turn_result(engine, run, result)
                 run["state"], run["result"] = "succeeded", result
                 engine._commit(run, "run_succeeded")
-    if run.get("plan", {}).get("schema_version") == 3:
+    if is_parallel_plan(run.get("plan")):
         engine._mark_workflow_quiescent(run_id, supervisor=True)
     return True
 

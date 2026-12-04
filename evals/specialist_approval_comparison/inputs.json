@@ -1,0 +1,10 @@
+{
+  "evals/agent_tool_comparison/__main__.py": "823a2798012780e688fbae6c24939c536eb2ad5c77161e167e20e54544acd1fd",
+  "evals/agent_tool_comparison/fixture.py": "4f7b0d3f93c6d53126eddaafee4f1ce6ddef71f8506aff0d6cdf3a1d50d2e7b6",
+  "evals/agent_tool_comparison/openai_agent_tools.py": "395da5dbe47c2c21777bb198e6b75ce34a5d6f8d72b1b5a9f3cf42009a3ae9ed",
+  "evals/agent_tool_comparison/relf_agent_tools.py": "3d87bcc5bd906a40bb2ef5563418b23ee965c732d9e7de6a8938af5600a20281",
+  "evals/handoff_comparison/openai_team.py": "95da26af75ae2dc2ed6e3523d2f3ec55ff7159f2fb77023a0485e277a22fdc69",
+  "evals/handoff_comparison/requirements.txt": "404949d32f24ff74e65d545abbf78ddc25cfdfd4f9bae51ae8e6965f94767aeb",
+  "evals/recovery_comparison/fixture.py": "184ce947ac2a9f0d7cd3d2db47d840b629dc6d37decb96ce19e9fc28959ca363",
+  "evals/team_comparison/fixture.py": "7e79a490935885b31c594d02c9b0999ab7271dc1b09d52ebd1e74eab3120a6f4"
+}

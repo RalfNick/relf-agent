@@ -46,9 +46,15 @@ class LocalExecutionPolicy:
     version: str = "1"
     run_timeout_seconds: float | None = None
     approval_timeout_seconds: float | None = None
+    max_parallel_read_tools: int = 1
 
     def __post_init__(self):
         _require_text(self.version, "Execution policy version")
+        if (
+            type(self.max_parallel_read_tools) is not int
+            or not 1 <= self.max_parallel_read_tools <= 32
+        ):
+            raise ValidationError("Local read tool concurrency requires a count from 1 to 32")
         for name in ("run_timeout_seconds", "approval_timeout_seconds"):
             value = getattr(self, name)
             if value is not None and (
@@ -61,7 +67,10 @@ class LocalExecutionPolicy:
 
     @property
     def identity(self):
-        return {"kind": "local-execution-policy", **asdict(self)}
+        fields = asdict(self)
+        if self.max_parallel_read_tools == 1:
+            del fields["max_parallel_read_tools"]
+        return {"kind": "local-execution-policy", **fields}
 
     @classmethod
     def from_identity(cls, value):
@@ -82,10 +91,16 @@ class TemporalExecutionPolicy:
     run_timeout_seconds: float | None = None
     approval_timeout_seconds: float | None = None
     allowed_tools: tuple[str, ...] | None = None
+    max_parallel_read_tools: int = 1
 
     def __post_init__(self):
         _require_text(self.version, "Execution policy version")
-        for name, upper in [("max_children", 256), ("max_concurrency", 32), ("max_depth", 8)]:
+        for name, upper in [
+            ("max_children", 256),
+            ("max_concurrency", 32),
+            ("max_depth", 8),
+            ("max_parallel_read_tools", 32),
+        ]:
             value = getattr(self, name)
             if type(value) is not int or not 1 <= value <= upper:
                 raise ValidationError("Invalid execution policy capacity")
@@ -111,6 +126,8 @@ class TemporalExecutionPolicy:
     @property
     def identity(self):
         value = asdict(self)
+        if self.max_parallel_read_tools == 1:
+            del value["max_parallel_read_tools"]
         value["allowed_tools"] = None if self.allowed_tools is None else list(self.allowed_tools)
         return {"kind": "temporal-execution-policy", **value}
 

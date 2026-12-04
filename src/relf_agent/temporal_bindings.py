@@ -74,6 +74,8 @@ def normalize_request(request, manifest=None):
     result = submission_request(
         spec, request["input"], budget=request["budget"], session_id=request["session_id"]
     )
+    if "vision_images" in request:
+        result["vision_images"] = detached(request["vision_images"])
     result["agent_bindings"] = selections
     return result
 
@@ -636,7 +638,20 @@ def capabilities(manifest):
     ]
     return {
         **(
-            {"managed_workflow_nodes": True, "workflow_node_sessions": False}
+            {
+                "managed_workflow_nodes": True,
+                **(
+                    {"workflow_direct_tools": True}
+                    if manifest.get("workflow_direct_tool_protocol") == 1
+                    else {}
+                ),
+                "workflow_node_sessions": manifest.get("workflow_node_session_protocol") == 1,
+                **(
+                    {"deployment_workflow_nodes": True}
+                    if manifest.get("deployment_workflow_node_protocol") == 1
+                    else {}
+                ),
+            }
             if manifest.get("workflow_node_protocol") == 1
             else {}
         ),

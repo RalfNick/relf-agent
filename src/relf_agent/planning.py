@@ -209,12 +209,10 @@ class ModelPlanner:
 
     @property
     def identity(self):
-        from dataclasses import asdict
-
         return {
             "kind": "model-planner",
             "version": "1",
-            "agent": asdict(self.agent),
+            "agent": self.agent.to_dict(),
             **({"input_requests": True} if self._input_requests else {}),
         }
 

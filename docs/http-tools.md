@@ -63,7 +63,7 @@ source = HTTPToolSource(
 # 实际查询：enabled=true&q=a+b&tag=a%26b&tag=%E4%B8%AD%E6%96%87
 ```
 
-仅接受精确大写 `POST`／`GET`／`PUT`／`PATCH`；只有 GET 允许配置 `query_parameters`。
+仅接受精确大写 `POST`／`GET`／`PUT`／`PATCH`。
 GET 固定 URL 不得包含裸 `?`／`#`，包括末尾空分隔符；配置阶段即拒绝，避免查询进入 fragment 或改变参数名。
 GET 按 argument 键排序，列表保留顺序并编码为重复参数。字符串、有限数字和布尔值
 可单独使用或放入非空列表；布尔值编码为 `true`／`false`，字符串空值保留。
@@ -80,10 +80,19 @@ null、对象、嵌套／空列表、非法名称和未映射的实际 argument 
 GET 不自动更改效果分类或审批要求；宿主仍必须注册明确的 `ToolPolicy`。
 需要审批的 GET 继续等待原 Action 审批，保留稳定 effect key、关闭重开与重复回执语义。
 
+## 为 JSON 写入配置查询参数
+
+POST、PUT 和 PATCH 可以通过 `query_parameters={"dry_run": "dryRun"}` 将
+Schema 中声明的 `dry_run` 参数发送到查询串。其余业务参数仍进入 JSON 正文。
+映射可用于 SDK 或 `http-json` 声明。查询沿用 GET 的标量和重复键编码。
+可选参数缺省时省略。查询参数、路径参数及 Action 的幂等键必须对应不同的
+输入字段。编码后的查询与 JSON 正文共用单次调用的输入字节额度。
+映射随工具版本固定，并通过原 Action 审批、执行和恢复。
+
 ## 固定 PUT／PATCH 与空 204
 
 更新已有资源可显式选择 `method="PUT"` 或 `method="PATCH"`，请求使用与 POST
-相同的 canonical JSON 正文、字节限制和固定 JSON Content-Type，不接受查询映射。
+相同的 canonical JSON 正文、字节限制和固定 JSON Content-Type。
 方法不会自动决定幂等性、效果分类或审批要求；这些仍由宿主的 `ToolPolicy`
 和下游业务实现负责。PUT 本身不能证明操作可以安全重试。
 

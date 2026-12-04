@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import uuid
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,7 @@ from relf_agent.temporal import TemporalEngine, build_temporal_worker, replay_te
 from relf_agent.temporal_activities import TemporalRuntime
 from relf_agent.types import digest
 
+from .artifact_binding_crash_worker import close_target
 from .artifact_binding_crash_worker import runtime as process_runtime
 from .test_artifact_binding_execution import Reader, definition
 from .test_artifact_binding_lifetime import NativeAsyncArtifacts, components
@@ -179,16 +181,22 @@ def test_actual_cancel_and_close_retain_selected_sync_reader_until_original_end(
     asyncio.run(asyncio.wait_for(run(), 90))
 
 
-@pytest.mark.parametrize("backend_kind", ["sqlite", "file"])
+@pytest.mark.parametrize("backend_kind", ["sqlite", "file", "postgres"])
 @pytest.mark.parametrize("window", ["intent", "receipt"])
 def test_actual_independent_worker_kill_recovers_selected_intent_or_lost_receipt(
     tmp_path, backend_kind, window
 ):
+    dsn = os.getenv("RALF_TEST_POSTGRES_DSN")
+    if backend_kind == "postgres":
+        if not dsn:
+            pytest.skip("requires actual PostgreSQL")
+        pytest.importorskip("psycopg")
+
     async def run():
         from temporalio.client import Client
 
         queue = "artifact-crash-" + uuid.uuid4().hex
-        execution, target, original, scope = process_runtime(tmp_path, queue, backend_kind)
+        execution, target, original, scope = await process_runtime(tmp_path, queue, backend_kind)
         client = await Client.connect(os.environ["RALF_TEST_TEMPORAL_ADDRESS"])
         engine = TemporalEngine(
             client,
@@ -215,6 +223,8 @@ def test_actual_independent_worker_kill_recovers_selected_intent_or_lost_receipt
                 "RALF_ARTIFACT_BACKEND": backend_kind,
                 "RALF_ARTIFACT_WINDOW": mode,
             }
+            if backend_kind == "postgres":
+                environment["RALF_TEST_POSTGRES_DSN"] = dsn
             with log_path.open("w") as log:
                 process = await asyncio.to_thread(
                     subprocess.Popen,
@@ -257,8 +267,13 @@ def test_actual_independent_worker_kill_recovers_selected_intent_or_lost_receipt
             reference = r.ArtifactReference.from_dict(original_reference)
             assert reference.backend_id == reference.namespace == "alpha"
             assert (reference.workspace, reference.principal) == (scope.workspace, scope.principal)
-            assert json.loads(target.get(scope, reference)) == "EVIDENCE" * 1600
-            with sqlite3.connect(tmp_path / "audit.sqlite") as audit:
+            value = (
+                await target.get(scope, reference)
+                if backend_kind == "postgres"
+                else target.get(scope, reference)
+            )
+            assert json.loads(value) == "EVIDENCE" * 1600
+            with closing(sqlite3.connect(tmp_path / "audit.sqlite")) as audit:
                 counts = dict(audit.execute("SELECT kind, COUNT(*) FROM calls GROUP BY kind"))
             assert counts == {"model": 2, "tool": 1, "put": 1}
             diagnostics = await engine.diagnostics(handle.run_id)
@@ -288,10 +303,11 @@ def test_actual_independent_worker_kill_recovers_selected_intent_or_lost_receipt
                 async with asyncio.timeout(10):
                     while not (await engine.diagnostics(handle.run_id)).workflow["quiescent"]:  # noqa: ASYNC110 -- actual History polling
                         await asyncio.sleep(0.05)
-            await replay_temporal_history(
-                await client.get_workflow_handle(handle.run_id).fetch_history(),
-                namespace=client.namespace,
-            )
+            history = await client.get_workflow_handle(handle.run_id).fetch_history()
+            if backend_kind == "postgres":
+                (tmp_path / f"postgres-artifact-{window}.json").write_text(history.to_json())
+                assert await target.delete(scope, reference)
+            await replay_temporal_history(history, namespace=client.namespace)
         finally:
             for process in processes:
                 if process.poll() is None:
@@ -304,7 +320,7 @@ def test_actual_independent_worker_kill_recovers_selected_intent_or_lost_receipt
                 assert process.returncode is not None
             await execution.close_context_execution(wait_timeout=5)
             await engine.aclose()
-            target.close()
+            await close_target(target)
             original.close()
 
     asyncio.run(asyncio.wait_for(run(), 120))

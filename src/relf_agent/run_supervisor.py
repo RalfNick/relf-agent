@@ -3,9 +3,24 @@
 import asyncio
 
 from .errors import ExecutionHostFailed
+from .types import RUN_TERMINAL_STATES
 
-TERMINAL = {"succeeded", "failed", "cancelled"}
+TERMINAL = RUN_TERMINAL_STATES
 PAUSED = {"waiting_approval", "waiting_reconciliation", "waiting_input"}
+
+
+def settled_run(details):
+    snapshot = details.snapshot
+    flow = details.workflow or {}
+    return (
+        snapshot.consistency == "authoritative"
+        and not any(details.budget.get(key, 0) for key in ("held", "reserved", "unknown"))
+        and flow.get("quiescent", True) is True
+        and flow.get("remote_stop_confirmed", True) is True
+        and not flow.get("unknown_remote_execution")
+        and not flow.get("evidence_ack_pending")
+        and not flow.get("reconciliation_pending")
+    )
 
 
 class RunTaskSupervisor:
@@ -105,6 +120,36 @@ class RunTaskSupervisor:
             ),
         }
 
+    def _parked_composite_reconciliation(self, ref):
+        """An original child control can park an otherwise unknown parent."""
+        if self.unresolved is None:
+            return False
+        from .local_admission import run_tree
+
+        engine = self.engine
+        members = run_tree(engine, ref.run_id)
+        waiting = {
+            item["ref"]["run_id"]
+            for item in self.unresolved(ref)
+            if item["kind"] == "reconciliation"
+            and "action_id" in item
+            and members[item["ref"]["run_id"]]["state"] == "waiting_reconciliation"
+        }
+        if not waiting:
+            return False
+        for run_id, member in reversed(tuple(members.items())):
+            if run_id in engine._drive_users or engine._operation_active(run_id):
+                return False
+            children = member.get("orchestration", {}).get("children", [])
+            if any(child["run_id"] in waiting for child in children):
+                waiting.add(run_id)
+            state = member["state"]
+            if state not in PAUSED | TERMINAL and (
+                state != "outcome_unknown" or run_id not in waiting
+            ):
+                return False
+        return ref.run_id in waiting
+
     async def drain(self):
         while self.tasks:
             await asyncio.gather(
@@ -115,6 +160,9 @@ class RunTaskSupervisor:
         self.prune()
         if self.errors:
             raise ExecutionHostFailed("Hosted execution failed before a stable pause")
-        for run_id in self.refs:
-            if self.engine.status(run_id).state not in PAUSED | TERMINAL:
+        for run_id, ref in self.refs.items():
+            state = self.engine.status(run_id).state
+            if state not in PAUSED | TERMINAL and (
+                state != "outcome_unknown" or not self._parked_composite_reconciliation(ref)
+            ):
                 raise ExecutionHostFailed("Accepted Run requires explicit recovery before closing")

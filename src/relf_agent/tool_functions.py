@@ -112,7 +112,10 @@ def register_function(
     input_schema=None,
     context_parameter=None,
     reconciler=None,
+    approval_rejection="fail",
+    approval_exemption=None,
 ):
+    from .tool_approval import EXEMPTION
     from .tools import ToolSpec
 
     if not isinstance(effect, str):
@@ -132,6 +135,11 @@ def register_function(
         else copy.deepcopy(input_schema)
     )
     handler = TypedFunctionHandler(function, schema, context_parameter)
+    config = {} if config is None else config
+    if approval_exemption is not None:
+        if EXEMPTION in config:
+            raise ValidationError("Declare the approval exemption only once")
+        config = {**config, EXEMPTION: approval_exemption}
     spec = ToolSpec(
         name or function.__name__,
         description if description is not None else (inspect.getdoc(function) or function.__name__),
@@ -140,7 +148,8 @@ def register_function(
         effect,
         requires_approval,
         cost,
-        {} if config is None else config,
+        config,
+        approval_rejection=approval_rejection,
     )
     registry.register(spec, handler, reconciler=reconciler)
     return function

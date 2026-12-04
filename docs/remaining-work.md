@@ -1,5 +1,318 @@
 # 能力范围与剩余验收清单
 
+**R09／R23 记录流目录。** 后台调度可从可替换的版本化目录接入与退场序列，
+继续复用原 Inbox 检查点与 RunRef。跨宿主可用 PostgreSQL 租约按持久序列接管。
+共享 PostgreSQL 成员目录支持按容量分配及成员变更后的再均衡。宿主可人工降容、
+排空或基于可替换的压力探针调整分区上限。Broker 级再均衡和跨宿主生产验收仍开放。
+[使用与恢复](record-streams.md#在调度期间更新分区目录)
+
+**R20／R22 A2A 1.0 HTTP+JSON。** 本地和公共 Temporal 服务可公开六个
+选定 REST 操作，沿用原 Scope、Task 和 Inbox。官方 Python SDK 1.4.0
+的接入和 starter 已本地验收。内置 HTTP+JSON 客户端可对接独立官方服务，
+支持按原 Task ID 查询、续订和取消。[接入](http-events.md#通过-httpjson-提供-a2a-10)
+
+**R18 共享 PostgreSQL Artifact。** 原异步产物端口可接入 PostgreSQL，
+支持直接 SDK、默认受管理上下文和每 Agent 资源声明。多 Worker 共用原产物引用。
+[接入](context-artifacts.md#让-worker-共用-postgresql-artifact)
+
+**R04／R12 OpenAPI 选定操作导入。** SDK 和 Profile 可将选中的只读 GET 和
+JSON 写入或无请求体的 DELETE 转换为原 HTTP 工具。宿主固定目标地址，调用方提供选定路径值
+及业务参数。JSON 写入支持同一操作声明的查询参数，沿用原审批、成功响应判定、作用键与恢复契约。
+对于通过 HTTP 请求头去重的接口，可固定请求头名称和编码，从原 Action 注入作用键。
+[接入](managed-tools.md#从-openapi-导入选定的-http-工具)
+
+**R05／R22 Anthropic 工具参数增量。** 普通 Messages 与自适应思考模式共用
+原 Run 游标与显示额度，可按内容块索引聚合参数。SDK 和 Profile 均可显式开启。
+[配置](agent-stream-updates.md#观察模型工具参数)
+
+**R16／R17 持续索引。** `KnowledgeIndexWorker` 与 `watch-index` 持续拉取变更，
+遇到占用等待，暂时失败限次重试，停止时保存已确认位置。内置知识库的具名租约
+支持续租和到期接管；宿主可按最慢具名消费者位置批量清理变更。跨宿主验收继续开放。
+[用法](hybrid-retrieval.md#持续更新索引) · [保留策略](hybrid-retrieval.md#按已确认位置保留变更日志)
+
+**R16／R17 分页索引续接。** 内存、SQLite 和 PostgreSQL 在摄取与显式删除
+事务内追加有序变更，SDK 与 hybrid starter 支持按游标分页处理。
+可由原知识库持久保存具名游标。新目标可从当前知识构建基线，再续接扫描期间保留的变更。
+重建可查询进度或中止。查询可随持久路由切换到已追平的具名目标，并按相同条件回滚。
+下线消费者可安全退役。持久读取槽位与租约可保护多进程目录切换。批量导入、跨宿主部署验收、槽位调整和物理清理自动化仍开放。
+[用法](hybrid-retrieval.md#从知识变更续接索引)
+
+**R16／R17 摄取回执驱动的向量发布。** SDK 和 hybrid starter 按原摄取命令
+选择版本，有完整向量证据时跳过重复 Embedding。扫描修复独立索引和部分发布的
+精细续接仍待交付。[用法](hybrid-retrieval.md#按摄取回执发布向量)
+
+**R16／R17 向量版本清理。** 内置索引先写入再清理旧版本，删除回执可选
+驱动有界物理清理。跨库发布、清理与检索继续各自保存证据，离线索引全量对账和
+大规模索引迁移仍待交付。[用法](hybrid-retrieval.md#重建和清理向量索引)
+
+**R16 知识文档删除回执。** 内存、SQLite 和 PostgreSQL 可用同一个删除命令
+找回原版本，知识块与词项在事务中移除，检索回读时过滤旧向量命中。索引物理
+清理仍由各后端维护。[使用](document-ingestion.md#删除文档并找回原回执)
+
+**R16 CSV 行级摄取。** 开发源码新增可替换的 CSV 解析器和行分块器。
+SDK 与安装后 `ingest` starter 复用原摄取回执，查询可定位到文档版本与数据行。
+[使用](document-ingestion.md#摄取并引用-csv-数据行)
+
+**R16 XLSX 行级摄取。** SDK 和 `ingest` starter 通过可选依赖读取普通工作簿。
+摄取回执固定文件摘要，知识块保存工作表和物理行号。
+[使用](document-ingestion.md#摄取并引用-excel-工作表行)
+
+**2026-12-03 R08／R11／R19 编排共享工具容量。** scoped Temporal 的并行
+Team、动态 DAG 中的 Team 及顺序子 Workflow 已验证同 Worker 容量等待、
+审批重连、父子取消和额度结算。静态图的受管理异步节点与 Agent 读取也可共用
+同一 Tool owner。[使用](temporal-composition.md#share-tool-capacity-across-child-runs)
+
+**2026-12-03 R12／R22 MCP 进度流。** 标准进度通知可关联原工具 Attempt，
+通过 Local 或 Temporal 的原增量事件展示。
+[使用](mcp-http.md#展示-mcp-原调用进度) · [验收](../architecture/reviews/2026-12-03-mcp-progress.md)
+
+**2026-12-03 R12 MCP 资源与提示模板。** HTTP 与 stdio 支持资源、模板和
+提示目录读取，已选条目可作为受管理只读工具使用。
+[使用](mcp-http.md#读取-mcp-资源与提示模板) · [验收](../architecture/reviews/2026-12-03-mcp-content.md)
+原先跳过的 7 项写效果用例已在同一 .134 wheel 和本机
+Temporal／PostgreSQL 组合通过。
+
+**2026-12-03 R26 AgentScope SDK 审批恢复对照。** 使用同一合成订单、
+幂等业务台账和进程退出窗口，对比 RELF 与 AgentScope SDK 的恢复路径。
+[复现](recovery-comparison.md#agentscope-sdk-的同场景对照) · [验收](../architecture/reviews/2026-12-03-agentscope-recovery-comparison.md)
+
+**2026-12-03 R10／R22／R25 已采纳计划预览。** Local CLI 支持读取及对比
+原 DAG 版本。SDK 使用已授权的 Local／Temporal 版本读数生成相同报告。
+[使用](dynamic-dag.md#查看已采纳的计划版本) · [验收](../architecture/reviews/2026-12-03-adopted-workflow-preview.md)
+
+**2026-12-03 R04／R08／R25 编排预览。** 从同一 SDK 或 CLI 查看声明拓扑，
+校验样例输入和默认 Profile，支持 Mermaid 文本输出。
+[使用](static-workflows.md#提交前预览编排) · [验收](../architecture/reviews/2026-12-03-workflow-preview.md)
+
+**2026-12-03 R08／R10 多节点循环反馈。** 有界循环策略可声明初值及跨轮反馈，
+沿用 Local 与 Temporal 的编排、审批和原结果采纳。
+[使用](bounded-loop-workflows.md#声明跨轮反馈) · [验收](../architecture/reviews/2026-12-03-loop-feedback.md)
+
+**2026-12-03 R11 Team Python reducer。** 团队可显式绑定版本化归并成员，
+按原调用 ID 选择结果并固定顺序。此批覆盖 Local 与 Temporal 的原审批恢复。
+[使用](orchestration.md#用-python-reducer-归并成员结果) · [验收](../architecture/reviews/2026-12-03-team-state-reducer.md)
+
+**2026-12-03 R10 动态 DAG Python reducer。** 动态计划可使用版本化的宿主
+归并成员，固定目标状态和依赖顺序。经原审批采纳结果，并支持两种执行权威恢复。
+[使用](dynamic-dag.md#在动态-dag-中使用-python-reducer) · [验收](../architecture/reviews/2026-12-03-dag-state-reducer.md)
+
+**2026-12-03 R08／R09 受管理 Python reducer。** 静态图可注册同步 Python
+归并函数，显式声明源节点顺序和目标字段。使用原受管理节点、回执及状态覆盖。
+[使用](static-workflows.md#注册-python-reducer-节点) · [验收](../architecture/reviews/2026-12-03-managed-state-reducer.md)
+
+**2026-12-03 R08／R10／R11 共享状态字段重置。** 字段作者声明覆盖权限，
+写节点可显式清空或替换累积值。静态图、动态 DAG 与 Team 沿原顺序和
+Local／Temporal 执行记录恢复。
+[使用](static-workflows.md#显式重置共享状态字段) · [验收](../architecture/reviews/2026-12-03-state-overwrite.md)
+
+**2026-12-03 R08／R10／R11 条件 reducer。** 静态图、动态 DAG 与 Team 可按
+字段声明版本化合并条件，读取本字段的旧值与本次更新。Local、Temporal
+继续沿原状态和节点事件恢复。
+[使用](static-workflows.md#按业务条件合并字段) · [验收](../architecture/reviews/2026-12-03-conditional-reducer.md)
+
+**2026-12-03 R12／R25 ToolSource 适配检查。** 自定义工具源可通过原 SDK
+和 CLI 检查 Local 注册、审批和效果恢复。跨宿主及实际外部业务效果继续独立验收。
+[检查入口](tool-source-adapter-contracts.md)
+
+**2026-12-03 R08／R10 Workflow 名单条件。** 新条件可按固定名单或已采纳
+的上游数组路由，也可作为有界循环停止条件。比较遵循原 JSON 等值规则。
+[接入](static-workflows.md#按名单选择分支) · [验收](../architecture/reviews/2026-12-03-workflow-membership.md)
+
+**2026-12-03 R08／R10 数值分支与停止条件。** 静态图、动态 DAG 和有界循环
+共用有限 JSON 数字比较，支持固定阈值及双引用。模型 Planner 的数值
+条件 Schema 可显式启用，真实模型规划质量继续独立验收。
+[接入](static-workflows.md#按数值阈值选择分支) · [验收](../architecture/reviews/2026-12-03-numeric-workflow-conditions.md)
+
+**2026-12-03 R12／R20／R21 A2A 多轮托管委派。** SDK 与 Profile 可显式
+选用同一远端 Context。每轮有独立 Task、原效果键和审批。接纳后丢失响应时
+只读恢复原 Task，核验时绑定已批准的 Context。
+[配置](http-events.md#continue-a-managed-a2a-conversation) · [验收](../architecture/reviews/2026-12-03-managed-a2a-context.md)
+
+**2026-12-03 R04／R12／R20 A2A 委派声明装配。** 配置可直接选择
+`tools/a2a` 或加入工具组合，沿用原工具审批、效果键与接纳恢复。
+[配置](http-events.md#configure-a2a-delegation-in-a-profile) · [验收](../architecture/reviews/2026-12-03-a2a-profile-delegation.md)
+
+**2026-12-03 R20／R21／R22 A2A 图片接纳恢复。** 原无状态图片 Run
+接纳后，Inbox 完成前可用 Message ID 和入箱摘要只读查询原 Task。
+LocalEngine／SQLite 与 TemporalEngine 支持此路径。旧信封、其他适配器
+及跨宿主生产组合按各自的证据判断。
+[接入](http-events.md#delegate-with-native-a2a-submission-receipts) · [验收](../architecture/reviews/2026-12-03-a2a-image-receipt-recovery.md)
+
+**2026-12-03 R20／R21／R22 A2A 入箱完成前的原接纳恢复。** 文本和数据
+消息可在原 Run 或 Session Turn 已接纳、Inbox 尚未完成时只读找回原 Task。
+跨宿主生产组合与 Ubuntu `remote-contracts` 继续独立验收。
+[接入](http-events.md#delegate-with-native-a2a-submission-receipts) · [验收](../architecture/reviews/2026-12-03-a2a-admission-recovery.md)
+
+**2026-12-03 R20／R21／R22 A2A 1.0 托管委派。** 通过双方显式选择的
+回执扩展，父 Agent 在原效果键上恢复远端 Task。回环、SQLite／PostgreSQL
+和公共 Temporal Worker 交接在本机验收。Ubuntu `remote-contracts` 及跨宿主生产组合继续独立验收。
+[用法](http-events.md#delegate-with-native-a2a-submission-receipts) · [验收](../architecture/reviews/2026-12-03-a2a-native-receipts.md)
+
+**2026-12-03 R20／R22 内置 A2A 1.0 客户端。** 显式选择 1.0，可发现同一
+端点、提交、轮询、分页、流式重连、取消、续接 Context 和回答原 Task。
+已验证 RELF 与官方 SDK 双向的 JSON-RPC 子集。上述接入允许官方 SDK
+使用 REST 调用 RELF，内置客户端继续使用 JSON-RPC。Push、gRPC 与
+生产规模跨宿主仍需独立验收。
+[用法](http-events.md#use-the-built-in-10-client) · [验收](../architecture/reviews/2026-12-03-a2a-native-client.md)
+
+**2026-12-03 R20／R22 A2A 1.0 Task 问答历史。** Local、scoped Temporal 与
+public deployment Session 可恢复原 Task 的问答历史，尊重
+`historyLength` 和原认证 Scope。公开部署模式已在本机服务上验证
+Worker 交接与跨 Turn 续接，Ubuntu `remote-contracts` 仍独立验收。
+[用法](http-events.md#read-a-native-a2a-tasks-question-and-reply-history) · [验收](../architecture/reviews/2026-12-03-a2a-task-history.md)
+
+**2026-12-03 R20／R22 A2A 1.0 原生 Task 澄清。** Local 和 scoped Temporal
+支持用 `taskId` 回答单一原待答问题。首答目标固定和重复提交已覆盖。
+多待答和子 Run 继续使用显式控制。
+[用法](http-events.md#answer-a-native-a2a-task-question) · [验收](../architecture/reviews/2026-12-03-a2a-native-input.md)
+
+**2026-12-03 R20／R22 A2A 原生多轮 Context。** Local 和 scoped Temporal
+通过相同 Context 续接原 Session 与 Turn，可以读取已确认的 Task 消息。
+公开部署 Session 的本机验收见上方记录。[用法](http-events.md#continue-a-native-a2a-context) · [验收](../architecture/reviews/2026-12-03-a2a-context.md)
+
+**2026-12-03 R20／R22 Temporal A2A 1.0 任务列表。** scoped 与公共部署的
+独立根 Run 保持 Registry 范围和原 Workflow 执行实例。大目录的索引投影与
+生产规模验证仍待完成。Ubuntu `remote-contracts` 独立验收。
+[用法](http-events.md#list-native-a2a-tasks) · [验收](../architecture/reviews/2026-12-03-temporal-task-list.md)
+
+**2026-12-03 R20／R22 Local A2A 1.0 任务列表。** SQLite 在原 Scope 和原
+Run 记录上提供索引游标、过滤、总数和有界结果。
+[用法](http-events.md#list-native-a2a-tasks) · [验收](../architecture/reviews/2026-12-03-a2a-task-list.md)
+
+**2026-12-03 R20／R22 原生 A2A 1.0 JSON-RPC 核心操作。** 同一 RPC 地址
+根据版本协商提供 1.0 原生提交、读取、取消和流式续接，也可继续接收 0.3 客户端。
+Push、扩展卡片及其他传输仍待交付，
+Ubuntu `remote-contracts` 继续独立验收。
+[用法](http-events.md#use-native-a2a-10-json-rpc) · [验收](../architecture/reviews/2026-12-03-a2a-native-jsonrpc.md)
+
+**2026-12-03 R20／R22 A2A 0.3.0 标准 Task 流。** SDK 和服务端可用
+`message/stream` 提交并观察任务，用 `tasks/resubscribe` 续接原 Task。原认证、
+回执、审批及执行失败边界沿原权威保留。官方 Python SDK 0.3.26 与 1.4.0
+的 0.3 JSON-RPC 互操作已本地验收。
+[用法](http-events.md#use-standard-a2a-task-streaming) · [实现验收](../architecture/reviews/2026-12-03-a2a-task-streaming.md) · [客户端验收](../architecture/reviews/2026-12-03-a2a-official-interoperability.md)
+
+**2026-12-03 R02／R21 公共 Coding Session Turn 绝对期限。** 公共协议 4 的原绑定保存调用方期限，由原 Coordinator、Registry 和子 Run 恢复，未知效果继续占用会话。 [用法](temporal-sessions.md#为-turn-设置绝对业务期限) · [验收](../architecture/reviews/2026-12-03-temporal-coding-session-deadlines.md)
+
+**2026-12-03 R02／R21 公共 Coding Run 绝对期限。** 公共协议 3 保存调用方截止时间，原 Registry 和 Workflow 继续管理根额度、后代及未知效果。 [用法](temporal-deployment-coding.md#为公共-coding-run-设置绝对期限) · [验收](../architecture/reviews/2026-12-03-temporal-public-coding-deadlines.md)
+
+**2026-12-03 R02／R21 scoped Coding 树绝对期限。** 图、Team、动态 DAG 和递归成员共享原有效截止时间。原 Registry、父子身份和物理停止证据继续约束已启动的工作。 [用法](temporal-coding-orchestration.md#为-scoped-coding-树设置绝对期限) · [验收](../architecture/reviews/2026-12-03-temporal-coding-tree-deadlines.md)
+
+**2026-12-03 R02／R21 scoped 独立 Coding Run 绝对期限。** 独立 Agent 和顺序 Workflow 接受 `deadline_at`。截止时间、Action 及回执归原 History，只有原生围栏及实际结束证据才能完成停止。 [用法](temporal-coding.md#为-scoped-coding-run-设置绝对期限) · [验收](../architecture/reviews/2026-12-03-temporal-coding-deadlines.md)
+
+**2026-12-03 R02／R21 公共部署 Session Turn 绝对期限。** 协议 4 的非 Coding 原生、顺序、图、Team 和 DAG Turn 接受 `deadline_at`。Registry 与 Coordinator 固定原截止时间及 Turn，实际处理器、后代效果和退休证据结算后才释放会话。 [用法](temporal-sessions.md#为-turn-设置绝对业务期限) · [验收](../architecture/reviews/2026-12-03-temporal-public-session-deadlines.md)
+
+**2026-12-03 R02／R21 普通公共部署 Run 绝对期限。** 原生、顺序、图、Team 和 DAG 的独立 Run 接受 `deadline_at`。原 Registry 固定期限和回执，真实处理器与效果结算后才退休。 [用法](deployment-admission.md#公共部署-run-的绝对期限) · [验收](../architecture/reviews/2026-12-03-temporal-public-deadlines.md)
+
+**2026-12-03 R02／R21 Temporal scoped 复合 Session Turn 绝对期限。** 图、Team 和动态 DAG Session 接受 `deadline_at`。原后代继承截止时间，实际执行和效果结算继续约束会话占用。旧 Update 的回执和回放语义保留。 [用法](temporal-sessions.md#为-turn-设置绝对业务期限) · [验收](../architecture/reviews/2026-12-03-temporal-composite-session-deadlines.md)
+
+**2026-12-03 R02／R21 Temporal scoped 复合 Run 期限。** 图、Team 和动态 DAG 可通过原 Facade 固定 `deadline_at`。原子 Run 继承有效期限和父执行身份，跨 Worker 保留原停止及预算证据。 [用法](temporal-agent-api.md#set-an-absolute-business-deadline) · [验收](../architecture/reviews/2026-12-03-temporal-composite-deadlines.md)
+
+**2026-12-03 R02／R21 Temporal scoped Session Turn 绝对期限。** 原生 Agent 和顺序 Workflow Session 接受 `deadline_at`。原接纳与原子 Run 使用同一截止时间，会话占用按原静默证据结算。 [用法](temporal-sessions.md#为-turn-设置绝对业务期限) · [验收](../architecture/reviews/2026-12-03-temporal-session-deadlines.md)
+
+**2026-12-03 R02／R21 Temporal scoped Run 绝对期限。** 原生 Agent 与顺序 Workflow 可通过 Facade 指定 `deadline_at`。绝对时间计入原命令，Worker 用原 History 计时和恢复。 [用法](temporal-agent-api.md#set-an-absolute-business-deadline) · [验收](../architecture/reviews/2026-12-03-temporal-absolute-deadlines.md)
+
+**2026-12-03 R02／R21 Local Session Turn 业务期限。** 会话提交可固定 `deadline_at`，重试复用原命令和有效期限。到期后原 Run 负责取消及结算，实际工作结束前继续占用会话。 [用法](session-api.md#set-a-business-deadline-for-a-turn) · [验收](../architecture/reviews/2026-12-03-local-session-deadlines.md)
+
+**2026-12-03 R10／R20／R22 A2A 动态计划读取与修订。** 宿主可独立开启两项入口，客户端使用原 Task、Scope 与已采纳修订。Local 与 Temporal 返回原权威回执，响应丢失后可用原命令重试。 [用法](http-run-controls.md#inspect-and-patch-an-adopted-dynamic-dag) · [验收](../architecture/reviews/2026-12-03-a2a-plan-controls.md)
+
+**2026-12-03 R08／R10／R21／R22 动态 DAG 人工停点与计划修改。** 单节点成员使用原 Workflow 声明，`AgentRun.patch_plan()` 复用原修订校验和回执，保留已派发的问题。 [用法](dynamic-dag.md#在动态-dag-中接收人工回答并修订计划) · [验收](../architecture/reviews/2026-12-03-dynamic-human-workflow.md)
+
+**2026-12-03 R08／R21／R22 静态图人工输入节点。** Local 与显式启用的 Temporal 使用原问题授权、答复 Schema 和 Run 回执，答案可直接传给下游节点。 [用法](user-input.md#在静态图中直接等待人工输入) · [验收](../architecture/reviews/2026-12-03-workflow-human-input-node.md)
+
+**2026-12-03 R08／R10／R22 Local 模型原生历史检查点分支。** 同库 SQLite 静态图和动态 DAG 复用原审批、固定模型历史前缀和分支独立写入，首次成功接纳激活 Schema 17。 [使用](session-api.md#从-local-session-turn-的检查点建立分支) · [验收](../architecture/reviews/2026-12-03-local-native-session-checkpoint-forks.md)
+
+**2026-12-03 R08／R10／R22 Temporal 原生模型历史的检查点分支。** 固定分支继承前缀和目标独立写入。本机 PostgreSQL 已验证静态图的原生历史、审批恢复和分支独立修订。真实 Provider 质量及远端服务矩阵待验收。 [使用](session-api.md#从模型原生历史创建-temporal-分支) · [验收](../architecture/reviews/2026-12-03-integrated-alignment.md#postgresql-检查点分支复验)
+
+**2026-12-03 R08／R10／R22 Temporal 成员私有会话的检查点分支。** 子 Run 捕获的有界私有页面按成员路径延续至分支。本机 PostgreSQL 已验证 History 根会话关联两个独立成员数据集。 [使用](session-api.md#从外置根会话建立-temporal-分支) · [验收](../architecture/reviews/2026-12-03-integrated-alignment.md#postgresql-检查点分支复验)
+
+**2026-12-03 R08／R10／R22 外置根会话的 Temporal 检查点分支。** 源有界根页面随原 History 固定，分支后续 Turn 独立写入。本机 PostgreSQL 用例覆盖 scoped 静态图、动态 DAG 和公共 Registry 4 静态图。 [使用](session-api.md#从外置根会话建立-temporal-分支) · [验收](../architecture/reviews/2026-12-03-integrated-alignment.md#postgresql-检查点分支复验)
+
+**2026-12-03 R08／R10／R22 公共 Temporal Session Turn 检查点分支。** 非 Coding 的 Registry 4 会话复用原配额、首个 Turn 回执和退役证据。[使用](session-api.md#从公共-temporal-session-turn-建立分支) · [验收](../architecture/reviews/2026-12-03-public-temporal-session-checkpoint-forks.md)
+
+**2026-12-03 R08／R10／R22 scoped Temporal Session Turn 检查点分支。** 静态图和动态 DAG 可从原 History 启动新 Session，继承源 Turn 入场的会话快照并复用已采纳节点。[使用](session-api.md#从-scoped-temporal-session-turn-建立分支) · [验收](../architecture/reviews/2026-12-03-scoped-temporal-session-checkpoint-forks.md)
+
+**2026-12-03 R08／R10／R22 Local Session Turn 检查点分支。** 同库 SQLite 的静态图和动态 DAG 可从保留的节点检查点建立新 Session，并继承源 Turn 之前的已确认回复。 [使用](session-api.md#从-local-session-turn-的检查点建立分支) · [验收](../architecture/reviews/2026-12-03-local-session-checkpoint-forks.md)
+
+**2026-12-02 R10／R22／R23 公共部署检查点分支。** 普通公共部署协议 2 及 Coding composition 公共协议 3 的独立静态图、动态 DAG 可启动检查点分支。[使用](deployment-admission.md#从检查点启动公共部署分支) · [Coding 验收](../architecture/reviews/2026-12-02-coding-checkpoint-forks.md)
+
+**2026-12-02 R10／R22 动态 DAG 分支。** Local 和 scoped Temporal 的独立 DAG 可从当前或已保留的退役版本分支。 [使用](dynamic-dag.md#从历史计划启动独立分支) · [Local 验收](../architecture/reviews/2026-12-02-local-dag-forks.md) · [Temporal 验收](../architecture/reviews/2026-12-02-temporal-dag-forks.md)
+
+**2026-12-02 R08／R22 静态图检查点分支。** Local 与 scoped Temporal 的独立静态图可从保留检查点启动新 Run，复用已采纳结果并按原策略获取新审批。 [使用](static-workflows.md#在-local-和-temporal-从检查点启动独立-run) · [Local 验收](../architecture/reviews/2026-12-02-local-graph-checkpoint-forks.md) · [Temporal 验收](../architecture/reviews/2026-12-02-temporal-graph-checkpoint-forks.md)
+
+**2026-12-02 R08／R10／R22 节点采纳检查点。** 静态图与动态 DAG 共用 SDK 入口，覆盖原节点完成、跳过和获准继续的失败。 [静态图](static-workflows.md#读取节点当时的状态) · [动态 DAG](dynamic-dag.md#从节点事件读取采纳检查点)
+
+**2026-12-02 R10／R22 动态 DAG 状态检查点。** 补丁、重规划前可保存八个旧版节点进度和已采纳共享状态，查询遵守原 Scope 和 Release。 [使用](dynamic-dag.md#查看共享状态检查点) · [验收](../architecture/reviews/2026-12-02-workflow-plan-checkpoints.md)
+
+**2026-12-02 R10／R22 动态 DAG 版本观察。** Local 与 Temporal 从原执行记录读取最近 32 个已采纳的版本。 [使用](dynamic-dag.md#查看已采纳的计划版本) · [验收](../architecture/reviews/2026-12-02-workflow-plan-revisions.md)
+
+**2026-12-02 R04／R08／R17 组合节点装配。** Local 与 Temporal 共用 `workflow_executors/bundle` 声明。标准节点目录身份、已采纳证据与原资源关闭契约保留。 [接入](managed-async-nodes.md#组合多个节点工厂) · [验收](../architecture/reviews/2026-12-02-workflow-node-bundle.md)
+
+**2026-12-02 R08／R17 受管理检索。** `register_retrieval_node()` 和 `knowledge-retrieval` Profile 装配将可替换 Knowledge 接到原图节点，支持已采纳引用和来源撤回保护。 [接入](managed-async-nodes.md#直接使用-knowledge-检索节点) · [验收](../architecture/reviews/2026-12-02-workflow-retrieval-node.md)
+
+**2026-12-02 R08／R10／R20／R22 远端编排进度。** A2A 宿主可按原 Task 和 Scope 暴露只读进度。SDK 和远端客户端复用同一节点视图。 [接入](http-run-controls.md#read-workflow-progress) · [验收](../architecture/reviews/2026-12-02-a2a-workflow-progress.md)
+
+**2026-12-02 R08／R10／R22 进度查询载荷。** 静态图／当前动态 DAG 的 SDK 刷新使用原权威的紧凑观察。Scope、Release 和子调用归属沿原规则检查。[验收](../architecture/reviews/2026-12-02-compact-workflow-progress.md)
+
+**2026-12-02 R08／R10／R22 节点事件观察。** 原事件游标可续读 Local／Temporal 图和 DAG 的调度、采纳、明确失败路由和跳过。审批及回复继续使用实际负责的 Run。历史图快照、全面终止原因与远端生产组合仍按各自范围验收。[使用](agent-stream-updates.md#读取静态图和动态-dag-的节点事件) · [验收](../architecture/reviews/2026-12-02-workflow-node-events.md)
+
+**2026-12-02 R08／R10／R22 编排进度观察。** SDK 重连后可读取 Local／Temporal 静态图与当前采用的动态 DAG，获得节点状态、可见上游、固定成功数门槛依赖和原托管标识。跨版本的历史图快照和任意历史节点重放仍待验收。 [使用](static-workflows.md#重连后查看图节点进度) · [验收](../architecture/reviews/2026-12-02-workflow-progress.md)
+
+**2026-12-02 R08／R10／R21 恢复后的父级完成验证。** Local 和 Temporal 核对已结算的原始子调用后，将图和动态 DAG 采纳为成功的结果及工具回执交给父级验证器。原失败和效果记录仍可诊断。 [使用](parent-completion.md#从备用分支恢复后验证结果) · [验收](../architecture/reviews/2026-12-02-recovered-parent-evidence.md)
+
+**2026-12-02 R08／R10 输出 Schema 失败分支。** 静态备用节点和静态／动态成功数门槛依据原已结算节点的校验结果推进。保留子 Run 原响应与恢复证据。 [验收](../architecture/reviews/2026-12-02-routed-node-output.md)
+
+**2026-12-02 R03／R08／R12／R21 普通 Tool 会话与部署。** 已支持显式选择的 History／外置 Session 树、公共部署 Session 和独立 Run 准入，沿原 Tool 输出发布及根额度结算。 [接入](temporal-managed-nodes.md#在-session-中运行普通工具) · [验收](../architecture/reviews/2026-12-02-direct-tool-sessions.md)
+
+**2026-12-02 R08／R12／R21 普通 Tool 图节点。** Temporal 显式启用后与 Local 共用图声明和工具注册，沿原 ToolAction 执行，已验证无模型图和 Team 中的效果恢复。 [使用](temporal-managed-nodes.md#直接运行普通工具节点) · [验收](../architecture/reviews/2026-12-02-direct-graph-tools.md)
+
+**2026-12-02 R09／R12／R21 受管理节点与父级验证。** Registry 可固定节点结果发布策略，Local／Temporal 图节点及父级完成验证使用发布结果。原 Action 和效果回执继续支持恢复与补偿。[使用](managed-async-nodes.md#发布给后继节点的结果) · [验收](../architecture/reviews/2026-12-02-managed-node-publication.md)
+
+**2026-12-02 R12／R21 工具输出发布。** Local／Temporal Agent 的普通工具可固定 Schema、投影和拒绝行为。Local 图中的普通 Tool 节点可读取发布结果，原效果仍可核验和补偿。[接入](harness-guards.md#工具输出发布策略) · [验收](../architecture/reviews/2026-12-02-tool-output-policy.md)
+
+**2026-12-02 R12／R21 工具入参校验。** Local／Temporal 支持按普通 Tool 登记同步规则，使用解析后的实际参数和原审批权威。[接入](harness-guards.md#工具入参校验) · [验收](../architecture/reviews/2026-12-02-tool-input-guards.md)
+
+**2026-12-02 R11／R21／R26 两层审批对照。** RELF 和 OpenAI Agents SDK 在相同订单、模型脚本和业务台账下验证了专家启动审批、业务写入审批和冷重连。三个场景各重复三次，共 18 项。[结果与复现](agent-tool-comparison.md#专家与业务的两层审批)
+
+**2026-12-02 R11／R21 专家派发前审批。** `SpecialistApproval.wrap()` 通过原图和普通审批 Action 审核专家名称与参数，拒绝反馈对应原调用 ID，实际专家在批准后启动。审批阶段核对原参数、原调用及原审批结果，拦截宿主扩展的意外改写。真实模型、跨宿主部署和外部使用验收保持开放。[接入与控制](orchestration.md#在专家启动前审批) · [验收](../architecture/reviews/2026-12-02-specialist-approval.md)
+
+**2026-12-02 R11／R21／R26 主 Agent 调用专家对照。** 同一订单场景与 OpenAI Agents SDK 完成 24 项离线配对验证及 3 项独立探针。该对照固定在当时的旧 wheel。真实模型任务质量和跨宿主部署仍待验收。[结果与复现](agent-tool-comparison.md)
+
+**2026-12-02 R11／R21／R22 专家流式交互。** 编排与运行树订阅接通原模型增量、专家工具进度、人工操作停点和审批后续读。真实供应商质量和跨宿主生产验收继续开放。[使用](orchestration.md#跟读主-agent-与专家的进度) · [验收记录](../architecture/reviews/2026-12-02-agent-tool-stream-interaction.md)
+
+**2026-12-02 R07／R11 模型发起的专家调用。** 主 Agent 使用有界函数目录发起专家调用，原 Team 按 Schema 和预算接纳，专家结果按模型调用 ID 交还主 Agent。生产部署和真实供应商评测继续验收。[接入](orchestration.md#让主-agent-调用专家) · [验收记录](../architecture/reviews/2026-12-02-agent-tool-team.md)
+
+**2026-12-02 R10／R20／R21 远端人工交互与 Plan 恢复。** A2A 从根 Task 合并发现各个原 Run 的问题、审批和工具效果核验目标，等待可独立取消。Temporal 顺序 Plan 恢复使用最后一步结果，历史映射结果可按原记录回放。[接口](http-run-controls.md#discover-human-controls-across-a-run-tree) · [验收记录](../architecture/reviews/2026-12-02-a2a-interaction.md)
+
+**2026-12-02 R20／R22 远端运行树事件。** A2A 提供原 Run 树分页及持续读取，复用原 Scope、Release、父子关系与逐 Run 游标。SQLite 重开、Temporal Worker 更换及回环 HTTP 已验收。跨服务事件聚合及 Ubuntu 生产验收仍开放。[接口与配置](http-events.md#follow-a-managed-run-tree) · [验收记录](../architecture/reviews/2026-12-02-a2a-run-tree-events.md)
+
+**2026-12-02 R10／R19 Temporal DAG 输出对齐。** 新执行采用原 DAG 的对象、节点引用、列表和显式 null 输出。验证期间拒绝改写候选。[结果与修订](dynamic-dag.md#默认完成结果与修订) · [验收记录](../architecture/reviews/2026-12-02-temporal-dag-result-binding.md)
+
+**2026-12-02 R08／R10 组合条件。** 静态图、动态 DAG 和有界循环共享嵌套布尔条件。模型 Planner 可以显式启用对应输出 Schema，线上规划质量继续独立验收。[分支配置](static-workflows.md#组合分支条件) · [验收记录](../architecture/reviews/2026-12-02-compound-workflow-conditions.md)
+
+**2026-12-02 R11／R21 人工输入成员。** 内置 provider 可用固定或动态问题，在 Team 和 Workflow 原 Run 树中等待回复。成员结果可继续通过原编排传递。[组件接入](user-input.md#无需模型的人工输入成员) · [验收记录](../architecture/reviews/2026-12-02-human-input-member.md)
+
+**2026-12-02 R05 Claude 自适应思考。** 可显式选择 `anthropic-thinking`。原模型证据保留有序签名块，审批恢复后续接。线上模型兼容与任务质量继续独立验收。[模型配置](model-adapters.md#claude-自适应思考和工具续接) · [验收记录](../architecture/reviews/2026-12-02-anthropic-thinking.md)
+
+**2026-12-02 R08／R10／R11 有序记录更新。** 静态图、动态 DAG 和 Team 共享状态可声明 `merge_by_id`。更新顺序沿用各自的拓扑或派发契约，原执行记录支持审批恢复。[操作和配置](static-workflows.md#按-id-合并记录) · [验收记录](../architecture/reviews/2026-12-02-keyed-graph-state.md)
+
+**2026-12-02 R20／R22 HTTP 失败链。** A2A 宿主可选开启原 Task 失败链读取。客户端检查原 Task ID、父子路径和可公开字段，Scope 与子 Run 归属由原权威验证。本机回环、SQLite 重连和 Temporal Worker 更换已有验收，跨宿主生产部署仍开放。[验收记录](../architecture/reviews/2026-12-02-a2a-failure-trace.md)
+
+**2026-12-02 R22 Workflow 节点输入诊断。** 静态图与动态 DAG 的输入绑定／Schema 错误会保留节点 ID 和失败阶段。SDK、原失败事件和 Local CLI 可重连读取。Temporal 的回放兼容仍按各自主机与固定发布门禁验收。[验收记录](../architecture/reviews/2026-12-02-node-input-diagnostics.md)
+
+**2026-12-02 R08／R10 节点输入约束。** 静态图与动态 DAG 可在派发前校验绑定后的节点输入。自定义编译器、解释器和调度器继续沿用原扩展入口，节点约束由执行权威复核。模型 Planner 可显式启用，真实模型规划质量另行验收。[验收记录](../architecture/reviews/2026-12-02-node-input-schema.md)
+
+**2026-12-02 R08／R10 Workflow 输入约束。** 静态图、Team 和动态 Workflow 的 `input_schema` 随定义固定。Local／Temporal 在任务接纳前校验，普通与部署准入的会话会在实际 Turn 执行校验。已验收嵌套成员、重复提交、配置加载与重连。[验收记录](../architecture/reviews/2026-12-02-workflow-input-schema.md)
+
+**2026-12-02 R09 接管保护。** 内存与 Redis Broker 根据领取代次拒绝旧投递的确认和续租，覆盖同名消费者再次领取。SQLite 重开后原 Run 只写入一次，并由新投递确认。跨宿主部署与 Ubuntu 服务矩阵继续独立验收。[验收记录](../architecture/reviews/2026-12-02-workflow-lease-fencing.md)
+
+**2026-12-02 R09 持续消息消费。** 固定消费组可通过 `WorkflowConsumerService` 持续接收、续租、接管及确认投递。运行时沿用原 Run 和 Inbox，组级背压由 Broker 执行。配置持久 Outbox 后可自动转移已结算的失败投递。已验证 SQLite 重开、慢查询期间续租、本机真实 Redis／PostgreSQL／Temporal 接管、写入恢复和自动失败转移。动态分区再均衡、其他消息协议和跨宿主生产验收继续开放。[消费验收](../architecture/reviews/2026-12-02-workflow-consumer-service.md) · [续租验收](../architecture/reviews/2026-12-02-workflow-consumer-lease.md) · [失败转移验收](../architecture/reviews/2026-12-02-workflow-auto-dead-letter.md)
+
+**Kafka 分区交接。** 框架对齐源码添加可选 Kafka Workflow 输入，使用 Broker 分配分区和原 Inbox 复接 Run。本机三 Broker 验收覆盖 Leader 退出、偏移尚未提交及确认响应丢失两种窗口。可选 Kafka 发布端口复用受管理的失败转移和重放。跨宿主治理继续待验收。[接入](remote-handoff.md#kafka-消费组接入)
+
+**2026-12-02 R09 多阶段 Operator。** 每条记录可执行已注册的只读图，独立绑定阶段输入与配置，并将原记录 ID 和最终值送给原 Sink。SQLite 重开、普通 Temporal Worker 更换及 Redis／PostgreSQL 写入后的两种进程退出场景已有验收。长运行推送、动态分区治理和其他外部写入组合继续独立验收。[编排验收](../architecture/reviews/2026-12-02-record-operator-graph.md) · [写入恢复验收](../architecture/reviews/2026-12-02-record-operator-write-recovery.md)
+
+**2026-12-02 R08／R10 编排数据绑定。** 静态图和动态 DAG 可显式用 `InputList` 组装节点输入或最终结果，有限列表分发可选数组汇总。模型 Planner 通过 `array_bindings` 开启递归 Schema，评测入口可检查数组元素来源与顺序。Temporal 修复了普通动态 DAG 的显式数组输出采纳，并保留旧 History 回放路径。真实模型规划质量、任意循环与工作流流式数据路由继续待验收。[静态与动态绑定验收](../architecture/reviews/2026-12-02-array-workflow-bindings.md) · [模型数组验收](../architecture/reviews/2026-12-02-model-array-bindings.md)
+
 2026-11-10 固定 HTTP 写接口（有限验收完成）：在 `3965925` 基线补固定 PUT／PATCH 与严格 bool `allow_empty_204`，默认 POST／GET source 身份与传输实参保持。原 ToolPolicy、审批、unknown、线程所有权及 Local／Temporal 权威不变。源码／仓库外准确安装同12模块、280项各全过，零失败／跳过；原包／源码／安装所选 POST／GET Local 发布元数据一致。仅运行依赖9条检查含真实回环审批重开／重复回执、wheel／sdist 重建后运行；468产品一致。准确私有候选 `0.1.0a8+httpwrite.a4280abf0e1f6df9`，不替换推荐组合。原315份包、35份非本批文件与全部失败保留；本批未重跑全框架、真实Temporal／模型或平台矩阵，不关闭完整R项。见[工具指南](http-tools.md)、[能力对照](../architecture/reviews/2026-11-10-framework-comparison.md)与[验收](../architecture/reviews/2026-11-10-http-write-methods.md)。仅本地提交，不推送／公开发布。包内文档为冻结时快照，最终记录不重建原包。
 
 2026-11-10 有界循环（有限验收完成）：在 `085c0f5` 基线增加显式BoundedLoopPolicy及planners／plan_verifiers两个bounded-loop工厂。同一纯策略提出原单节点DAG并检查已采纳结果，使用原修订与父子Run，不新增执行权威或放开静态环。准确候选 `0.1.0a8+loop.1f1b6e386ee578cd` 固定468产品／1596执行输入；源码／目录外安装同26模块、692个ID全通过／零跳过；真实Temporal同2个ID各2/2通过，覆盖三轮收敛、第二轮审批静止窗口Worker进程重启、命令去重与History回放。仅运行依赖15条、指南首Python原文、完整审批应用及sdist468产品一致、所选8个catalog／普通发布与默认策略表兼容通过。同冻结输入完整离线自然退出0，16001通过／917条件跳过、零失败／错误，共16918项；旧16731个ID与原通过状态保持、新增187项、本批692项在整轮全过，原五个10秒恢复窗口通过。原313份包、35份非本批文件及封存证据SHA保持，pytest／guard与12个服务测试进程退出。原失败、推荐组合与Alpha保留，本轮仅本地提交，不推送／公开发布，不授予新平台、模型质量或完整R项。见[指南](bounded-loop-workflows.md)、[验收](../architecture/reviews/2026-11-10-bounded-loop.md)与[当前交付](current-delivery.md)。
@@ -229,44 +542,46 @@ PG Knowledge/Inbox/Outbox、Qdrant、HTTP Embedding、Hybrid/RRF／基础重排�
 
 ### 组合、入口、模型与编排
 
+开发分支的 R08／R10 增量覆盖 Local 和 Temporal 静态图、动态 DAG 的成功数门槛。动态提案验收检查只读备选，CAS 与恢复保留获选分支和已派发输入。模型提出门槛默认需要显式启用。R09 逐记录数据流、真实模型规划质量和公开制品资格继续按各自验收范围记录。[动态 DAG 成功数门槛](dynamic-dag.md#动态-dag-的成功数门槛)
+
 | ID／层 | 当前已交付基础 | 尚未完成的具体能力 | 阶段／状态 |
 | --- | --- | --- | --- |
 | R01 每 Agent 绑定 | dev83 Local／Temporal原生、顺序、Graph、Team、Dynamic及嵌套支持十三类版本化角色provider/context/knowledge/tool_set/stage_policy/facts/limits/verifier/decision_policy/session/workspace/skills/sandbox；固定成员路径、父子发布和Profile；Session树与Facts／Knowledge宿主namespace；Workspace／Skills／Sandbox选择只收紧原授权。dev84实现第十四类artifacts及纯Context派生、ref/disabled/inherit、host namespace选择，六组合SQLite/file已有子集证据；dev104可选runner schema3、根级Local Agent／顺序显式选择与原工具资源借用；dev105扩展图／Team／Dynamic／嵌套和原节点投影；dev106–113所选Temporal Agent／顺序／静态Agent图／Team／Dynamic及递归成员的Runner精确ref/disabled绑定与声明装配已验收；当前共十六类可选角色：十四类基础角色加显式model_history／runner，历史批次数量不改写 | 其余Artifact角色selector和组合契约；其余资源身份／selector／作用域视图与完整配置；Workspace append/delete/mkdir／subroot／权限／远端租约；其他受管理阶段、未选择的Runner组合及完整隔离治理 | H1：已有子集交付；dev84 Artifact子集已验收 |
-| R02 Agent／Session 入口 | H2a Local stateless Agent/Runtime/AgentRun、RunRef/WaitResult；独立任务托管、纯观察等待、原根流程控制路由、owned/borrowed 关闭与 CloseIncomplete 重试、显式重连；保留旧 RunHandle DTO；H2b1 同库原生／顺序及 H2b2 图／团队／动态／嵌套及 H2b3 授权根 namespace、H2b4a 远程原生／顺序及 H2b4b 复合根保存意图／准确回执／终态只查询恢复、异步 Profile 配置，SessionKey／路由／Turn／busy／CAS rebind；H2c1 Temporal 原生／顺序共同入口、异步重连、固定 RPC 组件与客户端 detach；H2c2 已注册 Graph／Team／Dynamic／嵌套入口与实际子 Run 控制；H2c3 Temporal History Session／原 Namespace UUID／耐久 Turn／busy／启动意图／空闲 CAS，普通与 managed Conversation 及原后代静默证据；dev66 原生／顺序外置Root保存及 dev67 图／Team／Plan／DAG／嵌套根保存、稳定成员地址、原根／私有数据只读取一次、数据集身份与跨Turn召回；dev93原owner问题／答案、同Run/Turn续接、纯观察等待与SDK/Profile/CLI/A2A；dev114 Temporal策略配置、dev115 Local持久Run／审批期限；S1普通Session部署准入子集已验收 | 跨权威会话租约、Session手动deadline_at及Temporal Facade调用方deadline_at、Temporal推荐配置／其余绑定组合、移交与耐久FIFO；dev19已验收所选Coding Session／部署准入，原360秒失败保留；新Alpha平台资格另验 | H2a／H2b1／H2b2／H2b3／H2b4a／H2b4b／H2c1／H2c2／H2c3：子集已交付；完整 H2 未交付 |
+| R02 Agent／Session 入口 | H2a Local stateless Agent/Runtime/AgentRun、RunRef/WaitResult；独立任务托管、纯观察等待、原根流程控制路由、owned/borrowed 关闭与 CloseIncomplete 重试、显式重连；保留旧 RunHandle DTO；H2b1 同库原生／顺序及 H2b2 图／团队／动态／嵌套及 H2b3 授权根 namespace、H2b4a 远程原生／顺序及 H2b4b 复合根保存意图／准确回执／终态只查询恢复、异步 Profile 配置，SessionKey／路由／Turn／busy／CAS rebind；H2c1 Temporal 原生／顺序共同入口、异步重连、固定 RPC 组件与客户端 detach；H2c2 已注册 Graph／Team／Dynamic／嵌套入口与实际子 Run 控制；H2c3 Temporal History Session／原 Namespace UUID／耐久 Turn／busy／启动意图／空闲 CAS，普通与 managed Conversation 及原后代静默证据；dev66 原生／顺序外置Root保存及 dev67 图／Team／Plan／DAG／嵌套根保存、稳定成员地址、原根／私有数据只读取一次、数据集身份与跨Turn召回；dev93原owner问题／答案、同Run/Turn续接、纯观察等待与SDK/Profile/CLI/A2A；dev114 Temporal策略配置、dev115 Local持久Run／审批期限；S1普通Session部署准入子集已验收；[scoped 原生与复合 Session Turn 绝对期限](temporal-sessions.md#为-turn-设置绝对业务期限) | 跨权威会话租约、Temporal推荐配置／其余绑定组合、移交与耐久FIFO；dev19已验收所选Coding Session／部署准入，原360秒失败保留；新Alpha平台资格另验 | H2a／H2b1／H2b2／H2b3／H2b4a／H2b4b／H2c1／H2c2／H2c3：子集已交付；完整 H2 未交付 |
 | R03 Harness 与公共规则 | 纯 Harness/NativeHarness、ToolExecutor、共享决策／证据规则、dev88纯历史策略／dev89跨Turn原生历史、Workflow Compiler/Interpreter、固定声明的 AgentHarness 组合入口；Local 原生／顺序及高级实际 Agent、Temporal 的规则／模型选择记忆、历史摘要和数据上下文，独立来源／提案／意图／回执与 Run 额度 | 其余广义 Harness 受管理阶段及默认组合；逐步提取 RuntimeKernel 纯规则；Prepare/Verify/Memory 等阶段的身份、证据、取消和恢复协议。保持 Local/Temporal 各自唯一执行权威 | H1–H3：部分抽象已实现 |
-| R04 配置与装配 | Local 版本 Profile/Catalog、JSON/TOML、工厂、sync/async 装配与历史路由；2026-11-03本地源码新增stream_updates/bounded策略声明；2026-11-04本地源码新增可选workflow_executors组件、identity默认工厂及原同步／异步工厂替换和owned／borrowed资源生命周期，见[节点指南](managed-async-nodes.md)；dev69 显式 Temporal Profile／十类绑定工厂、实际 Worker 排空与离线起步模块；dev70 多版本 Host、原队列 Run/Session 路由、共享资源全局排空与声明 PostgreSQL EffectJournal；dev71 普通启动参数纯预检与纠正重试；dev85版本2完整资源声明替换与互斥召回默认切换；dev106–113所选Temporal环境／Runner SDK/JSON/TOML声明及成员绑定、dev114执行策略工厂配置 | 复杂 SDK 对象语义的构造校验；配置迁移、未选择的环境角色／selector／组合及Temporal推荐组合配置；Temporal通用异步节点装配已在2026-11-05源码实现，源码／准确wheel各13项真实Service与各690项同组回归已通过，原整轮1项夹具失败已由源码／准确安装各8项定向闭环，未重跑整轮，见[验收](../architecture/reviews/2026-11-05-temporal-managed-nodes.md)；CLI/ProfiledEngine 异步工厂路由；插件显式安装／激活／兼容检查；配置／组件迁移、旧代码归档、部署版本管理；配置来源／监听按需分期 | H1／H5：子集已交付，完整R04开放 |
-| R05 模型适配 | Chat Completions、DeepSeek 非思考／dev90显式思考原生续接、Anthropic 文本／工具、Gemini 文本／显式原生函数、stateless Responses/JSON/完整 SSE；dev91显式 Responses reasoning/phase 原生续接与配置／恢复子集；dev87原History两阶段，dev88完整已采纳历史，dev89跨Session原生Turn，dev90原推理与工具参数、配置和恢复子集 | 其余 Responses 范围及线上型号／任务兼容、DeepSeek思考线上兼容／质量及其余受限字段；能力／用量／错误／超时／重试一致性；路由/fallback/负载策略及效果不重复契约；国内外及本地模型真实兼容矩阵。兼容 URL 不证明每个模型支持同一能力 | A1／H5：协议子集已交付，线上验收未完成 |
-| R06 多模态／实时 | 当前 Provider 链路为文本 | 图片／音频／视频媒体类型、来源／访问／限额及逐适配器验收；Realtime/TTS/高级压缩后置，不作为当前 v1 目标业务链路先决条件 | 能力未交付；高级实时后置 |
+| R04 配置与装配 | Local 版本 Profile/Catalog、JSON/TOML、工厂、sync/async 装配与历史路由；2026-11-03本地源码新增stream_updates/bounded策略声明；对齐源码提供[异步 streamed Provider 声明](agent-stream-updates.md#在-profile-中启用模型增量)；2026-11-04本地源码新增可选workflow_executors组件、identity默认工厂及原同步／异步工厂替换和owned／borrowed资源生命周期，见[节点指南](managed-async-nodes.md)；dev69 显式 Temporal Profile／十类绑定工厂、实际 Worker 排空与离线起步模块；dev70 多版本 Host、原队列 Run/Session 路由、共享资源全局排空与声明 PostgreSQL EffectJournal；dev71 普通启动参数纯预检与纠正重试；dev85版本2完整资源声明替换与互斥召回默认切换；dev106–113所选Temporal环境／Runner SDK/JSON/TOML声明及成员绑定、dev114执行策略工厂配置 | 复杂 SDK 对象语义的构造校验；配置迁移、未选择的环境角色／selector／组合及Temporal推荐组合配置；Temporal通用异步节点装配已在2026-11-05源码实现，源码／准确wheel各13项真实Service与各690项同组回归已通过，原整轮1项夹具失败已由源码／准确安装各8项定向闭环，未重跑整轮，见[验收](../architecture/reviews/2026-11-05-temporal-managed-nodes.md)；CLI/ProfiledEngine 异步工厂路由；插件显式安装／激活／兼容检查；配置／组件迁移、旧代码归档、部署版本管理；配置来源／监听按需分期 | H1／H5：子集已交付，完整R04开放 |
+| R05 模型适配 | Chat Completions、DeepSeek 非思考／dev90显式思考原生续接、Anthropic 文本／工具、Gemini 文本／显式原生函数、stateless Responses/JSON/完整 SSE；dev91显式 Responses reasoning/phase 原生续接与配置／恢复子集；dev87原History两阶段，dev88完整已采纳历史，dev89跨Session原生Turn，dev90原推理与工具参数、配置和恢复子集；[显式跨厂商有序故障切换](model-adapters.md#按固定顺序切换模型)、[请求能力路由与可替换 SDK 策略](model-adapters.md#按请求能力选择模型)、[已确认拒绝的有界模型重试](model-adapters.md#对同一模型做有界重试) | 其余 Responses 范围及线上型号／任务兼容、DeepSeek思考线上兼容／质量及其余受限字段；能力／用量／错误／超时／重试一致性；按请求语义或负载选择、更广的故障与恢复契约；国内外及本地模型真实兼容矩阵。兼容 URL 不证明每个模型支持同一能力 | A1／H5：协议子集已交付，线上验收未完成 |
+| R06 多模态／实时 | 开发 SDK 的原生 Agent 支持有界 PNG／JPEG／WebP 输入。Local 与 Temporal 可在审批后恢复送入同一图片，六个适配器显式启用，见[图片输入](vision-inputs.md)。Local 和 Temporal（普通及部署准入）的 Agent 与编排 [Session 可提交图片 Turn](vision-inputs.md#在-session-提交图片)，可[按 scoped Artifact 引用跨轮复用](vision-inputs.md#用-artifact-在后续-turn-复用图片)。Agent 与根编排可[通过 HTTP 提交内嵌图片](vision-inputs.md#通过-http-提交带图任务)，根[顺序 Workflow 可让首步读图](vision-inputs.md#用顺序-workflow-检查图片并生成报告)，根[静态图可指定读图节点](vision-inputs.md#在图-workflow-中指定读图节点)，根[Team 可指定读图成员](vision-inputs.md#在-team-中指定读图成员)，根[动态 Workflow 可为计划成员固定图片权限](vision-inputs.md#在动态-workflow-中指定读图成员) | 媒体对象存储与生命周期治理、自动跨 Turn 图像历史、图像输出、音视频、真实型号验收；Realtime／TTS／高级压缩后置 | 图片输入子集已有实现和本地证据，完整 R06 未验收 |
 | R07 Agent 能力包 | 原生循环、可定制 AgentSpec、规划／团队／RAG starter、dev47 显式 semantic-knowledge／memory-recall／Plan／Team 默认组合；dev85显式版本2规则DAG结果串接；dev86安装后RAG与Plan／Team完整有限任务执行器；dev99四条固定参考链路的安装、替换、恢复和真实模型重复任务已验收 | 更完整 Search／业务 Plan／Team 与 Coding 能力包；默认 verifier／上下文／工具、替换示例、诊断及业务验收。Coding 依赖环境／Runner | H3／H4：有限参考默认组合已验收；完整能力包未交付 |
-| R08 静态 Workflow | 顺序、串行／有界并行 Graph、条件／映射、Agent/Transform/Tool 节点及嵌套；2026-11-04本地源码新增GraphNode.executor与版本化NodeExecutor注册，Local纯lower到原v2／v3 Tool计划，沿原Action审批／预算／回执／恢复支持串并行及嵌套图，见[本批记录](../architecture/reviews/2026-11-04-managed-async-nodes.md) | Temporal无会话通用executor图及嵌套已通过源码／准确wheel各13项真实Service故障恢复及各690项同组回归，原整轮1项夹具失败已由源码／准确安装各8项定向闭环，未重跑整轮；Session／跨Turn原生历史／Coding／部署准入／parent completion等节点组合；HumanInput/Retrieve/Planner/Verifier 节点族；受限循环；first-success/quorum/reducer 合并和类型化工作流状态。继续复用审批、预算与恢复，不新增执行权威 | G1/G2／H5：子集已交付，完整R08开放 |
-| R09 流式 Workflow | 模型完整 SSE 收集、耐久 Run 事件游标 | 逐记录 StreamChannel/Source/Operator/Sink、背压、关闭／失败传播、检查点／重放和 Sink 效果身份。事件订阅和模型 delta 展示均不等于节点数据流 | G5：未交付 |
-| R10 动态规划／验证 | Rule/Model Planner、Plan/Revision、动态 DAG/CAS 修订、受限 execute/verify/replan；Local Agent纯CompletionVerifier；dev92父级原回执gate／库存默认、可替换受管理模型stage、真实Plan反馈／Team拒绝及Local／Temporal恢复；dev93显式needs_input／ModelPlanner input_requests、固定回复Schema、自身澄清和原修订续接；dev99固定三次Plan参考任务15/15 | 更多领域oracle和受管理非模型验证阶段、非literal来源证明；复杂重规划、依赖、参数、拒绝与停止的真实模型实测。Schema合法不等于业务正确 | H2／H3／A4：子集已验收，有限参考质量已验收；完整规划质量未验收 |
-| R11 多 Agent | Sequential/Router/Supervisor、子Run、隔离Session、递归预算／取消和恢复；dev83 Local／Temporal六类实际Agent的十三角色成员绑定和节点回执完成验证；dev84新增独立artifacts成员存储／namespace；dev99固定三次Team参考任务15/15 | 其他角色／selector／受管理阶段；类型化交接／受控共享状态／reducer；按需Debate/Critic；跨权威关联、停止和未知远端效果；全局容量及团队质量验收。普通消息不能作为成功回执 | H1／H4／H5：基础团队已交付，完整范围未完成 |
+| R08 静态 Workflow | 顺序、串行／有界并行 Graph、条件／映射、Agent/Transform/Tool 节点及嵌套；2026-11-04本地源码新增GraphNode.executor与版本化NodeExecutor注册，Local纯lower到原v2／v3 Tool计划，沿原Action审批／预算／回执／恢复支持串并行及嵌套图，见[本批记录](../architecture/reviews/2026-11-04-managed-async-nodes.md)；开发源码已支持静态图的字段 reducer、祖先状态视图、Schema 与原节点记录恢复，见[共享状态](static-workflows.md#共享状态与字段合并)；静态并行图支持[首次成功与成功数门槛](parallel-workflows.md#首次成功与成功数门槛)，固定下游选择，保留已派发分支的收尾责任；[静态图失败备用路径](parallel-workflows.md#按已确认失败走备用节点)使用已确认的只读失败、原审批和回执。[静态图写入补偿](parallel-workflows.md#对已确认的写入执行补偿)绑定原写入证据与独立补偿审批；[Temporal 公共部署准入](temporal-managed-nodes.md#在部署准入下运行节点)可显式启用无会话 executor 图及 Team／动态 Workflow 嵌套；[普通和部署准入 History Session](temporal-managed-nodes.md#在-history-session-中运行节点)可显式采用同样的节点组合；[外置 Session 树](temporal-managed-nodes.md#在外置-session-树中运行节点)已验收 SQLite 混合图及普通 Team 嵌套；[混合图跨轮原生历史](temporal-managed-nodes.md#在混合图中续接原生模型历史)覆盖普通和部署准入的 History／SQLite 会话；[父级完成验证](parent-completion.md#校验自定义节点回执)可核验 Team／动态 Workflow 内成员图的 executor 回执 | Temporal无会话通用executor图及嵌套已通过源码／准确wheel各13项真实Service故障恢复及各690项同组回归，原整轮1项夹具失败已由源码／准确安装各8项定向闭环，未重跑整轮；外置 Session 其他存储组合／跨 Turn 原生历史的其他组合／Coding 等节点组合；其余 HumanInput／Planner／Verifier 节点与 Retrieve 外部组合验收；受限循环；可注册 reducer／阈值合并的主动停止策略与动态 DAG 支持。继续复用审批、预算与恢复，不新增执行权威 | G1/G2／H5：子集已交付，完整R08开放 |
+| R09 流式 Workflow | 开发源码的 Local／Temporal 游标记录流支持有界 Source／Operator／Sink、页内逐记录执行、页间背压、原动作恢复、同一根 Run 内有界跨窗口续接、固定分区并发调度、持久 Inbox 支持的跨根 Run 续接及宿主后台调度。固定 Redis Stream 来源和 PostgreSQL 可核验写入已有实现；消费者组另可对单条业务消息使用有界接收、原 Run 恢复、成功后确认，并可显式转移或经专用消费者重放已结算的失败投递。见[游标记录流](record-streams.md)和[Workflow 消费](remote-handoff.md#消费消息并等待业务成功) | 长运行推送通道、动态分区发现与再均衡、失败投递的业务补偿和完整运维、调度注册与服务端运维、历史保留及其他外部组件组合验收 | G5：有界续接、固定分区、拉取和消费子集已实现，完整 R09 继续开放 |
+| R10 动态规划／验证 | Rule/Model Planner、Plan/Revision、动态 DAG/CAS 修订、受限 execute/verify/replan；Local Agent纯CompletionVerifier；dev92父级原回执gate／库存默认、可替换受管理模型stage、真实Plan反馈／Team拒绝及Local／Temporal恢复；dev93显式needs_input／ModelPlanner input_requests、固定回复Schema、自身澄清和原修订续接；dev99固定三次Plan参考任务15/15；开发源码已有宿主声明的[动态 DAG 共享状态](dynamic-dag.md#动态-dag-的共享状态)、固定写入顺序的 CAS 与按轮重建；[动态 DAG 的失败分支](dynamic-dag.md#动态-dag-的失败分支)支持模型提案显式启用与失败资格保护。[动态 DAG 协调写入补偿](dynamic-dag.md#动态-dag-的写入补偿)绑定原回执、修订和补偿审批；[只读异步执行器验证阶段](parent-completion.md#用只读执行器复核父级结果)由 Local／Temporal 原验证子 Run 管理；[普通 Temporal 的 Worker 失联恢复](../architecture/reviews/2026-12-02-executor-verifier-worker-loss.md)已验证原回执采纳及单次 DAG 修订；[无 Session 的公共部署准入](../architecture/reviews/2026-12-02-deployment-verifier-worker-loss.md)已验证 Worker 失联后的额度保留与回收；[公共验证检查](parent-completion.md#查看验证阶段和裁决)覆盖 SDK、CLI 和可选 HTTP | 更多领域 oracle、带 Session 的部署准入 Worker 失联与其他外置 Session 组合与非 literal 来源证明；复杂重规划、依赖、参数、拒绝与停止的真实模型实测。Schema合法不等于业务正确 | H2／H3／A4：子集已验收，有限参考质量已验收；完整规划质量未验收 |
+| R11 多 Agent | Sequential/Router/Supervisor、子Run、隔离Session、递归预算／取消和恢复；[主 Agent 原生函数专家调用](orchestration.md#让主-agent-调用专家)；dev83 Local／Temporal六类实际Agent的十三角色成员绑定和节点回执完成验证；dev84新增独立artifacts成员存储／namespace；dev99固定三次Team参考任务15/15；当前开发源码支持显式路由、接收方输入 Schema、新根 Run 和 Temporal Session 新建／重绑的 Schema 引用预检、有限回访及逐次子 Run 审批与恢复的[成员交接](orchestration.md#由成员发起的交接)；开发源码已有按成员字段授权、稳定批次顺序和原回执恢复的[团队共享状态](orchestration.md#团队共享状态)；有限回访可按单次调用校验原回执，支持独立模型复核，见[回访完成验证](parent-completion.md#验证回访的原始回执)；Local／Temporal 支持[轮转审阅](orchestration.md#按顺序轮转审阅)、有界逐次结果窗口和指定成员提前结束，以及[受管理模型选人](orchestration.md#用模型选择下一位成员) | 其他角色／领域候选策略／受管理阶段；可注册 reducer；按需Debate/Critic；跨权威关联、停止和未知远端效果；全局容量及团队质量验收。普通消息不能作为成功回执 | H1／H4／H5：基础团队已交付，完整范围未完成 |
 
 ### 工具、上下文、记忆与知识
 
 | ID／层 | 当前已交付基础 | 尚未完成的具体能力 | 阶段／状态 |
 | --- | --- | --- | --- |
-| R12 工具接入／工具包 | typed Python/Schema/默认参数、ToolRegistry、async ToolSource、MCP stdio／HTTP JSON／POST SSE、A2A ToolSource、固定命令 JSON CLI ToolSource/async 声明/实际进程停止；固定POST HTTP ToolSource（2026-11-03本地源码补GET／参数映射）与CLI完整示例、授权／审批／核验；dev103显式SDK Coding工具与根级未绑定Local Agent／顺序原Action委托；dev104原Runner绑定、多资源声明工厂和owned停止／关闭重试；dev109固定模型连接与有限真实认证基线；dev110直接Agent Team／Dynamic组合；dev111同物理根容量与仅控制原CID的create恢复；dev112原CREATE两层gate监督、真实处理器排空与严格未发送证明（按本批证据验收）；dev113所选Temporal顺序与Team／Dynamic递归成员Coding子集已验收 | MCP持续 Session/GET恢复/OAuth；其他外部CLI／Runner、跨宿主容量与企业凭证治理；凭据引用与工具组合；搜索／文件／浏览器工具包与发现；有状态工具租约和停止证据 | H4：子集已交付 |
+| R12 工具接入／工具包 | typed Python/Schema/默认参数、[SDK／Profile 工具组合](managed-tools.md#在一个-profile-组合多个工具来源)、[按请求筛选工具](managed-tools.md#按请求减少发送给模型的工具)、async ToolSource、MCP stdio／HTTP JSON／POST SSE、[同会话 GET 续接原响应](mcp-http.md#续接中断的-post-响应流)、[同实例跨调用会话复用](mcp-http.md#在发现和多次调用之间复用会话)、[服务间 OAuth](mcp-http.md#服务间-oauth-鉴权)、A2A ToolSource、固定命令 JSON CLI ToolSource/async 声明/实际进程停止；固定POST HTTP ToolSource（2026-11-03本地源码补GET／参数映射）与CLI完整示例、授权／审批／核验；dev103显式SDK Coding工具与根级未绑定Local Agent／顺序原Action委托；dev104原Runner绑定、多资源声明工厂和owned停止／关闭重试；dev109固定模型连接与有限真实认证基线；dev110直接Agent Team／Dynamic组合；dev111同物理根容量与仅控制原CID的create恢复；dev112原CREATE两层gate监督、真实处理器排空与严格未发送证明（按本批证据验收）；dev113所选Temporal顺序与Team／Dynamic递归成员Coding子集已验收 | MCP 跨进程 Session 和游标续接／交互 OAuth 与自动发现；其他外部CLI／Runner、跨宿主容量与企业凭证治理；通用凭据引用；语义工具检索与模型原生延迟加载；搜索／文件／浏览器工具包；有状态工具租约和停止证据 | H4：子集已交付 |
 | R13 Workspace/Skills/Sandbox/Runner | 可信 Python、MCP 受管理进程生命周期；Runner 目标契约；Workspace Port／文件／内存默认和受管理读工具；dev77 WritePort／CAS／稳定回执／单根租约和原受管理写工具子集已验收；dev78 Skills Catalog／Memory／固定File和原读工具；dev79每Agent Skills固定ref/disabled原授权交集子集已验收；dev80标准文档解析／固定File声明子集已验收；dev82被动目录选择／原Knowledge自动Context子集已验收；dev81真实Temporal原生阻塞写取消／关闭／租约与显式结束子集、dev83本地Docker受限临时命令／成员Sandbox绑定子集；dev100–108固定Codex协议／控制、保留环境／共享PG启动证据和有限Local原Action Coding委托、opt-in原容器移除与冷停止门禁；dev104原Runner绑定、JSON／TOML多资源声明和owned关闭隔离；dev105复杂Local编排、原后代停止与节点权限／资源投影；dev106有限Temporal Agent／顺序原History准入、共享PG资源意图与回执、固定Runner绑定和owned关闭重试；dev107显式串行Agent图、原父子SDK身份、实际提交排空、未知cap与独立物理停止；dev108单层静态Agent图有界并行／共享Runner背压、完整PG对应和全部原后代关闭恢复；dev109固定模型连接／延迟凭证源／非敏感SDK/JSON/TOML、原审批恢复和有限真实POSIX Coding基线；dev110原History直接Agent Team／动态计划、物理停止与结算双门、固定修订及pending-only DAG patch；dev111同物理根容量／一原invocation等待、持久原义务、create正向原CID恢复及所有权CAS；dev112原CREATE监督、固定源／别名、原处理器结束与专用未发送证明（按本批证据验收）；dev113所选Temporal顺序及递归Team／Dynamic成员Coding、原审批／取消／owned关闭恢复子集已验收；dev19所选Coding部署Session S2已按原包18/18验收，资格不扩至新包／其他平台 | Workspace append/delete/mkdir／subroot selector／文件权限／跨主机租约；语义selector／自动正文阶段／插件激活；远端Sandbox／持久文件／Artifact传输与完整隔离治理；持久容量排队与跨宿主恢复、可能已发送create的daemon负向完成屏障、复杂真实Coding质量、多模型与多语言质量、企业凭证代理，其他外部Runner验收。普通子进程不是安全沙箱 | H4：读写子集已交付，其余目标未交付 |
 | R14 上下文 | ContextBuilder/Counter/Budgeter/Summarizer、完整工具组／近期召回／摘录、实际快照；显式独立模型摘要；Temporal 纯自定义 Context；Local 原生／顺序及高级编排受管理规则／模型摘要与引用摘录／产物投影；Temporal History 受管理摘要／Knowledge 摘录／产物阶段；最新完成反馈及其后工具证据原子保留；dev54可替换TextTokenizer、字节默认／可选tiktoken及canonical输出预留 | 模型协议完整计量、实际模型词表与长上下文验收；Session／RAG 语义压缩和质量；覆盖／来源失效策略和辅助失败恢复；不同模型长上下文事实保留实测。UTF-8 token 估算不是精确用量 | H3：确定性与显式路径已交付 |
 | R15 短期／长期记忆 | memory/SQLite/Redis/PG 的 sync/async、CAS/去重/TTL/分页/来源；opt-in MemoryPipeline 规则／模型字段选择；原生／顺序及高级实际 Agent 的受管理规则／模型字段选择阶段、原节点／子 Run 证据恢复与 JSON／TOML 默认工厂；Temporal History 自动规则／模型选择、准确CAS核验与根子证据恢复；dev47 有界候选词项相关排序；dev49 有界原生候选语义排序／任务查询与有序上下文组合；dev56 memory/SQLite/Redis、dev57 PostgreSQL 全库扫描、可替换 CAS Catalog、分阶段索引／激活与权威召回；dev58 Temporal有界Facts绑定／namespace／纯planner／原Context采纳；dev98原Graph／Session有界自动刷新、来源分代／准确历史效果与SQLite／Hash配置及恢复子集 | PostgreSQL/Qdrant等远端联合索引组合验收；自动增量／修复／删除传播；自由合成；语义冲突／修订／撤回／遗忘／可信度策略和多事实原子采纳；最终 Session append 大历史效率；导出／迁移／保留；真实记忆利用。追加来源观察不是自主信念修订 | H3／H5：存储和显式提炼已交付 |
 | R16 摄取／知识生命周期 | text/Markdown Parser；dev51 HTML／dev52 DOCX 正文／dev53 可选文本 PDF Parser 与摄取模板；字符／段落与 dev54 可替换 token Chunker；memory/SQLite/PG 原子文档／块／词项／回执 | PDF OCR／布局与兼容语料、其他 Office、网页／业务连接器及游标／增量；语义分块及模型词表兼容；来源目录／ACL；后台索引、修复、删除传播和版本重建。knowledge_committed 不代表向量就绪 | H3／H5：基础已交付 |
-| R17 检索／Embedding／向量／重排 | HTTP Embedding、Hash 基线、本地 cosine/Qdrant、词法／向量／Hybrid、RRF/保序/词项重排、来源回读、dev47 显式 HTTP 语义组合、dev48 HTTP 语义重排适配；dev49 替换式查询改写及默认字面 aliases；dev50 显式模型改写适配；dev99固定可选本地语义模型／资产与安装后参考RAG，固定三次真实模型任务24/24 | 本地模型更广适配；自动查询策略；pgvector 参考适配及其他库逐项验收；索引发布／修复／迁移；端到端召回、答案和引用质量。Hash/TokenOverlap 不证明语义质量 | H3／G4：有限参考链路质量已验收；完整检索范围未闭环 |
-| R18 Artifact／缓存 | Scope隔离memory/SQLite／POSIX文件JSON产物、摘要／TTL／读取限额／事务容量；Local六组合与Temporal managed Context自动卸载、预览、独立意图／回执。dev84独立target／namespace及disabled选择，Context策略独立、custom sync/async与声明owned／注入borrowed | S3等远端Artifact、binary传输、引用保留／孤儿GC／全局磁盘限额及恢复依赖；CacheStore/Policy的键、版本和失效。默认关闭缓存合法；语义答案缓存后置 | H3／H5：JSON产物子集已交付，dev84绑定子集已验收，缓存未交付 |
+| R17 检索／Embedding／向量／重排 | HTTP Embedding、Hash 基线、本地 cosine/Qdrant/[PostgreSQL pgvector](remote-data.md#在-postgresql-中使用-pgvector-混合检索)、词法／向量／Hybrid、RRF/保序/词项重排、来源回读、dev47 显式 HTTP 语义组合、dev48 HTTP 语义重排适配；dev49 替换式查询改写及默认字面 aliases；dev50 显式模型改写适配；dev99固定可选本地语义模型／资产与安装后参考RAG，固定三次真实模型任务24/24 | 本地模型更广适配；自动查询策略；pgvector 大规模召回与部署矩阵、其他向量库逐项验收；索引发布／修复／迁移；端到端召回、答案和引用质量。Hash/TokenOverlap 不证明语义质量 | H3／G4：有限参考链路质量已验收；完整检索范围未闭环 |
+| R18 Artifact／缓存 | Scope 隔离的内存、SQLite、POSIX 文件与 [PostgreSQL JSON 产物](context-artifacts.md#让-worker-共用-postgresql-artifact)，提供摘要、TTL、读取限额和事务容量。Local 与 Temporal 的受管理上下文可自动卸载、预览并记录原意图和回执。支持每 Agent 资源和 namespace 绑定、关闭卸载、自定义同步或异步后端。向量检索可选[精确查询缓存](hybrid-retrieval.md#缓存重复查询的向量) | S3 对象存储、二进制传输、引用保留、孤儿清理、全局磁盘限额、其他缓存域和显式失效。语义答案缓存后置 | H3／H5：JSON 产物、每 Agent 绑定和精确查询向量缓存已实现，R18 完整范围仍开放 |
 
 ### 执行、通信、服务与验收
 
 | ID／层 | 当前已交付基础 | 尚未完成的具体能力 | 阶段／状态 |
 | --- | --- | --- | --- |
-| R19 执行模式／后端一致性 | Local 单 Coordinator/SQLite；Temporal 独立 History，原生 Agent/sequence 与显式发布的 Agent-node Graph/Team/Dynamic/嵌套、RAG；scoped Facts/Knowledge 与 opt-in History Sessions／原生顺序及显式高级根／成员外置数据保存；2026-11-09新默认节点有界容量timer见页首，所选源码／安装Service及完整轮通过 | 单 Coordinator 多 Process Worker；Temporal 其余环境绑定角色／selector、完整配置／数据迁移、其他受管理 Harness 阶段及直接 Tool/Transform 图节点等组合；2026-11-05无会话executor图及嵌套的源码／准确wheel有限Service与安装验证已通过，原整轮1项夹具失败已由源码／准确安装各8项定向闭环，未重跑整轮、其余组合仍开放；共同能力／故障／升级门禁；Continue-As-New、部署版本及长期容量。PG Facts/Knowledge 不等于 PG ExecutionStore/分布式调度 | H5／C1：分布式子集已交付 |
-| R20 MQ／A2A | memory/SQLite/Redis Streams、Inbox/Outbox、PG 共享回执；A2A JSON-RPC0.3 文本/数据 polling、async controls；opt-in RALF HTTP原审批／核验／恢复控制及持久事件游标，Local与普通公有2 Temporal／PG宿主重启子集；dev93显式输入扩展展示公共根Task原问题／ownerTaskId，回复并恢复原任务 | 保留／压缩／积压／重投递与 failover 认证；额外 Broker 按需；A2A SSE/push/files/通用Task continuation 及真实停止约定。ack 不等于效果确认，不承诺跨系统全局恰好一次 | H4／H5：子集已交付 |
-| R21 控制／审批／预算／容量 | 幂等命令与 DAG patch、local policy、固定动作、unknown holds／父子额度；每 Agent 固定决策／上下文／工具Action caps；Temporal timer/审批期限、dev114 Profile/SDK/JSON/TOML 与可替换执行策略工厂；dev93幂等send_input、无预算重置的原输入续接；dev115 Local持久Run／审批期限；dev116 Local全DB／每Scope持久根准入；dev119普通Temporal公共v2准入与安全退休、dev120所选Coding公共v3准入与物理关闭；所选普通Run／图父子、scoped人工证明、原end、公有begin／seal、原Registry根退休及公有原Action强人工证明及原单Coding Run必要取消／恢复容量子集，精确范围见[当前审查](../architecture/reviews/2026-10-16-phase3-control-evidence-audit.md) | 鉴权续接；not-executed/in-progress 核验证据；业务资源别名规范化；真实费用／共享账户；其余独立并发／工作区额度／背压，真实调用未退出仍占容量；其余未选部署Session及Temporal＋PG组合验收；dev19所选S2已闭环 | H2／H5：基础已交付 |
-| R22 事件／展示／观察 | 耐久 Run 事件／游标／分页、pull 订阅、SSE 编码、只读 CLI、opt-in middleware；受管理HTTP有限分页／断连续接；P3-4 best-effort脱敏审计；高层订阅、2026-11-03本地源码增量策略JSON／TOML声明、opt-in类型化模型文本／显式异步工具JSON、原响应／回执结束事实及观察取消／重连；原生Agent真实Temporal正常／限额／审批期间Worker重启及History重放；2026-11-09只读关闭诊断见[指南](close-diagnostics.md)，本轮所选源码／安装Service及完整轮通过 | 高级组合增量、在途Activity故障、响应／回执独立窗口及真实写／Journal的Service验收；reasoning／工具参数／多模态展示、托管长订阅／SSE／WebSocket；OTel trace/metrics、通用跨Run关联与强制耐久合规审计。展示不得丢失业务证据 | H2／H5／B2：观察与增量子集，原生Agent实际后端追加；完整项开放 |
+| R19 执行模式／后端一致性 | Local 单 Coordinator/SQLite；Temporal 独立 History，原生 Agent/sequence 与显式发布的 Agent-node Graph/Team/Dynamic/嵌套、RAG；scoped Facts/Knowledge 与 opt-in History Sessions／原生顺序及显式高级根／成员外置数据保存；2026-11-09新默认节点有界容量timer见页首，所选源码／安装Service及完整轮通过；开发源码的公共部署准入 v2 可选受管理异步节点，原审批、作用回执和根额度继续由原 History 结算 | 单 Coordinator 多 Process Worker；Temporal 其余环境绑定角色／selector、完整配置／数据迁移、其他受管理 Harness 阶段及直接 Tool/Transform 图节点等组合；2026-11-05无会话executor图及嵌套的源码／准确wheel有限Service与安装验证已通过，原整轮1项夹具失败已由源码／准确安装各8项定向闭环，未重跑整轮、其余组合仍开放；共同能力／故障／升级门禁；Continue-As-New、部署版本及长期容量。PG Facts/Knowledge 不等于 PG ExecutionStore/分布式调度 | H5／C1：分布式子集已交付 |
+| R20 MQ／A2A | memory/SQLite/Redis Streams、Inbox/Outbox、PG 共享回执；开发源码支持原子待确认容量、业务成功后确认及 Outbox 失败投递转移与受控重放；A2A JSON-RPC0.3 文本/数据 polling、async controls；原权威的[运行树分页与续读](http-events.md#follow-a-managed-run-tree)；opt-in RALF HTTP原审批／核验／恢复控制及持久事件游标，Local与普通公有2 Temporal／PG宿主重启子集；dev93显式输入扩展展示公共根Task原问题／ownerTaskId；[A2A 1.0 JSON-RPC](http-events.md#use-the-built-in-10-client) 支持原生上下文、单问题回复、历史及列表；服务端和内置客户端的 [HTTP+JSON 核心操作](http-events.md#通过-httpjson-提供-a2a-10)支持同一 Task | 保留／压缩／失败投递运维与 failover 认证；额外 Broker 按需；A2A 1.0 已有显式范围的 Webhook 推送，跨宿主托管、文件输出、gRPC、跨服务长流程及真实停止约定待交付。跨系统业务去重仍依赖下游支持 | H4／H5：子集已交付 |
+| R21 控制／审批／预算／容量 | 幂等命令与 DAG patch、local policy、固定动作、[拒绝后的模型反馈](managed-tools.md#审批拒绝后的模型反馈)、unknown holds／父子额度；每 Agent 固定决策／上下文／工具Action caps；Temporal timer/审批期限、dev114 Profile/SDK/JSON/TOML 与可替换执行策略工厂；dev93幂等send_input、无预算重置的原输入续接；[A2A 根 Task 的待操作目标与等待](http-run-controls.md#discover-human-controls-across-a-run-tree)；dev115 Local持久Run／审批期限；[scoped Temporal Run 和 Session Turn 的绝对期限](temporal-agent-api.md#set-an-absolute-business-deadline)；dev116 Local全DB／每Scope持久根准入；dev119普通Temporal公共v2准入与安全退休、dev120所选Coding公共v3准入与物理关闭；所选普通Run／图父子、scoped人工证明、原end、公有begin／seal、原Registry根退休及公有原Action强人工证明及原单Coding Run必要取消／恢复容量子集，精确范围见[当前审查](../architecture/reviews/2026-10-16-phase3-control-evidence-audit.md) | 鉴权续接；not-executed/in-progress 核验证据；业务资源别名规范化；真实费用／共享账户；其余独立并发／工作区额度／背压，真实调用未退出仍占容量；其余未选部署Session及Temporal＋PG组合验收；dev19所选S2已闭环 | H2／H5：基础已交付 |
+| R22 事件／展示／观察 | 耐久 Run 事件／游标／分页、pull 订阅、SSE 编码、只读 CLI、opt-in middleware；Local／Temporal [失败链与审批拒绝诊断](agent-api.md#inspect-a-failed-run-after-reconnecting)及[父级验证修订检查](parent-completion.md#查看验证阶段和裁决)；受管理HTTP有限分页／断连续接；[HTTP SSE 原游标续读](http-events.md#follow-a-run-with-server-sent-events)；[远端 SDK 同类型增量](http-events.md#consume-from-the-python-sdk)；[运行树逐 Run 续读](http-events.md#follow-a-managed-run-tree)；[人工停点与游标续读](agent-stream-updates.md#在需要人工处理时暂停观察)；P3-4 best-effort脱敏审计；高层订阅、2026-11-03本地源码增量策略JSON／TOML声明、opt-in类型化模型文本／显式异步工具JSON、原响应／回执结束事实及观察取消／重连；原生Agent真实Temporal正常／限额／审批期间Worker重启及History重放；本机服务已验证 Chat Completions 与 OpenAI Responses 的[工具参数增量](agent-stream-updates.md#观察模型工具参数)和原游标重连；2026-11-09只读关闭诊断见[指南](close-diagnostics.md)，本轮所选源码／安装Service及完整轮通过；当前对齐工作区支持[模型／工具／核验 OpenTelemetry span](middleware-and-events.md#trace-live-invocations-with-opentelemetry)；可选 [Local 持久 Run trace、Temporal Client／Worker 与子 Workflow 传播](middleware-and-events.md#follow-traces-across-approval-and-recovery)；[实际调用、模型 token 和 SDK 等待指标](middleware-and-events.md#export-runtime-metrics)；[按显式 Run 样本统计端到端耗时、状态和 Scope 根准入容量](middleware-and-events.md#sample-run-timing-and-admission-capacity) | 高级组合增量、在途Activity故障、响应／回执独立窗口及真实写／Journal的Service验收；reasoning／其他协议工具参数／多模态展示、长期服务部署与流并发治理、WebSocket；按生命周期阶段拆分耗时、部署全量容量与运行指标、通用跨Run关联与强制耐久合规审计。展示不得丢失业务证据 | H2／H5／B2：观察与增量子集，原生Agent实际后端追加；完整项开放 |
 | R23 Service／交互／作业 | packaged 本地 HTTP/A2A service、owned shutdown、remote CLI、二十八种已验收 wheel starter（含user-input、adapter-contracts、session-contracts、facts-contracts、model-contracts、memory-index） | 统一 Agent Service/sessions/资源库、默认托管／共享池、TUI/Web 基础控制台；渠道／定时／后台／唤醒／索引；完整审批／核验／恢复管理平台（原SDK／HTTP控制入口已有）。现有模板不是完整应用平台 | H5／B1/B2：有限服务已交付 |
 | R24 企业身份／运维 | 宿主认证映射Scope、原资源授权交集、本地授权、版本固定和部分容量保护；P3-4所选双身份越权拒绝／脱敏审计、SQLite工作消息压缩和原封存树下PG冗余效果副本清理，原效果／幂等／停止证明保留；P3-5所选原数据恢复与匹配版本回退子集 | OIDC/企业 actor、通用ACL管理、凭据代理、工作区配额；其余数据保留／迁移／备份／恢复、升级回滚、健康／HA/故障演练、自部署文档和控制面。可信宿主适配不等于完整认证体系 | H5／C2：P3-4最小范围已验收，完整企业目标未交付 |
 | R25 扩展验收／首用 | SDK/API/教程/恢复/发布/贡献文档、wheel starter 和旧新兼容；dev94知识角色v1固定黑盒Suite、独立可编辑外部Source、配置／生命周期／原真实进程恢复子集；dev95 Session core／receipts、独立替换与原保存恢复子集已验收；dev96 Facts core／managed、独立替换及原提炼／受管理恢复子集已验收；dev97 ModelProvider core／tools 和原 Agent／RAG／Plan／Team 配置与恢复子集已验收；dev98原生Facts索引维护默认配置／实际恢复子集已验收；dev99四条参考链路的安装后首用／替换／恢复子集已验收；2026-11-09新增NodeExecutor v1 core读取型检查、CLI与独立参考，所选源码／安装验证通过（完整源码回归通过）；当前基础配置与恢复检查见[基础能力](basic-capabilities.md) | 远程／Temporal Facts 索引及完整生命周期／严格非法输入与其余完整组合；其余模型协议组合与工具等其余角色Suite；Session 严格非法输入和其余完整替换／恢复组合；独立开发者换模型/库/工具/节点；性能／升级矩阵、稳定 API 弃用策略。GitHub a2公开发行／安装已验收；PyPI及外部独立采用未验收。后续维护修复未写入原包 | 横向验收：知识／Session／Facts／模型角色及Node读取型core子集，完整源码回归通过，完整R25未完成 |
-| R26 真实质量／M1／比较 | 冻结 20 案例规划、八案例业务执行器；dev21 真实小试验；独立 response/receipt 窗口和 Worker 故障证据；dev85重复任务摘要与评测边界修复；dev86八类RAG来源oracle及五类库存Plan／Team回执、实际可见引用评分与私有报告；dev99四条有限参考链冻结：单Agent复用同配置dev98的24/24，语义RAG 24/24，最终JSON mode关闭的Plan／Team各15/15；原dev98 Plan／Team各3/15、dev99 JSON mode开启各14/15失败历史保留 | 其他任务／配置的重复业务／规划／记忆／RAG引用质量；M1 20 类原型完整 fixture/评分器；成组窗口／Temporal 契约报告；独立首次采用；同模型/工具/服务的 AgentScope/LangGraph 实现与成绩 | A4／M1／D：有限参考质量已验收，完整验收未完成 |
+| R26 真实质量／M1／比较 | 冻结 20 案例规划、八案例业务执行器；dev21 真实小试验；独立 response/receipt 窗口和 Worker 故障证据；dev85重复任务摘要与评测边界修复；dev86八类RAG来源oracle及五类库存Plan／Team回执、实际可见引用评分与私有报告；dev99四条有限参考链冻结：单Agent复用同配置dev98的24/24，语义RAG 24/24，最终JSON mode关闭的Plan／Team各15/15；原dev98 Plan／Team各3/15、dev99 JSON mode开启各14/15失败历史保留；已有[RELF／LangGraph 本地审批及写效果恢复对照](recovery-comparison.md)，含无去重及查询接口的待核验与人工确认。[写入补偿对照](recovery-comparison.md#本地写入补偿与跨进程核验)覆盖真实进程退出后的审批、核验与账本校验（30/30）；[RELF／AutoGen 多 Agent 本地对照](team-comparison.md)验证离线轮转、模型选人、澄清及正常退出后的跨进程续接（18/18）；[RELF／OpenAI Agents SDK 类型化交接对照](handoff-comparison.md)验证接收范围、非法路由和跨进程审批（30/30）；[主 Agent 调用专家对照](agent-tool-comparison.md)覆盖原增量、类型化专家输入和跨进程原审批（24/24 配对、3/3 独立探针） | 其他任务／配置的重复业务／规划／记忆／RAG引用质量；M1 20 类原型完整 fixture/评分器；成组窗口／Temporal 契约报告；独立首次采用；同真实模型／工具／服务的 AgentScope、LangGraph、AutoGen 和 OpenAI Agents SDK 任务质量对照 | A4／M1／D：有限参考质量已验收，完整验收未完成 |
 
 每层的完成条件都是：公共契约、最小默认、另一实现替换、配置／注入、身份／错误／
 生命周期、安装包场景和必要的真实证据。缺少必需能力应在准入前拒绝。
@@ -326,7 +641,7 @@ flowchart LR
 
 [M1 协议](m1-acceptance.md)仍缺完整真实任务、独立接收窗口成组报告、Temporal
 契约映射及外部采用。单项故障回归已有通过证据；缺成组重复／升级／采用报告时，
-标为验收未完成。当前没有对等 AgentScope/LangGraph 的成绩。
+标为验收未完成。已有[本地 LangGraph 故障恢复对照](recovery-comparison.md)，同一真实模型下的 AgentScope／LangGraph 任务质量仍待比较。
 
 dev25 审计时，127 个 SDK 模块与已测试快照一致；历史回归为 **1902 passed、42 skipped**，安装包契约测试为 **60 passed**，见[H1a 记录](../architecture/reviews/2026-10-08-agent-capability-bindings.md)。
 dev26 已实现 Local 高级编排绑定；修复后完整回归 **1959 passed、42 skipped**，安装包契约 **117 passed**，原生／H1a 实际旧 wheel 升级及新复合发布降级拒绝已验证。验证与独立审查见[H1b 记录](../architecture/reviews/2026-10-08-composite-agent-bindings.md)。未调用真实模型或发布远端。

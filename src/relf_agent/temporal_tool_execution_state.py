@@ -95,7 +95,10 @@ def admit(state, payload):
     allowed = (
         not value["execution_stopped"]
         and state.state not in {"succeeded", "failed", "cancelled"}
-        and state.active_action == action["id"]
+        and (
+            state.active_action == action["id"]
+            or action["id"] in getattr(state, "active_read_tools", ())
+        )
         and action["status"] == "executing"
     )
     value.update(invocation_id=invocation, grant_allowed=allowed)

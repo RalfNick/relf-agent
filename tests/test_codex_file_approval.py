@@ -48,6 +48,9 @@ def test_native_file_approval_keeps_the_original_action_and_connection(tmp_path,
             assert result.wait_reason == "control_available"
             (pending,) = await run.pending()
             assert pending["kind"] == "coding_file_approval"
+            if mode == "bridge_accept":
+                control = await run.wait_for_control(wait_timeout=0)
+                assert control.wait_reason == "control_available" and control.controls == (pending,)
             assert (
                 pending["action_id"] == outer["action_id"] and pending["digest"] != outer["digest"]
             )

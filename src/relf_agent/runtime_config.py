@@ -250,11 +250,14 @@ def load_spec(path):
     if not isinstance(value, dict):
         raise ValidationError("An Agent/Workflow spec must be an object")
     value = dict(value)
-    if value.get("kind") in {"bound_agent", "bound_definition"}:
+    kind = value.get("kind", "agent")
+    if not isinstance(kind, str):
+        raise ValidationError("Spec kind must be a string")
+    if kind in {"bound_agent", "bound_definition"}:
         from .binding_definitions import decode_definition
 
         return decode_definition(value)
-    kind = value.pop("kind", "agent")
+    value.pop("kind", None)
     try:
         if kind == "agent":
             return AgentSpec(**value)

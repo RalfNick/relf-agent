@@ -5,8 +5,11 @@ from .errors import DefinitionMismatch, IdempotencyConflict, ValidationError
 from .governance import TemporalExecutionPolicy
 from .orchestration_types import ChildCall, TeamSelection
 from .planning import PlanningRequest
+from .record_stream import POLICY_KIND, POLICY_NAME, RECORD_STREAM_KINDS, validate_policy_pair
 from .spec_codec import decode_spec
+from .team_state import bind_call, project
 from .temporal_bindings import request_release_digest
+from .temporal_node_protocol import MARKER as WORKFLOW_NODE
 from .temporal_state import (
     TERMINAL,
     TemporalRunState,
@@ -23,8 +26,17 @@ from .workflow import (
     Literal,
     StaticWorkflowCompiler,
     _choices,
-    _resolve,
+    resolve_node_input,
     validate_output,
+)
+from .workflow_compensation import compensation_sources, confirmed_effect, member_write_node
+from .workflow_events import node_transition
+from .workflow_join import (
+    JOIN_FAILURES,
+    JOIN_TERMINAL,
+    admitted_dependencies,
+    alternative_sources,
+    failure_sources,
 )
 
 PARENT_WORKFLOW_NAME = "ralf.temporal.parent.v1"
@@ -47,6 +59,10 @@ class TemporalParentState(TemporalRunState):
             from .temporal_state import validate_request
 
             validate_request(request, manifest)
+        else:
+            from .schema_validation import validate_workflow_input
+
+            validate_workflow_input(request["definition"], request["input"])
         from .temporal_session_state import validate_history
 
         validate_history(request, manifest, scope)
@@ -71,6 +87,23 @@ class TemporalParentState(TemporalRunState):
             raise ValidationError("Distributed nesting depth exhausted")
         self.definition = self.request["definition"]
         self.kind = self.definition["kind"]
+        if self.kind == "dynamic":
+            registration = manifest.get("orchestration", {})
+            planner = registration.get("planners", {}).get(self.definition["planner"], {})
+            verifier = registration.get("verifiers", {}).get(self.definition["verifier"], {})
+            validate_policy_pair(
+                planner.get("identity", {}),
+                verifier.get("identity", {}),
+                self.definition,
+                manifest["tools"],
+                partition_stream=all(
+                    registration.get(role, {}).get(POLICY_NAME, {}).get("identity", {}).get("kind")
+                    == POLICY_KIND
+                    for role in ("planners", "verifiers")
+                ),
+            )
+        self.team_max_steps = self.definition.get("max_steps") if self.kind == "team" else None
+        self.team_shared_state = self.kind == "team" and "state" in self.definition
         self.max_concurrency = self.definition.get("max_concurrency", 1)
         if self.max_concurrency > self.policy.max_concurrency:
             raise ValidationError("Concurrency exceeds execution policy")
@@ -129,6 +162,12 @@ class TemporalParentState(TemporalRunState):
                 self, terminal_state=self.state, reason=self.error or {"code": kind}
             )
         return super()._emit(kind, data, bump=bump)
+
+    def _node_event(self, node_id, state, call=None):
+        if node_id is None or not getattr(self, "stream_node_transitions", False):
+            return {}
+        revision = self.plan_revision if self.kind == "dynamic" else None
+        return {"workflow_nodes": [node_transition(node_id, state, revision=revision, call=call)]}
 
     @property
     def quiescent(self):
@@ -299,7 +338,7 @@ class TemporalParentState(TemporalRunState):
             ),
         }
 
-    def snapshot(self):
+    def snapshot(self, *, include_result=True, include_actions=True):
         from .temporal_user_input import pending as pending_inputs
 
         pending = pending_inputs(self)
@@ -316,16 +355,19 @@ class TemporalParentState(TemporalRunState):
             "run_id": self.run_id,
             "state": self.state,
             "state_revision": self.revision,
-            "result": detached(self.result),
+            "result": detached(self.result) if include_result else None,
             "error": detached(self.error),
             "pending": detached(pending),
-            "actions": detached(self.actions),
+            "actions": detached(self.actions) if include_actions else [],
             "consistency": "authoritative",
         }
 
     def diagnostics(self):
         from .temporal_session_model_history import bundle
 
+        children = detached(self.children)
+        for child in children:
+            child.get("request", {}).pop("vision_images", None)
         return {
             "snapshot": self.snapshot(),
             "manifest": detached(self.manifest),
@@ -372,7 +414,7 @@ class TemporalParentState(TemporalRunState):
                     for c in self.children
                     if not c.get("settled")
                 ),
-                "children": detached(self.children),
+                "children": children,
                 "plan_revision": self.plan_revision,
                 "planning_revision": self.planning_revision,
                 "dag": detached(self.dag),
@@ -452,16 +494,56 @@ class TemporalParentState(TemporalRunState):
     def _adopt_graph(self, graph, proposal=None):
         for node in graph.nodes:
             validate_schema_references(node.output_schema)
-        validate_schema_references(graph.to_dict()["output_schema"])
+        graph_value = graph.to_dict()
+        validate_schema_references(graph_value["output_schema"])
+        validate_schema_references(graph_value.get("state", {}).get("schema"))
+        plan = StaticWorkflowCompiler().compile(graph).to_dict()
+        from .workflow_checkpoint import archive_temporal
+
+        archive_temporal(self, "patch")
         self.plan_revision += 1
         self.planning_conclusion = None
         self.dag = {
-            "plan": StaticWorkflowCompiler().compile(graph).to_dict(),
+            "plan": plan,
             "nodes": {node.id: {"state": "pending"} for node in graph.nodes},
             "proposal": proposal,
         }
         self.stage = "execute"
         self._emit("plan_revision_adopted", {"plan_revision": self.plan_revision})
+
+    def _proposal_graph(self, proposal):
+        proposal.validate_quorum(self.definition["members"], self.manifest["tools"])
+        proposal.validate_failure_routes(self.definition["members"], self.manifest["tools"])
+        return proposal.graph(
+            state=self.definition.get("state"),
+            max_concurrency=self.max_concurrency,
+            members=self.definition["members"],
+            tools=self.manifest["tools"],
+        )
+
+    def team_projection(self):
+        if not self.children_quiescent:
+            raise ValidationError("Original Team children still own execution capacity")
+        return project(
+            self.definition,
+            (
+                (call["member"], call["adopted_result"])
+                for call in self.children
+                if call["state"] == "succeeded" and call.get("role") != "verifier"
+            ),
+        )
+
+    def team_turns(self, completed):
+        from .team_state import recent_turns
+
+        return recent_turns(
+            self.definition,
+            [
+                (call["call_id"], call["member"], call["adopted_result"])
+                for call in completed
+                if call.get("role") != "verifier"
+            ],
+        )
 
     def accept_selection(self, value):
         from .temporal_coding_composition_state import orchestration_enabled
@@ -483,16 +565,32 @@ class TemporalParentState(TemporalRunState):
             self.selections += 1
             if self.selections > self.policy.max_children + 1:
                 raise ValidationError("Team selection limit exceeded")
+            state_snapshot = self.team_projection()[0] if self.team_shared_state else None
             if selection.done:
                 if not self.children_quiescent:
                     raise ValidationError("Children still hold execution capacity")
-                self._complete_parent(selection.result)
+                result = selection.result
+                if state_snapshot is not None:
+                    result = {"result": result, "state": state_snapshot}
+                self._complete_parent(result)
                 return
+            if self.team_max_steps is not None and len(self.children) + len(selection.calls) > min(
+                self.team_max_steps, self.policy.max_children
+            ):
+                raise ValidationError("The proposal exceeds the remaining child step limit")
+            if self.team_shared_state and self.team_max_steps is None:
+                selected = {call["member"] for call in selection.calls}
+                if len(selected) != len(selection.calls) or selected.intersection(
+                    child["member"] for child in self.children
+                ):
+                    raise ValidationError("A Team member cannot be delegated twice")
             for call in selection.calls:
                 if call["member"] not in self.definition["members"]:
                     raise ValidationError("Unknown team member")
-                if self.parent_completion_enabled and any(
-                    c["member"] == call["member"] for c in self.children
+                if (
+                    self.parent_completion_enabled
+                    and self.team_max_steps is None
+                    and any(c["member"] == call["member"] for c in self.children)
                 ):
                     raise ValidationError("Checked Team business member cannot execute twice")
                 prior = next((c for c in self.children if c["call_id"] == call["id"]), None)
@@ -502,11 +600,28 @@ class TemporalParentState(TemporalRunState):
                     raise ValidationError("Completed child cannot be dispatched again")
             if len({c["id"] for c in selection.calls}) != len(selection.calls):
                 raise ValidationError("Duplicate child selection identity")
-            if self.parent_completion_enabled and len(
-                {c["member"] for c in selection.calls}
-            ) != len(selection.calls):
+            if (
+                self.parent_completion_enabled
+                and self.team_max_steps is None
+                and len({c["member"] for c in selection.calls}) != len(selection.calls)
+            ):
                 raise ValidationError("Checked Team cannot select duplicate business members")
-            self.queue = selection.calls
+            calls = selection.calls
+            if state_snapshot is not None:
+                receipts = None
+                if self.definition.get("state_reducer_members"):
+                    receipts = {
+                        child["call_id"]: (child["member"], child["adopted_result"])
+                        for child in self.children
+                        if child["state"] == "succeeded"
+                        and child.get("settled")
+                        and child.get("role") != "verifier"
+                    }
+                calls = [
+                    bind_call(self.definition, call, state_snapshot, receipts=receipts)
+                    for call in calls
+                ]
+            self.queue = calls
             self.stage = "execute"
         elif value.get("status") in {"refused", "needs_input"}:
             from .dag_planning import PlanningConclusion
@@ -547,7 +662,7 @@ class TemporalParentState(TemporalRunState):
             ) - len(self.children):
                 raise ValidationError("Plan exceeds remaining child limit")
             self._emit("plan_proposal_received", {"proposal": proposal.to_dict()})
-            self._adopt_graph(proposal.graph(), proposal.to_dict())
+            self._adopt_graph(self._proposal_graph(proposal), proposal.to_dict())
         self.state = "running"
         self._emit("selection_adopted")
 
@@ -562,6 +677,21 @@ class TemporalParentState(TemporalRunState):
 
     def _project_call_request(self, call, cap, *, verifier=False):
         """Project the actual declared member before any child cap admission."""
+        include_images = False
+        if verifier:
+            registration = self.manifest["parent_completion_policies"][
+                self.definition["completion_policy"]
+            ]
+            if "effective_executor_release" in registration:
+                definition = registration["effective_executor_release"]["definition"]
+                request = submission_request(decode_spec(definition), call.input, budget=cap)
+                observer = self.request.get("session_turn", self.request.get("session_observer"))
+                if observer is not None:
+                    request.update(
+                        session_history=[],
+                        session_observer={"coordinator_id": observer["coordinator_id"]},
+                    )
+                return request
         if call.member in {"@planner", "@verifier"}:
             member = decode_spec(self._member(call.member))
         elif self.kind == "graph":
@@ -570,16 +700,25 @@ class TemporalParentState(TemporalRunState):
                 for node in [GraphNode.from_dict(n) for n in self.dag["plan"]["nodes"]]
                 if node.id == call.member
             )
-            from .workflow_executors import is_alias
+            from .temporal_node_protocol import child_request, graph_tool_child
 
-            if is_alias(node.tool) and self.manifest.get("workflow_node_protocol") == 1:
-                from .temporal_node_protocol import child_request
-
+            if self.manifest.get("workflow_node_protocol") == 1 and graph_tool_child(
+                node.tool, self.manifest
+            ):
                 return child_request(self, node, call.input, cap)
             member = node.agent
+            include_images = node.include_images
         else:
             member = decode_spec(self._member(call.member))
+            include_images = call.member in self.definition.get("image_members", ())
         request = submission_request(member, call.input, budget=cap)
+        from .schema_validation import validate_workflow_input
+
+        validate_workflow_input(request["definition"], request["input"])
+        if include_images and "vision_images" in self.request:
+            if self.kind == "graph" and call.input != self.request["input"]:
+                raise ValidationError("Image recipient requires the original Graph Workflow input")
+            request["vision_images"] = detached(self.request["vision_images"])
         if verifier:
             request["agent_bindings"] = detached(
                 self.manifest["parent_completion_policies"][self.definition["completion_policy"]][
@@ -594,6 +733,16 @@ class TemporalParentState(TemporalRunState):
         from .temporal_coding_composition_state import coding_runner_keys
 
         return coding_runner_keys(self._project_call_request(call, self.child_cap), self.manifest)
+
+    @property
+    def child_limit(self):
+        limit = self.definition.get("max_steps", 256)
+        if self.team_max_steps is not None and self.parent_completion_enabled:
+            registration = self.manifest["parent_completion_policies"][
+                self.definition["completion_policy"]
+            ]
+            limit += int(registration["stage_registration"] is not None)
+        return min(self.policy.max_children, limit)
 
     def delegate(self, call, *, graph_node=None, verifier=False):
         from .temporal_deployment_release_state import check_unsealed
@@ -626,7 +775,11 @@ class TemporalParentState(TemporalRunState):
             raise ValidationError("Verifier child requires original parent policy intent")
         if call.member == "@verifier" and not verifier:
             raise ValidationError("Ordinary callers cannot select parent verifier")
-        limit = min(self.policy.max_children, self.definition.get("max_steps", 256))
+        limit = (
+            self.child_limit
+            if verifier
+            else min(self.policy.max_children, self.definition.get("max_steps", 256))
+        )
         if len(self.children) >= limit:
             raise ValidationError("Child limit exceeded")
         cap = (
@@ -641,10 +794,10 @@ class TemporalParentState(TemporalRunState):
             and self.kind == "graph"
             and self.manifest.get("workflow_node_protocol") == 1
         ):
-            from .workflow_executors import is_alias
+            from .temporal_node_protocol import graph_tool_child
 
             node = next(n for n in self.dag["plan"]["nodes"] if n["id"] == call.member)
-            if is_alias(node.get("tool")):
+            if graph_tool_child(node.get("tool"), self.manifest):
                 cap = self.manifest["tools"][node["tool"]]["cost"]
         if cap > self.budget["remaining"]:
             raise ValidationError("Parent budget cannot reserve child cap")
@@ -660,7 +813,9 @@ class TemporalParentState(TemporalRunState):
             return detached(prior)
         command_id = "ralf-child:" + digest([self.scope, self.run_id, identity])
         request = self._project_call_request(call, cap, verifier=verifier)
-        if "session_lineage" in self.request:
+        from .temporal_node_protocol import is_node_request
+
+        if "session_lineage" in self.request and not is_node_request(request):
             from .temporal_session_tree import project_lineage
 
             request["session_lineage"] = project_lineage(
@@ -730,7 +885,12 @@ class TemporalParentState(TemporalRunState):
             self.dag["nodes"][graph_node].update(state="running", call_id=identity)
         self._emit(
             "child_intent_recorded",
-            {"call_id": identity, "run_id": entry["run_id"], "cap": cap},
+            {
+                "call_id": identity,
+                "run_id": entry["run_id"],
+                "cap": cap,
+                **self._node_event(graph_node, "scheduled", entry),
+            },
         )
         return detached(entry)
 
@@ -780,7 +940,9 @@ class TemporalParentState(TemporalRunState):
                 )
                 for name in skipped:
                     self.dag["nodes"][name] = {"state": "skipped"}
-                    self._emit("dag_node_skipped", {"node": name})
+                    self._emit(
+                        "dag_node_skipped", {"node": name, **self._node_event(name, "skipped")}
+                    )
                 occupied = set(occupied_runner_keys(self)) if resource_aware else set()
                 for node in ready:
                     if slots <= 0:
@@ -792,7 +954,7 @@ class TemporalParentState(TemporalRunState):
                         else next(
                             n["member"] for n in self.dag["proposal"]["nodes"] if n["id"] == node.id
                         ),
-                        _resolve(node.input, self.request["input"], settled),
+                        resolve_node_input(node, self.request["input"], settled, plan),
                     )
                     resources = frozenset()
                     if resource_aware:
@@ -800,14 +962,16 @@ class TemporalParentState(TemporalRunState):
                         if resources & occupied:
                             continue
                     self.delegate(call, graph_node=node.id)
+                    if node.min_successes is not None:
+                        self.dag["nodes"][node.id]["joined"] = admitted_dependencies(
+                            node.to_dict(), settled
+                        )
                     occupied.update(resources)
                     slots -= 1
                 if (
                     not ready
                     and not pending
-                    and all(
-                        n["state"] in {"completed", "skipped"} for n in self.dag["nodes"].values()
-                    )
+                    and all(n["state"] in JOIN_TERMINAL for n in self.dag["nodes"].values())
                 ):
                     if self.kind == "graph":
                         self._complete_parent(result)
@@ -842,6 +1006,55 @@ class TemporalParentState(TemporalRunState):
             call["started"] = True
             self._emit("child_started", {"run_id": run_id})
 
+    def _routes_dag_output_failure(self, node_id):
+        plan = self.dag["plan"]
+        if getattr(self, "settled_node_output_routes", False):
+            return plan["schema_version"] in (5, 6) and node_id in alternative_sources(
+                plan["nodes"]
+            )
+        return (
+            self.kind == "dynamic"
+            and plan["schema_version"] == 6
+            and node_id in failure_sources(plan["nodes"])
+        )
+
+    def _confirmed_compensation_effect(self, declared, call, result):
+        if self.kind == "graph":
+            return confirmed_effect(
+                declared.to_dict(), call["run_id"], call["snapshot"]["actions"], result
+            )
+        # A dynamic member is an original single-node Graph child. Its one
+        # Native ToolAction is carried by the settled graph observation.
+        original = member_write_node(self._member(call["member"]))
+        flow = call["observed_flow"]
+        children = flow["children"]
+        if flow["kind"] != "graph" or len(children) != 1:
+            raise ValidationError("Compensation source lost its single write child")
+        (write,) = children
+        settled = flow["dag"]["nodes"][original["id"]]
+        request = write["request"]
+        origin = request[WORKFLOW_NODE]
+        snapshot = write["snapshot"]
+        if (
+            settled["state"] != "completed"
+            or settled["call_id"] != write["id"]
+            or write["settled"] is not True
+            or write["state"] != "succeeded"
+            or snapshot["state"] != "succeeded"
+            or snapshot["run_id"] != write["run_id"]
+            or write["run_id"] != origin["run_id"]
+            or origin["scope"] != self.scope
+            or origin["parent_run_id"] != call["run_id"]
+            or origin["parent_release_digest"] != call["observed_release_digest"]
+            or origin["node_id"] != original["id"]
+            or request["definition"]["steps"][0]["tool"] != declared.tool
+            or write["observed_release_digest"] != request_release_digest(request, self.manifest)
+        ):
+            raise ValidationError("Compensation source lost its original settled write evidence")
+        return confirmed_effect(
+            declared.to_dict(), origin["run_id"], snapshot["actions"], settled["result"]
+        )
+
     def _adopt_child_result(self, call):
         """Promote one original settled result after its selected physical stop."""
         from .temporal_coding_composition_state import (
@@ -870,20 +1083,48 @@ class TemporalParentState(TemporalRunState):
         if current and self.kind == "dynamic" and node is None:
             return
         result = call.get("snapshot", {}).get("result")
+        node_event = {}
         if node is not None:
             declared = next(
                 n
                 for n in [GraphNode.from_dict(n) for n in self.dag["plan"]["nodes"]]
                 if self.dag["nodes"][n.id] is node
             )
-            result = validate_output(result, declared.output_schema)
-        if current:
+            routed = self._routes_dag_output_failure(declared.id)
+            if routed and node["state"] in {"failed", "completed"}:
+                return
+            try:
+                result = validate_output(result, declared.output_schema)
+            except ValidationError as error:
+                if not routed:
+                    raise
+                node.update(state="failed", failure={"node_id": declared.id, "code": error.code})
+                return self._node_event(declared.id, "failed", call)
+        if (
+            current
+            or self.team_shared_state
+            or (self.dag and self.dag["plan"]["schema_version"] in (5, 6))
+        ):
             # Later diagnostics still update financial/physical evidence, but
             # cannot rewrite the original result already used by this parent.
             if "adopted_result" not in call:
                 call["adopted_result"] = detached(result)
             result = call["adopted_result"]
         if node is not None:
+            if node["state"] != "completed":
+                node_event = self._node_event(declared.id, "completed", call)
+            if self.dag["plan"]["schema_version"] in (5, 6) and node["state"] != "completed":
+                node["completion_order"] = 1 + sum(
+                    item["state"] == "completed" for item in self.dag["nodes"].values()
+                )
+            if (
+                node["state"] != "completed"
+                and self.dag["plan"]["schema_version"] == 6
+                and declared.id in compensation_sources(self.dag["plan"]["nodes"])
+            ):
+                node["confirmed_effect"] = self._confirmed_compensation_effect(
+                    declared, call, result
+                )
             node.update(state="completed", result=detached(result))
         latest = next(
             (
@@ -894,8 +1135,17 @@ class TemporalParentState(TemporalRunState):
             ),
             None,
         )
+        if self.team_max_steps is not None:
+            # Only the newest settled visit may supply the member's result.
+            # Subsequent observations of an older visit cannot change selection.
+            if latest is not call:
+                return
+            if "adopted_result" not in call:
+                call["adopted_result"] = detached(result)
+            result = call["adopted_result"]
         if not current or latest is call:
             self.results[call["member"]] = detached(result)
+        return node_event
 
     def observe(self, run_id, value):
         from .temporal_coding_composition_state import orchestration_enabled
@@ -1004,7 +1254,9 @@ class TemporalParentState(TemporalRunState):
                         for n in [GraphNode.from_dict(n) for n in self.dag["plan"]["nodes"]]
                         if self.dag["nodes"][n.id] is node
                     )
-                    validate_output(snapshot["result"], declared.output_schema)
+                    # Routed schema failures are adopted after child settlement.
+                    if not self._routes_dag_output_failure(declared.id):
+                        validate_output(snapshot["result"], declared.output_schema)
             call.update(
                 **native,
                 snapshot=detached(snapshot),
@@ -1028,7 +1280,32 @@ class TemporalParentState(TemporalRunState):
                 and not snapshot["pending"]
             ):
                 call["settled"] = True
-            self._adopt_child_result(call)
+            node_event = self._adopt_child_result(call) or {}
+            alternative = None
+            if self.dag and self.dag["plan"]["schema_version"] in (5, 6):
+                alternative = next(
+                    (
+                        name
+                        for name in alternative_sources(self.dag["plan"]["nodes"])
+                        if self.dag["nodes"][name].get("call_id") == call["id"]
+                    ),
+                    None,
+                )
+            alternative_failure = (
+                alternative is not None
+                and call["state"] == "failed"
+                and not call["uncertain"]
+                and (snapshot.get("error") or {}).get("code") in JOIN_FAILURES
+            )
+            if alternative_failure and call["settled"]:
+                node = self.dag["nodes"][alternative]
+                if node["state"] != "failed":
+                    node_event = self._node_event(alternative, "failed", call)
+                node["state"] = "failed"
+                if alternative in failure_sources(self.dag["plan"]["nodes"]):
+                    node["failure"] = {"node_id": alternative, "code": snapshot["error"]["code"]}
+                if self.kind == "dynamic":
+                    call["tolerated_failure"] = True
             if call.get("role") == "verifier":
                 from .temporal_parent_completion_state import observe_verifier
 
@@ -1041,7 +1318,9 @@ class TemporalParentState(TemporalRunState):
                     or call["planning_revision"] == self.planning_revision
                 )
             ):
-                if call["state"] in {"failed", "cancelled"}:
+                if call["state"] in {"failed", "cancelled"} and not (
+                    alternative_failure or call.get("tolerated_failure")
+                ):
                     self.state, self.error = (
                         "failed",
                         {"code": "child_run_failed", "run_id": run_id},
@@ -1071,7 +1350,12 @@ class TemporalParentState(TemporalRunState):
                     self.state = "running"
             self._emit(
                 "child_observed",
-                {"run_id": run_id, "state": call["state"], "settled": call["settled"]},
+                {
+                    "run_id": run_id,
+                    "state": call["state"],
+                    "settled": call["settled"],
+                    **node_event,
+                },
             )
         except (KeyError, TypeError, StopIteration) as exc:
             raise ValidationError("Malformed child observation") from exc
@@ -1079,6 +1363,16 @@ class TemporalParentState(TemporalRunState):
     def patch(self, value, expected_revision):
         from .temporal_coding_composition_state import enabled, orchestration_enabled
 
+        if (
+            self.kind == "dynamic"
+            and self.manifest.get("orchestration", {})
+            .get("planners", {})
+            .get(self.definition["planner"], {})
+            .get("identity", {})
+            .get("kind")
+            in RECORD_STREAM_KINDS
+        ):
+            raise ValidationError("Record stream pages do not accept external plan patches")
         if enabled(self.manifest) and (
             not orchestration_enabled(self.manifest) or self.kind != "dynamic"
         ):
@@ -1089,7 +1383,12 @@ class TemporalParentState(TemporalRunState):
             or self.dag is None
             or self.state in TERMINAL
             or getattr(self, "composition_stop_intent", None) is not None
-            or self.parent_completion_enabled
+            or (
+                self.parent_completion_enabled
+                or "state" in self.definition
+                or self.dag["plan"]["schema_version"] in (5, 6)
+                or getattr(self, "dag_completion_frozen", False)
+            )
             and self.stage != "execute"
         ):
             raise ValidationError("Only active DAG parents accept patches")
@@ -1099,9 +1398,15 @@ class TemporalParentState(TemporalRunState):
         proposal.validate_members(self.definition["members"])
         old = {n["id"]: n for n in self.dag["proposal"]["nodes"]}
         new = {n["id"]: n for n in proposal.nodes}
-        for name, node in self.dag["nodes"].items():
-            if node["state"] != "pending" and new.get(name) != old[name]:
-                raise ValidationError("Patch changes a dispatched or settled node")
+        frozen = {name for name, node in self.dag["nodes"].items() if node["state"] != "pending"}
+        if any(new.get(name) != old[name] for name in frozen):
+            raise ValidationError("Patch changes a dispatched or settled node")
+        proposal.validate_quorum_patch(self.dag["proposal"], frozen)
+        proposal.validate_failure_patch(self.dag["proposal"], frozen)
+        proposal.validate_compensation_patch(self.dag["proposal"], frozen)
+        graph_state = self.definition.get("state")
+        if graph_state is not None:
+            proposal.validate_writer_order(self.dag["proposal"], frozen)
         if len(proposal.nodes) > self.definition["max_steps"]:
             raise ValidationError("Patched DAG too large")
         pending = sum(
@@ -1114,7 +1419,7 @@ class TemporalParentState(TemporalRunState):
         ):
             raise ValidationError("Patched DAG exceeds remaining children")
         prior = self.dag["nodes"]
-        self._adopt_graph(proposal.graph(), proposal.to_dict())
+        self._adopt_graph(self._proposal_graph(proposal), proposal.to_dict())
         for name, node in prior.items():
             if node["state"] != "pending":
                 self.dag["nodes"][name] = node
@@ -1155,6 +1460,7 @@ class TemporalParentState(TemporalRunState):
                 "child_budget": self.child_cap,
                 "parent_budget": self.budget,
                 "remaining_depth": self.policy.max_depth - self.depth - 1,
+                **({"graph_state": self.definition["state"]} if "state" in self.definition else {}),
             },
             **(
                 {"verification_feedback": self.verification_feedback}
@@ -1181,6 +1487,9 @@ class TemporalParentState(TemporalRunState):
             if self.planning_revision + 1 >= self.definition["max_revisions"]:
                 self.state, self.error = "failed", {"code": "plan_revision_limit"}
             else:
+                from .workflow_checkpoint import archive_temporal
+
+                archive_temporal(self, "replan")
                 self.planning_revision += 1
                 self.verification_feedback = None
                 self.planning_conclusion = None

@@ -5,6 +5,7 @@ import re
 
 from .model_continuation import ModelContinuation
 from .model_protocol import json_object, response, token_count
+from .responses_codec import input_content
 from .types import ToolCall, digest
 
 PROTOCOL = "openai-responses-reasoning-v1"
@@ -262,7 +263,7 @@ def input_items(messages, identity, *, tools):
                 {"type": "function_call_output", "call_id": call_id, "output": message["content"]}
             )
         elif role != "assistant":
-            native.append(copy.deepcopy(message))
+            native.append({"role": role, "content": input_content(message["content"])})
         else:
             calls = _history_calls(message.get("tool_calls", []))
             response(message.get("content"), calls)

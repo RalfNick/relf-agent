@@ -441,7 +441,7 @@ class TemporalRuntimeAssembly:
         self._client, self._queue = client, task_queue
 
     async def start_worker(self, client, *, task_queue, **options):
-        from .temporal import build_temporal_worker
+        from .temporal_worker_entry import build_temporal_worker
 
         self._open()
         if asyncio.get_running_loop() is not self._loop:

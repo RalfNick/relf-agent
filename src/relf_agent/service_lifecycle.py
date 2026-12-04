@@ -12,7 +12,7 @@ from .task_controls import TaskControlBridge
 
 
 class LocalA2AService:
-    """Own a local Engine/Inbox only after successful construction.
+    """Own a local Engine/Inbox and an optional managed dispatcher.
 
     Host callbacks supply trusted authentication. Queued/recovering Runs are
     driven on this Engine's coordinator loop; shutdown stops dispatch, waits for
@@ -20,7 +20,13 @@ class LocalA2AService:
     does not host async remote authorities or start an ASGI server implicitly.
     """
 
-    def __init__(self, *, engine, inbox, **application_options):
+    def __init__(
+        self, *, engine, inbox, task_push=None, manage_task_push=False, **application_options
+    ):
+        if type(manage_task_push) is not bool or (manage_task_push and task_push is None):
+            raise ValidationError(
+                "Managed push requires an explicit dispatcher and boolean ownership"
+            )
         validate_engine(engine)
         validate_inbox(inbox)
         self._engine, self._inbox = engine, inbox
@@ -33,9 +39,13 @@ class LocalA2AService:
         self._close_task = None
         self._loop = None
         self._stop_nonce = uuid.uuid4().hex
+        self._owned_push = task_push if manage_task_push else None
+        self._push_task = None
+        self._push_stop = asyncio.Event()
         self.application = A2AApplication(
             engine_for_scope=lambda scope: engine,
             inbox=inbox,
+            task_push=task_push,
             wakeup=self.wakeup,
             recovery_wakeup=self.recovery_wakeup,
             **application_options,
@@ -55,6 +65,22 @@ class LocalA2AService:
             self._loop = loop
         elif self._loop is not loop:
             raise ValidationError("Local service lifecycle must use its coordinator loop")
+
+    async def start(self):
+        """Start optional managed dispatch on this service's coordinator loop."""
+        self._check_loop()
+        if self._closing:
+            raise ValidationError("Local service is closing")
+        if self._owned_push is not None and self._push_task is None:
+            self._owned_push._open()
+            self._push_task = asyncio.create_task(
+                self._owned_push.run(self.application, stop_event=self._push_stop)
+            )
+            self._push_task.add_done_callback(self._observe_push_exit)
+
+    def _observe_push_exit(self, task):
+        if not task.cancelled() and task.exception() is not None:
+            self._errors.append({"code": "push_dispatch_failed"})
 
     async def wakeup(self, scope, run_id):
         await self._wakeup(scope, run_id, recovery=False)
@@ -146,6 +172,12 @@ class LocalA2AService:
         task.add_done_callback(finished)
 
     async def _close(self):
+        if self._owned_push is not None:
+            self._push_stop.set()
+            if self._push_task is not None:
+                await asyncio.gather(self._push_task, return_exceptions=True)
+            await self._owned_push.aclose()
+            self._owned_push = None
         if not self._engine_closed:
             active = tuple(self._active.items())
             for run_id, _ in active:
@@ -178,7 +210,7 @@ class LocalA2AService:
 
     async def aclose(self):
         self._check_loop()
-        if asyncio.current_task() is self._close_task:
+        if asyncio.current_task() in (self._close_task, self._push_task):
             raise ValidationError("Local service close cannot reenter itself")
         if self._closed:
             return
@@ -196,6 +228,13 @@ class LocalA2AService:
             while True:
                 event = await receive()
                 if event["type"] == "lifespan.startup":
+                    try:
+                        await self.start()
+                    except Exception:
+                        await send(
+                            {"type": "lifespan.startup.failed", "message": "Service start failed"}
+                        )
+                        return
                     await send({"type": "lifespan.startup.complete"})
                 elif event["type"] == "lifespan.shutdown":
                     try:

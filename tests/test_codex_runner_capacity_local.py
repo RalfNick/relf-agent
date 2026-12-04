@@ -20,18 +20,8 @@ FIRST_TASK = "first physical task"
 
 
 def native_barrier(tmp_path):
-    cli = native_fixture(tmp_path)
+    cli = native_fixture(tmp_path, barrier_task=FIRST_TASK)
     source = cli.read_text()
-    original = "   else:\n    if mode!='empty':"
-    assert source.count(original) == 1
-    replacement = """   else:
-    if message['params']['input'][0]['text']=='first physical task':
-     (root/'first-turn-entered').write_text(str(os.getpid()))
-     deadline=time.monotonic()+8
-     while not (root/'first-turn-release').exists() and time.monotonic()<deadline:time.sleep(.005)
-     assert (root/'first-turn-release').exists(), 'Original Turn barrier exceeded its bound'
-    if mode!='empty':"""
-    source = source.replace(original, replacement)
     # The second actual CREATE must observe the first original object retired
     # and its real attached native peer reaped before new physical admission.
     create = "if a[0]=='create':"

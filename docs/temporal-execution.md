@@ -85,6 +85,61 @@ Runner 绑定和 owned 停止／关闭。PG／History 固定 readonly 配置 bin
 专用原生认证和真实 Coding 任务质量继续开放，最终证据见
 [本批登记](../architecture/reviews/2026-10-14-temporal-coding-delegation.md)。
 
+## Temporal Agent 同轮并发读取
+
+在原生 Temporal Agent 的执行策略中显式指定 `max_parallel_read_tools`。
+顺序 Workflow 的每个 Agent 步骤也可使用同一配置，包含在 scoped Session 中
+提交的 Turn。每一批读取限当前步骤，前一步的结果采纳及审批完成后才开始下一步。
+工具通过 `ToolSpec.config` 或 `register_function(..., config=...)` 声明
+`{"relf_parallel_safe": True}`，并使用普通异步只读 Python handler。
+SDK 使用 `TemporalExecutionPolicy(max_parallel_read_tools=2)`。Profile
+可以使用现有的 `bounded` 工厂。
+
+```toml
+[profiles.components.execution_policy]
+adapter = "bounded"
+
+[profiles.components.execution_policy.config]
+max_parallel_read_tools = 2
+```
+
+上限为 1–32，默认 1。支持的 release 会公布 `parallel_read_tools`，
+并沿既有 Tool owner 保存每次派发许可和实际结束证明。
+同一批按模型原调用顺序采纳，已经收到的后序结果可在原 History 中等待
+前序未知结果核验。调用 `reconcile` 时先处理最早未解决的读取。
+取消回执接受后，通过 `diagnostics.workflow["remote_stop_confirmed"]`
+观察原 handler 是否实际结束。
+
+默认 Tool owner 的槽位由同一 Worker 上的 Run 共享。容量满时，原 History
+验证未启动证明后在原 Activity 总期限内等待，并保持同一 Action、Attempt、
+效果键和预算预留。仅未启动的传输可再次派发，已收到的后序结果继续按原
+调用顺序采纳。取消等待中的 Action 不启动 handler，并结算未使用额度。
+使用旧并发 Release 恢复原 Run 时，可显式装配原
+`ToolExecutionOwner(version="parallel-reads-1", max_calls=原并发上限)`。
+
+scoped 原生 Agent 使用内置 Python 执行器时，可把并发读取和审批写入放进
+同一轮调用。写入继续使用现有的 PostgreSQL EffectJournal 配置。
+
+```toml
+[profiles.components.effect_journal]
+adapter = "postgres"
+
+[profiles.components.effect_journal.config]
+dsn_env = "RELF_EFFECT_JOURNAL_DSN"
+backend_id = "business-effects"
+```
+
+两条读取可同时运行，各自的 PostgreSQL 日志事务通过原连接锁管理。
+需要审批的写入仍按原调用顺序等待批准，采用原效果键核验，同一动作的重复
+批准复用原回执。
+自定义 EffectJournal、ToolSource、自定义授权、自定义执行器及公共部署
+沿其原调度执行。此设置形成新 release。延续旧 Run 时仍使用其原 release
+和 task queue。
+
+顺序 Workflow 在原 History 中记录启用并发读取的补丁。升级前已运行的
+Workflow 按原串行规则回放；新 Run 需要支持此补丁的 Worker。
+Session Turn 取消后仍占用会话，直到原读取实际结束，额度和回执结算完成。
+
 ## External effects
 
 Write tools require an EffectJournal. The default
@@ -102,11 +157,18 @@ Workflow History adopts evidence and acknowledges the journal. Received evidence
 alone cannot clear the guard. Cancellation stops new dispatch; late observations
 remain evidence and cannot replace a cancelled terminal result.
 
-History persists model/tool evidence before decision/result adoption. History can
-be downloaded from the Client and checked with
-`replay_temporal_history(history, namespace=client.namespace)`. Preserve the original
-namespace: execution-end and other scoped proofs intentionally refuse a different
-namespace, including the SDK Replayer's default test namespace.
+History persists model/tool evidence before decision/result adoption. Download it
+from the Client and use the package-level replay entry point, which selects the
+implementation registered for the recorded Workflow type.
+
+```python
+from relf_agent import replay_temporal_history
+
+history = await handle.fetch_history()
+await replay_temporal_history(history, namespace=client.namespace)
+```
+
+Preserve the original namespace. Execution-end and other scoped proofs require it.
 Real worker kills after external commit, lost-receipt reconciliation and repeat
 controls are acceptance probes. They establish these tested boundaries, not
 arbitrary external exactly-once execution.

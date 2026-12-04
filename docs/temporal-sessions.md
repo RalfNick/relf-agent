@@ -81,7 +81,13 @@ Session RunRef 使用实际 Namespace UUID 生成的 locator。
 在 Context／模型／工具前因完整发布不匹配拒绝执行。此为 Worker 派发边界，不能称旧纯状态主动拒绝。
 同一 Runtime 内更换实际 Client／Scope／Namespace 或在 await 后漂移，明确拒绝。
 
+开发源码的普通和部署准入 History Session 可显式启用自定义异步 Workflow 节点。
+[装配与恢复](temporal-managed-nodes.md#在-history-session-中运行节点)
+
 ## 串行 Turn、观察与关闭
+
+普通 Session 支持 Agent 与编排的[持久图片 Turn](vision-inputs.md#在-session-提交图片)。
+编排图片 Turn 需要显式启用对应 Release。恢复沿用原 Run 和审批回执，后续 Turn 使用文字会话历史。
 
 忙碌时新输入抛 `SessionBusy`，带耐久拒绝回执与原 RunRef；不分配第二个 Turn。
 审批、核验、未知效果、预算 hold、未确认静默和 deferred journal ACK 均保留占用。
@@ -123,8 +129,47 @@ rebound = await session.rebind(
 只在空闲接受 CAS；历史回执、旧 Run 与 Conversation 保持。
 旧 Ref 可查询及重放原命令，新输入则拒绝；使用返回的新 Ref 继续。
 不能用 rebind 改 SessionKey、导入另一 Turn 或迁移历史。
+
+新建 Session 或空闲重绑时，内置 `HandoffTeam` 的接收方 Schema 引用会在固定新绑定前校验，且覆盖嵌套团队。失败返回带接收成员名的 `ValidationError`。重试已受理的绑定命令会取回原回执。普通 Session 的重绑通过 Registry 登记命令后，由 Session Worker 校验新 Update。修正声明后使用新的 `command_id`。部署 Session 在登记新绑定命令前完成这项校验，可用原命令 ID 提交修正后的声明。
+
 模型派发前经原 History 许可，Scope／Run／Action／release／请求摘要均固定；
 普通 Knowledge 异步复验期间取消也在来源读取返回后阻止 Provider 调用。
+
+## 为 Turn 设置绝对业务期限
+
+普通 scoped History Session、普通公共部署 Session 和公共 Coding Session 支持 Turn 期限。
+绑定原生 Agent、顺序 Workflow、图、Team 或动态 DAG 时，可调用
+`session.submit()` 或 `session.run()` 并指定 `deadline_at`。使用
+`build_temporal_worker()` 启动原队列的兼容 Worker。Temporal SDK 需支持 Worker 插件。
+
+```python
+from time import time
+
+cutoff = time() + 300
+run = await session.submit("核对订单", command_id="order-turn-42", deadline_at=cutoff)
+observation = await run.wait(wait_timeout=2)
+```
+
+保存绝对 UTC 秒和命令 ID。重连时重用两者，可取得原 Turn 和回执。改动或省略
+原截止时间会产生幂等冲突。宿主配置的更短期限仍然生效。Worker 更换后，原子
+Run 从 History 恢复时间和审批。已经过期的 Turn 可返回回执，模型和工具保持零派发。
+图、Team 和动态 DAG 的后代沿原父子关系继承同一截止时间。正在执行的 Activity、
+后代 Run 或尚未结算的效果仍占用会话，原静默证据齐备后才释放。到期 Turn 的输入
+与迟到输出均不会进入成功会话历史。
+
+Scoped 期限 Turn 使用 `submit_deadline_v2`，旧 Update 和原回执仍可回放、
+取回。公共部署协议 4 的期限 Turn 使用 `submit_deployment_deadline`，Registry
+在原 `session_submit` 命令里登记截止时间。新 Turn 因容量推迟时，继续使用同一
+命令和截止时间重试。分配容量时若已到期，原 Turn 取得回执并结束，随后按原证据
+退休并释放会话占用。普通公共 Session 中成功结算的期限图 Turn 可作为检查点来源，
+分支使用自己的预算、回执和执行期限策略。
+
+公共部署需要带 `deployment_absolute_deadline_protocol=1` 的 Session 绑定和
+支持该 Update 的 Coordinator Worker。旧绑定可在空闲时 rebind 到支持期限的
+Release。已有 Run 由兼容其原 Release 的 Worker 恢复。公共 Coding Session 使用
+原绑定协议 22 或 23 登记期限。到期后，已启动的原生工具仍要按原 Action
+确认停止和结算，未知效果继续占用会话和部署额度。
+[Scoped 验收](../architecture/reviews/2026-12-03-temporal-composite-session-deadlines.md) · [公共部署验收](../architecture/reviews/2026-12-03-temporal-public-session-deadlines.md) · [Coding Session 验收](../architecture/reviews/2026-12-03-temporal-coding-session-deadlines.md)
 
 ## 上下文、容量与未交付能力
 

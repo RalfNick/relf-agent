@@ -48,6 +48,17 @@ def record(root, kind, value):
 
 
 def tracer(root, phase, window):
+    watched_functions = {
+        "FactIndexMaintenanceToolSource._ensure",
+        "HashEmbeddingProvider.embed",
+        "IndexedMemoryStore.rebuild",
+        "SQLiteVectorIndex.upsert",
+        "IndexedMemoryStore._save",
+        "IndexedMemoryStore._activate",
+        "FactIndexMaintenanceToolSource._finish",
+        "LocalEngine._record_tool_observation",
+    }
+
     def trace(frame, event, value):
         name = frame.f_code.co_qualname
         kind = None
@@ -91,7 +102,16 @@ def tracer(root, phase, window):
                 os._exit(77)
         return trace
 
-    return trace
+    def select_frame(frame, event, value):
+        name = frame.f_code.co_qualname
+        if name not in watched_functions:
+            return None
+        # The embedding window alone needs a line event. Limit trace overhead
+        # during unrelated validation and persistence inside the original wait.
+        frame.f_trace_lines = name == "IndexedMemoryStore.rebuild"
+        return trace(frame, event, value)
+
+    return select_frame
 
 
 async def main(root, phase, window):

@@ -3,6 +3,7 @@
 from .errors import DefinitionMismatch, ValidationError
 from .session_types import SessionRef, integer
 from .spec_codec import decode_spec
+from .temporal_native_session_fork import NATIVE_RECALL
 from .temporal_session_state import detached
 from .types import Scope, canonical, digest, submission_request
 
@@ -79,9 +80,14 @@ def _selected(parent, manifest, member, call_id, proposal):
             or manifest.get("parent_completion_protocol") != 1
         ):
             raise ValidationError("Verifier lineage requires original parent policy intent")
-        release = manifest["parent_completion_policies"][parent["completion_policy"]][
-            "effective_agent_release"
-        ]
+        policy = manifest["parent_completion_policies"][parent["completion_policy"]]
+        if "effective_executor_release" in policy:
+            return decode_spec(policy["effective_executor_release"]["definition"]), [
+                kind,
+                "verifier",
+                call_id,
+            ]
+        release = policy["effective_agent_release"]
         if release is None:
             raise ValidationError("Original parent policy has no managed verifier stage")
         from .types import AgentSpec
@@ -118,13 +124,26 @@ def _child_bindings(parent, member, child, manifest=None):
     # here; this helper does not activate tree execution or copy arbitrary lineage.
     source = {k: v for k, v in parent.items() if k != "session_lineage"}
     if member == "@verifier":
-        return manifest["parent_completion_policies"][parent["definition"]["completion_policy"]][
-            "effective_agent_release"
-        ]["agent_bindings"]
+        policy = manifest["parent_completion_policies"][parent["definition"]["completion_policy"]]
+        if "effective_executor_release" in policy:
+            return {}
+        return policy["effective_agent_release"]["agent_bindings"]
     return project_child(source, member, {"definition": child}).get("agent_bindings", {})
 
 
-def root_lineage(request, run_id, namespace_id, binding, scope):
+def root_lineage(
+    request,
+    run_id,
+    namespace_id,
+    binding,
+    scope,
+    *,
+    checkpoint_recall=None,
+    member_recall=None,
+    native_recall=None,
+):
+    from .temporal_external_session_fork import ROOT_RECALL
+    from .temporal_member_session_fork import MEMBER_RECALL
     from .temporal_session_state import validate_binding, validate_history
 
     validate_binding(binding, scope)
@@ -149,6 +168,12 @@ def root_lineage(request, run_id, namespace_id, binding, scope):
         "root_binding": binding,
         "links": [],
         "path": [],
+        **({ROOT_RECALL: checkpoint_recall} if checkpoint_recall is not None else {}),
+        **({MEMBER_RECALL: member_recall} if member_recall is not None else {}),
+        **({NATIVE_RECALL: native_recall} if native_recall else {}),
+        **(
+            {"image_digest": digest(request["vision_images"])} if "vision_images" in request else {}
+        ),
     }
     probe = {**request, "session_lineage": value}
     validate_lineage(probe, binding["manifest"], scope)
@@ -204,6 +229,15 @@ def project_lineage(
         }
     )
     value["path"] = [*value["path"], *atoms]
+    from .temporal_member_session_fork import MEMBER_RECALL
+
+    if MEMBER_RECALL in value:
+        path = value["path"]
+        pages = [entry for entry in value.pop(MEMBER_RECALL) if entry["path"][: len(path)] == path]
+        if pages:
+            value[MEMBER_RECALL] = pages
+    if "vision_images" not in child_request:
+        value.pop("image_digest", None)
     validate_lineage(
         {**child_request, "session_lineage": value}, manifest, scope, parent_run_id=parent_run_id
     )
@@ -211,6 +245,9 @@ def project_lineage(
 
 
 def validate_lineage(request, manifest, scope, *, parent_run_id=None):
+    from .temporal_external_session_fork import ROOT_RECALL, validate_recall
+    from .temporal_member_session_fork import MEMBER_RECALL
+    from .temporal_member_session_fork import validate_recall as validate_members
     from .temporal_session_identity import data_resource_id, selected_source
     from .temporal_session_state import validate_binding, validate_history
 
@@ -218,7 +255,7 @@ def validate_lineage(request, manifest, scope, *, parent_run_id=None):
     value = request.get("session_lineage")
     if (
         type(value) is not dict
-        or set(value)
+        or set(value) - {"image_digest", ROOT_RECALL, MEMBER_RECALL, NATIVE_RECALL}
         != {"version", "root_turn", "root_run_id", "namespace_id", "root_binding", "links", "path"}
         or type(value["version"]) is not int
         or value["version"] != 1
@@ -246,6 +283,21 @@ def validate_lineage(request, manifest, scope, *, parent_run_id=None):
         and ref.key.namespace != source["namespace"]
     ):
         raise DefinitionMismatch("Session lineage changed original root binding or authority")
+    if ROOT_RECALL in value:
+        validate_recall(
+            value[ROOT_RECALL],
+            manifest,
+            scope,
+            namespace_id=value["namespace_id"],
+            destination=ref.key,
+        )
+    if NATIVE_RECALL in value:
+        from .temporal_native_session_fork import validate_recall as validate_native_recall
+
+        validate_native_recall(value[NATIVE_RECALL], manifest, ref)
+        native = request.get("session_native_history")
+        if native is not None and native["session_ref"] != ref.to_dict():
+            raise DefinitionMismatch("Native checkpoint recall belongs to another Branch Turn")
     current = detached(binding["request"])
     current_id, path, last_parent = value["root_run_id"], [], None
     for link in value["links"]:
@@ -288,7 +340,29 @@ def validate_lineage(request, manifest, scope, *, parent_run_id=None):
         and last_parent != parent_run_id
     ):
         raise DefinitionMismatch("Session lineage differs from original path or member declaration")
+    if MEMBER_RECALL in value:
+        validate_members(value[MEMBER_RECALL], manifest, scope, ref.key, path)
     kind = current["definition"]["kind"]
+    if "image_digest" in value or "vision_images" in request:
+        from .vision import require_image_session_release
+        from .workflow import image_recipients
+
+        root = binding["request"]["definition"]
+        require_image_session_release(root["kind"], manifest)
+        if "vision_images" in request and value.get("image_digest") != digest(
+            request["vision_images"]
+        ):
+            raise DefinitionMismatch("Session lineage changed the original image snapshot")
+        if value["links"]:
+            recipients = (
+                image_recipients(root) if root["kind"] == "graph" else root.get("image_members", ())
+            )
+            if (
+                len(value["links"]) != 1
+                or kind != "agent"
+                or value["links"][0]["member"] not in recipients
+            ):
+                raise DefinitionMismatch("Session lineage changed the authorized image recipient")
     return {
         "root_ref": ref.to_dict(),
         "root_run_id": value["root_run_id"],

@@ -217,6 +217,8 @@ def test_joint_sdk_context_timeout_keeps_original_read_unknown(monkeypatch, bind
         pass
 
     class State:
+        state = "running"
+        request = {}
         manifest = {
             "kernel": "temporal-3",
             "binding_protocol": binding,

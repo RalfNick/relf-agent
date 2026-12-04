@@ -111,6 +111,13 @@ def validate_inbox(inbox):
     return _validate_storage_port(inbox, ("accept", "complete", "result", "pending"), "Inbox")
 
 
+def validate_envelope_lookup(inbox):
+    """Opt-in lookup of the immutable accepted envelope, before or after completion."""
+    predicate = is_async_callable if is_async_callable(inbox.accept) else is_sync_callable
+    if not predicate(getattr(inbox, "envelope", None)):
+        raise ValidationError("Inbox.envelope must use the same mode as Inbox.accept")
+
+
 def validate_outbox(outbox):
     """Validate durable storage mode plus an explicitly async delivery operation."""
     _validate_storage_port(outbox, ("enqueue", "result", "pending"), "Outbox")
@@ -146,8 +153,10 @@ async def call_inbox(inbox, method, *args, **kwargs):
     complete must return exactly None before a consumer may acknowledge.
     """
     validate_inbox(inbox)
-    if method not in {"accept", "complete", "result", "pending"}:
+    if method not in {"accept", "complete", "result", "pending", "envelope"}:
         raise ValidationError("Unknown Inbox operation")
+    if method == "envelope":
+        validate_envelope_lookup(inbox)
     operation = getattr(inbox, method)
     result = (
         await operation(*args, **kwargs)
@@ -159,6 +168,13 @@ async def call_inbox(inbox, method, *args, **kwargs):
         if result is not None:
             raise ValidationError("Inbox.complete must return None after durable completion")
         return None
+    if method == "envelope":
+        if result is not None and (
+            type(result) is not MessageEnvelope
+            or result.message_id != (args[1] if len(args) > 1 else kwargs["message_id"])
+        ):
+            raise ValidationError("Inbox.envelope returned an invalid message")
+        return result
     if method == "pending":
         if (
             not isinstance(result, list)
@@ -180,6 +196,34 @@ async def flush_outbox(outbox, bus, scope, *, limit=100):
     result = await _completed(await outbox.flush(bus, scope, limit=limit), "Outbox.flush")
     _integer(result, "Outbox delivered count", 0, limit)
     return result
+
+
+def _publication_id(receipt):
+    if not isinstance(receipt, dict) or set(receipt) != {"broker_id"}:
+        raise HandoffError("Outbox requires a valid broker publication receipt")
+    broker_id = receipt["broker_id"]
+    _text(broker_id, "Broker identity")
+    return broker_id
+
+
+def _encoded_envelope(message):
+    if not isinstance(message, MessageEnvelope):
+        raise ValidationError("Handoff requires a MessageEnvelope")
+    return _json(message.to_dict())
+
+
+def _matched_result(row, envelope):
+    if row is None:
+        return None
+    if row[0] != envelope:
+        raise IdempotencyConflict("Handoff message identity conflict")
+    return None if row[1] is None else json.loads(row[1])
+
+
+async def _publish_message(bus, scope, message):
+    broker_id = await _completed(await bus.publish(scope, message), "MessageBus.publish")
+    _text(broker_id, "Broker identity")
+    return broker_id
 
 
 class _SQLiteHandoff:
@@ -209,22 +253,21 @@ class _SQLiteHandoff:
         _inputs(scope, "handoff")
         return canonical(asdict(scope))
 
+    def _entry(self, binding, message_id):
+        return self._db.execute(
+            f"SELECT envelope,result FROM {self.table} WHERE scope=? AND message_id=?",
+            (binding, message_id),
+        ).fetchone()
+
     def _accept(self, scope, message):
         self._open()
-        if not isinstance(message, MessageEnvelope):
-            raise ValidationError("Handoff requires a MessageEnvelope")
         binding = self._scope(scope)
-        encoded = _json(message.to_dict())
+        encoded = _encoded_envelope(message)
         try:
             self._db.execute("BEGIN IMMEDIATE")
-            row = self._db.execute(
-                f"SELECT envelope,result FROM {self.table} WHERE scope=? AND message_id=?",
-                (binding, message.message_id),
-            ).fetchone()
-            if row is not None:
-                if row[0] != encoded:
-                    raise IdempotencyConflict("Handoff message identity conflict")
-            else:
+            row = self._entry(binding, message.message_id)
+            receipt = _matched_result(row, encoded)
+            if row is None:
                 count = self._db.execute(
                     f"SELECT COUNT(*) FROM {self.table} WHERE scope=?", (binding,)
                 ).fetchone()[0]
@@ -235,7 +278,7 @@ class _SQLiteHandoff:
                     (binding, message.message_id, encoded),
                 )
             self._db.execute("COMMIT")
-            return None if row is None or row[1] is None else json.loads(row[1])
+            return receipt
         except BaseException as exc:
             if self._db.in_transaction:
                 self._db.execute("ROLLBACK")
@@ -318,6 +361,17 @@ class SQLiteInbox(_SQLiteHandoff):
     def accept(self, scope, message):
         return self._accept(scope, message)
 
+    def envelope(self, scope, message_id):
+        self._open()
+        _text(message_id, "Message identity")
+        try:
+            row = self._entry(self._scope(scope), message_id)
+            return None if row is None else MessageEnvelope(**json.loads(row[0]))
+        except RalfError:
+            raise
+        except Exception as exc:
+            raise HandoffError("Handoff store operation failed") from exc
+
     def complete(self, scope, message, result):
         if not isinstance(result, dict):
             raise ValidationError("Inbox results must be JSON objects")
@@ -335,14 +389,37 @@ class SQLiteOutbox(_SQLiteHandoff):
         self._accept(scope, message)
         return message.message_id
 
+    async def published_message(self, scope, message):
+        """Read a publication receipt for this exact envelope without registering it."""
+        self._open()
+        envelope = _encoded_envelope(message)
+        try:
+            receipt = _matched_result(self._entry(self._scope(scope), message.message_id), envelope)
+        except RalfError:
+            raise
+        except Exception as exc:
+            raise HandoffError("Handoff store operation failed") from exc
+        return None if receipt is None else _publication_id(receipt)
+
+    async def flush_message(self, bus, scope, message):
+        """Durably enqueue and publish exactly the requested envelope."""
+        async with self._flush_lock:
+            receipt = self._accept(scope, message)
+            if receipt is not None:
+                return _publication_id(receipt)
+            return await self._publish(bus, scope, message)
+
+    async def _publish(self, bus, scope, message):
+        broker_id = await _publish_message(bus, scope, message)
+        self._complete(scope, message, {"broker_id": broker_id})
+        return broker_id
+
     async def flush(self, bus, scope, *, limit=100):
         """Publish once per attempt; a crash before marking causes stable replay."""
         async with self._flush_lock:
             count = 0
             for message in self.pending(scope, limit=limit):
-                broker_id = await bus.publish(scope, message)
-                _text(broker_id, "Broker identity")
-                self._complete(scope, message, {"broker_id": broker_id})
+                await self._publish(bus, scope, message)
                 count += 1
             return count
 

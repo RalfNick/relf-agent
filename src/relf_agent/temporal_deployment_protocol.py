@@ -5,6 +5,8 @@ import hashlib
 from pathlib import Path
 
 from .errors import DefinitionMismatch, ValidationError
+from .temporal_absolute_deadlines import PUBLIC_PROTOCOL, coding_binding_supported
+from .temporal_absolute_deadlines import public_supported as deadline_supported
 from .temporal_deployment_admission import _exact, _policy, _sha, registry_id
 from .temporal_deployment_coding_state import check_guard_registration as _guard_registration
 
@@ -85,6 +87,120 @@ SESSION_SOURCE_FILES = CODING_SOURCE_FILES + (
 )
 
 
+NODE_SOURCE_FILES = (
+    "temporal_node_protocol.py",
+    "temporal_node_registration.py",
+    "temporal_node_capacity.py",
+    "temporal_node_capacity_owner.py",
+    "workflow_executors.py",
+)
+
+FORK_SOURCE_FILES = (
+    "temporal_deployment_checkpoint_fork.py",
+    "temporal_graph_fork.py",
+    "temporal_graph_fork_workflow.py",
+    "temporal_worker_entry.py",
+    "workflow_checkpoint.py",
+    "workflow_fork.py",
+    "workflow_node_checkpoint.py",
+)
+
+
+PUBLIC_DEADLINE_SOURCE_FILES = (
+    "temporal_absolute_deadlines.py",
+    "temporal_absolute_deadline_workflow.py",
+    "temporal_deadline_routing.py",
+    "temporal_deployment_control_transport.py",
+)
+
+SESSION_FORK_SOURCE_FILES = FORK_SOURCE_FILES + ("temporal_session_checkpoint_fork.py",)
+EXTERNAL_SESSION_FORK_SOURCE_FILES = (
+    "temporal_external_session_fork.py",
+    "temporal_parent_session.py",
+    "temporal_session_data_state.py",
+)
+
+
+MEMBER_SESSION_FORK_SOURCE_FILES = (
+    "temporal_member_session_fork.py",
+    "temporal_session_tree_reads.py",
+    "temporal_session_topology.py",
+    "temporal_session_data_state.py",
+)
+
+
+NATIVE_SESSION_FORK_SOURCE_FILES = (
+    "session_model_history.py",
+    "temporal_native_session_fork.py",
+    "temporal_session_model_history.py",
+)
+
+
+DIRECT_INPUT_SOURCE_FILES = (
+    "temporal_node_protocol.py",
+    "temporal_direct_tool.py",
+    "temporal_node_state.py",
+    "temporal_user_input.py",
+)
+
+
+def _source_files(manifest, version):
+    from .temporal_node_protocol import DEPLOYMENT_PROTOCOL, DIRECT_INPUT_PROTOCOL, SESSION_PROTOCOL
+
+    input_files = DIRECT_INPUT_SOURCE_FILES if DIRECT_INPUT_PROTOCOL in manifest else ()
+
+    fork_files = (
+        FORK_SOURCE_FILES if manifest.get("deployment_checkpoint_fork_protocol") == 1 else ()
+    )
+    if version == 4:
+        files = (
+            SESSION_SOURCE_FILES
+            + (NODE_SOURCE_FILES if SESSION_PROTOCOL in manifest else ())
+            + input_files
+            + (
+                NATIVE_SESSION_FORK_SOURCE_FILES
+                if manifest.get("deployment_session_native_checkpoint_protocol") == 1
+                else ()
+            )
+            + (
+                SESSION_FORK_SOURCE_FILES
+                if manifest.get("deployment_session_checkpoint_fork_protocol") == 1
+                else ()
+            )
+            + (
+                EXTERNAL_SESSION_FORK_SOURCE_FILES
+                if manifest.get("deployment_session_external_checkpoint_protocol") == 1
+                else ()
+            )
+            + (
+                MEMBER_SESSION_FORK_SOURCE_FILES
+                if manifest.get("deployment_session_member_checkpoint_protocol") == 1
+                else ()
+            )
+            + (
+                PUBLIC_DEADLINE_SOURCE_FILES + ("temporal_worker_entry.py",)
+                if manifest.get(PUBLIC_PROTOCOL) == 1
+                else ()
+            )
+        )
+        return tuple(dict.fromkeys(files))
+    if version == 3:
+        files = CODING_SOURCE_FILES + fork_files
+        if manifest.get(PUBLIC_PROTOCOL) == 1:
+            files += PUBLIC_DEADLINE_SOURCE_FILES + ("temporal_worker_entry.py",)
+        return tuple(dict.fromkeys(files))
+    if version == 2:
+        files = (
+            PUBLIC_SOURCE_FILES
+            + (NODE_SOURCE_FILES if DEPLOYMENT_PROTOCOL in manifest else ())
+            + fork_files
+            + input_files
+            + (PUBLIC_DEADLINE_SOURCE_FILES if manifest.get(PUBLIC_PROTOCOL) == 1 else ())
+        )
+        return tuple(dict.fromkeys(files))
+    return SOURCE_FILES
+
+
 def public_selected(manifest):
     return (
         selected(manifest)
@@ -99,6 +215,47 @@ def selected(manifest):
 
 
 def validate_protocol(manifest):
+    if type(manifest) is dict and "deployment_session_native_checkpoint_protocol" in manifest:
+        from .temporal_native_session_fork import supported
+
+        if not supported(manifest):
+            raise DefinitionMismatch("Native checkpoint requires its original Session publication")
+    if type(manifest) is dict and "deployment_session_member_checkpoint_protocol" in manifest:
+        from .temporal_member_session_fork import supported
+        from .temporal_session_checkpoint_fork import public_supported
+
+        if not supported(manifest) or not public_supported(manifest):
+            raise DefinitionMismatch("Member checkpoint requires its original Session publication")
+    if type(manifest) is dict and "deployment_session_external_checkpoint_protocol" in manifest:
+        from .temporal_external_session_fork import supported
+        from .temporal_session_checkpoint_fork import public_supported
+
+        if not supported(manifest) or not public_supported(manifest):
+            raise DefinitionMismatch(
+                "External checkpoint requires its original Session publication"
+            )
+    if type(manifest) is dict and "deployment_session_checkpoint_fork_protocol" in manifest:
+        from .temporal_session_checkpoint_fork import public_supported
+
+        if not public_supported(manifest):
+            raise DefinitionMismatch("Session checkpoint requires its non-Coding publication")
+    if (
+        type(manifest) is dict
+        and "deployment_checkpoint_fork_protocol" in manifest
+        and (
+            type(manifest["deployment_checkpoint_fork_protocol"]) is not int
+            or manifest["deployment_checkpoint_fork_protocol"] != 1
+            or type(manifest.get("deployment_admission_protocol")) is not dict
+            or manifest["deployment_admission_protocol"].get("version") not in (2, 3)
+            or (
+                manifest["deployment_admission_protocol"]["version"] == 3
+                and "coding_composition_protocol" not in manifest
+            )
+        )
+    ):
+        raise DefinitionMismatch(
+            "Original deployment fork requires ordinary or Coding composition publication"
+        )
     if not selected(manifest):
         if type(manifest) is dict and "session_deployment_protocol" in manifest:
             raise DefinitionMismatch("Session deployment requires its selected publication")
@@ -108,21 +265,12 @@ def validate_protocol(manifest):
         _exact(value, {"version", "policy", "registry_id", "implementation"})
         if type(value["version"]) is not int or value["version"] not in (1, 2, 3, 4):
             raise ValidationError("Invalid original deployment protocol version")
+        if PUBLIC_PROTOCOL in manifest and not deadline_supported(manifest):
+            raise DefinitionMismatch("Invalid public absolute-deadline publication")
         policy = _policy(value["policy"])
         if value["registry_id"] != registry_id(policy["deployment_id"]):
             raise DefinitionMismatch("Original deployment Registry address changed")
-        _exact(
-            value["implementation"],
-            set(
-                SESSION_SOURCE_FILES
-                if value["version"] == 4
-                else CODING_SOURCE_FILES
-                if value["version"] == 3
-                else PUBLIC_SOURCE_FILES
-                if value["version"] == 2
-                else SOURCE_FILES
-            ),
-        )
+        _exact(value["implementation"], set(_source_files(manifest, value["version"])))
         for fingerprint in value["implementation"].values():
             _sha(fingerprint)
         if manifest.get("kernel") not in {"temporal-1", "temporal-2", "temporal-3"}:
@@ -191,15 +339,34 @@ def publish(manifest, policy_identity, *, public=False, _copy=True, session_depl
     )
     if session_deployment:
         result["session_deployment_protocol"] = 1
-    files = (
-        SESSION_SOURCE_FILES
-        if version == 4
-        else CODING_SOURCE_FILES
-        if version == 3
-        else PUBLIC_SOURCE_FILES
-        if version == 2
-        else SOURCE_FILES
-    )
+        from .local_session_model_history import _uses_session_history
+        from .temporal_native_session_fork import PUBLIC_PROTOCOL as NATIVE_PROTOCOL
+        from .temporal_native_session_fork import eligible
+
+        native_checkpoint = eligible(result)
+        if native_checkpoint:
+            result[NATIVE_PROTOCOL] = 1
+        if "coding_execution_protocol" not in result and (
+            native_checkpoint or not _uses_session_history(result)
+        ):
+            result["deployment_session_checkpoint_fork_protocol"] = 1
+            from .temporal_external_session_fork import external_root
+
+            if external_root(result):
+                result["deployment_session_external_checkpoint_protocol"] = 1
+            if "session_tree_protocol" in result:
+                result["deployment_session_member_checkpoint_protocol"] = 1
+    if version == 2 or (version == 3 and "coding_composition_protocol" in result):
+        result["deployment_checkpoint_fork_protocol"] = 1
+    if (
+        version == 2
+        or version == 3
+        and coding_binding_supported(result)
+        or version == 4
+        and ("coding_execution_protocol" not in result or coding_binding_supported(result))
+    ):
+        result[PUBLIC_PROTOCOL] = 1
+    files = _source_files(result, version)
     result["deployment_admission_protocol"] = {
         "version": version,
         "policy": policy,

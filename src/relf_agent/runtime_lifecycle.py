@@ -168,13 +168,17 @@ class BuildContext:
 
 _GUARDED_METHODS = {
     "submit",
+    "fork_from_checkpoint",
     "drive",
     "status",
+    "timing",
+    "root_capacity",
     "events",
     "approve",
     "cancel",
     "reconcile",
     "diagnostics",
+    "workflow_progress",
     "send_input",
     "patch_plan",
     "compact_messages",

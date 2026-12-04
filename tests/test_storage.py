@@ -99,3 +99,22 @@ def test_failed_compare_and_swap_does_not_mutate_the_callers_revision(tmp_path):
         with pytest.raises(ValidationError):
             store.save_run(stale)
         assert stale["revision"] == 0
+
+
+def test_run_timing_survives_saving_the_original_insert_record(tmp_path):
+    with SQLiteStore(tmp_path / "timing.db") as store:
+        record = {"id": "run", "revision": 0, "state": "queued"}
+        with store.transaction():
+            store.insert_run(record)
+        accepted = store.run("run")["run_timing_v1"]["accepted_at_ns"]
+
+        record["state"] = "cancelled"
+        with store.transaction():
+            store.save_run(record)
+        finished = store.run("run")["run_timing_v1"]
+        assert finished["accepted_at_ns"] == accepted
+        assert finished["terminal_at_ns"] >= accepted
+
+        with store.transaction():
+            store.save_run(record)
+        assert store.run("run")["run_timing_v1"] == finished

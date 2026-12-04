@@ -78,6 +78,9 @@ class HostedHandle:
         self.transport, self.identity, self.handle = transport, identity, handle
 
     async def describe(self):
+        from .temporal_absolute_deadlines import CHILD_WORKFLOW as DEADLINE_CHILD_WORKFLOW
+        from .temporal_absolute_deadlines import PARENT_WORKFLOW as DEADLINE_PARENT_WORKFLOW
+        from .temporal_absolute_deadlines import WORKFLOW as DEADLINE_WORKFLOW
         from .temporal_parent_state import PARENT_WORKFLOW_NAME
         from .temporal_session_state import SESSION_WORKFLOW
         from .temporal_state import COMMAND_REGISTRY_NAME, WORKFLOW_NAME
@@ -90,7 +93,13 @@ class HostedHandle:
             if self.identity.startswith(("ralf-temporal-commands-", "ralf-temporal-deployment-"))
             else {SESSION_WORKFLOW}
             if self.identity.startswith("ralf-temporal-session-")
-            else {WORKFLOW_NAME, PARENT_WORKFLOW_NAME}
+            else {
+                WORKFLOW_NAME,
+                PARENT_WORKFLOW_NAME,
+                DEADLINE_WORKFLOW,
+                DEADLINE_PARENT_WORKFLOW,
+                DEADLINE_CHILD_WORKFLOW,
+            }
         )
         host = self.transport.runtime._host
         if (

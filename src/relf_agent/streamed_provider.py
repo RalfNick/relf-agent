@@ -6,23 +6,32 @@ import inspect
 import logging
 
 from ._dto_json import canonical_dto
-from .errors import DefinitionMismatch, ValidationError
+from .errors import DefinitionMismatch, RuntimeClosed, ValidationError
 from .middleware import _entry, _identity
-from .model_protocol import ModelCapabilities, ModelStreamEvent
+from .model_protocol import ModelCapabilities, ModelStreamEvent, ModelToolCallDelta
 from .ports import _complete_sync_none, is_async_callable, is_sync_callable
-from .stream_reporting import emit_model_delta
+from .stream_reporting import (
+    emit_model_delta,
+    emit_model_tool_call_delta,
+    model_tool_deltas_enabled,
+)
 from .types import ModelResponse, canonical
 
 _LOG = logging.getLogger("relf_agent.stream")
 
 
+def _chunk_chars(value):
+    if type(value) is not int or not 1 <= value <= 256:
+        raise ValidationError("Stream chunk_chars must be from 1 to 256")
+    return value
+
+
 class StreamedModelProvider:
     def __init__(self, provider, *, chunk_chars=128):
-        if type(chunk_chars) is not int or not 1 <= chunk_chars <= 256:
-            raise ValidationError("Stream chunk_chars must be from 1 to 256")
-        self.provider, self.chunk_chars = provider, chunk_chars
+        self.provider, self.chunk_chars = provider, _chunk_chars(chunk_chars)
         self._pending_closes, self._active = {}, {}
         self._retrying = False
+        self._closed = False
         self._pinned = canonical(self.identity)
 
     @property
@@ -61,6 +70,8 @@ class StreamedModelProvider:
         return provider_continuation_identity(self.provider)
 
     def _verify(self):
+        if self._closed:
+            raise RuntimeClosed("Streamed Provider is closed")
         if self._pending_closes or self._retrying:
             raise ValidationError("Retry pending stream iterator cleanup before dispatch")
         if canonical(self.identity) != self._pinned:
@@ -109,6 +120,12 @@ class StreamedModelProvider:
         finally:
             self._retrying = False
 
+    async def aclose(self):
+        """Close this wrapper's iterators. The source keeps its own lifetime."""
+        if not self._closed:
+            await self.retry_stream_closes()
+            self._closed = True
+
     def validate_request(self, messages, tools):
         self._verify()
         validate = getattr(self.provider, "validate_request", None)
@@ -144,6 +161,14 @@ class StreamedModelProvider:
                     break
                 if not isinstance(event, ModelStreamEvent) or final is not None:
                     raise ValidationError("Malformed or extra complete stream event")
+                if isinstance(event, ModelToolCallDelta):
+                    if reporting and model_tool_deltas_enabled():
+                        if buffer:
+                            reporting = await emit_model_delta(buffer)
+                            buffer = ""
+                        if reporting:
+                            reporting = await emit_model_tool_call_delta(event)
+                    continue
                 encoded = canonical_dto(event)
                 size += len(encoded.encode("utf-8"))
                 if size > 4_000_000:
@@ -176,3 +201,30 @@ class StreamedModelProvider:
             finally:
                 self._active.pop(id(source), None)
         return final
+
+
+def streamed_provider_config(declaration):
+    from .runtime_builder import _fields
+    from .runtime_config import component_declaration
+
+    config = declaration["config"]
+    _fields(config, {"provider", "chunk_chars"})
+    if "provider" not in config:
+        raise ValidationError("Streamed Provider requires a provider declaration")
+    return component_declaration(config["provider"]), _chunk_chars(config.get("chunk_chars", 128))
+
+
+def prepare_streamed_provider(registry, declaration):
+    from .runtime_builder import _completed
+
+    source, chunk_chars = streamed_provider_config(declaration)
+    factory, options = registry.prepare("provider", source)
+
+    async def construct(config, context):
+        provider = factory(options, context)
+        if is_async_callable(factory):
+            provider = await provider
+        provider = _completed(provider, "Streamed Provider source factory")
+        return context.own_async(StreamedModelProvider(provider, chunk_chars=chunk_chars))
+
+    return construct, {}

@@ -50,6 +50,7 @@ class PublicDeploymentAdmissionState(DeploymentAdmissionState):
             raise ValidationError("Invalid original deployment submission version")
         if len(canonical(envelope).encode()) > SUBMISSION_CAPACITY:
             raise ValidationError("Original deployment submission exceeds its allowance")
+        from .temporal_absolute_deadlines import PARENT_PROOF, public_workflow
         from .temporal_bindings import validate_bindings
         from .temporal_deployment_protocol import public_selected
         from .temporal_startup_options import validate_seconds
@@ -74,8 +75,19 @@ class PublicDeploymentAdmissionState(DeploymentAdmissionState):
         ):
             raise DefinitionMismatch("Original deployment submission digest changed")
         validate_manifest(envelope["manifest"])
+        if (
+            public_workflow(envelope["request"], envelope["manifest"]) is not None
+            and PARENT_PROOF in envelope["request"]
+        ):
+            raise DefinitionMismatch("Public deadline root cannot import a parent proof")
         validate_request(envelope["request"], envelope["manifest"])
         validate_bindings(envelope["request"], envelope["manifest"], request["scope"])
+        if "deployment_checkpoint_fork" in envelope["request"]:
+            from .temporal_deployment_checkpoint_fork import require_retired_source
+            from .temporal_deployment_checkpoint_fork import validate_request as validate_fork
+
+            fork = validate_fork(envelope["request"], envelope["manifest"])
+            require_retired_source(self, request["scope"], fork, metadata["manifest_digest"])
         if any(
             k in envelope["request"]
             for k in ("session_turn", "session_observer", "session_lineage")

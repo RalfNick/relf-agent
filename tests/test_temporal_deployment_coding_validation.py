@@ -115,7 +115,7 @@ class Runtime:
         return copy.deepcopy(self.manifest)
 
 
-def environment(monkeypatch, depth=0):
+def environment(monkeypatch, depth=0, *, fork=False):
     """SDK proofs are injected; all compact DTOs and actual RPC checks are real."""
     from temporalio.client import WorkflowExecutionStatus
 
@@ -137,6 +137,14 @@ def environment(monkeypatch, depth=0):
 
         manifest = publish(
             manifest, SimpleNamespace(coding_execution=True, coding_composition=True)
+        )
+    if fork:
+        from relf_agent.temporal_deployment_checkpoint_fork import MARKER, PROTOCOL, PUBLIC_WORKFLOW
+        from relf_agent.temporal_deployment_protocol import FORK_SOURCE_FILES
+
+        manifest[PROTOCOL] = 1
+        manifest["deployment_admission_protocol"]["implementation"].update(
+            {name: "a" * 64 for name in FORK_SOURCE_FILES}
         )
     manifest["deployment_admission_protocol"].update(
         policy=POLICY.identity, registry_id=registry_id(POLICY.deployment_id)
@@ -162,6 +170,20 @@ def environment(monkeypatch, depth=0):
             "input": None,
             "budget": 8,
         }
+        if fork and index == 0:
+            request[MARKER] = {
+                "version": 1,
+                "intent": {
+                    "source": {
+                        "run_id": "source",
+                        "node_id": "seed",
+                        "release_digest": digest("source"),
+                    },
+                    "budget": 8,
+                },
+                "epoch": "source-epoch",
+                "digest": digest("seed"),
+            }
         if index:
             parent = "root" if index == 1 else f"child-{index - 1}"
             request["coding_parent"] = {
@@ -270,6 +292,8 @@ def environment(monkeypatch, depth=0):
             parent_id=None if parent is None else identity(parent),
             parent_run_id=None if parent is None else parent + "-epoch",
         )
+        if fork and index == 0:
+            client.descriptions[name].workflow_type = PUBLIC_WORKFLOW
     for index in range(depth):
         parent, child = ("root" if index == 0 else f"child-{index}"), f"child-{index + 1}"
         call = {
@@ -440,6 +464,19 @@ def test_full_bootstrap_once_then_only_fresh_compact_reads(monkeypatch, depth):
         assert all(c[3]["kind"] == "deployment_coding_validation" for c in queries)
         assert all("request" not in c[3] and "manifest" not in c[3] for c in queries)
         assert len([c for c in client.calls if c[0] == "describe"]) == depth + 2
+
+    asyncio.run(scenario())
+
+
+def test_fork_parent_uses_original_sdk_workflow_type_for_coding_permission(monkeypatch):
+    runtime, client, request, info, _ = environment(monkeypatch, 1, fork=True)
+    validator = module().CodingValidation(runtime, client, request, info)
+
+    async def scenario():
+        assert await validator.permission() is True
+        client.descriptions["root"].workflow_type = PARENT_WORKFLOW_NAME
+        with pytest.raises(DefinitionMismatch):
+            await validator.permission()
 
     asyncio.run(scenario())
 

@@ -33,22 +33,31 @@ def test_four_is_explicit_public_session_selection():
 
 
 def test_session_publication_hashes_complete_sources_and_keeps_input(tmp_path, monkeypatch):
-    for name in protocol.SESSION_SOURCE_FILES:
+    session_files = protocol.SESSION_SOURCE_FILES + protocol.SESSION_FORK_SOURCE_FILES
+    files = dict.fromkeys(session_files + protocol.PUBLIC_DEADLINE_SOURCE_FILES)
+    for name in files:
         (tmp_path / name).write_bytes((name + " original").encode())
     monkeypatch.setattr(protocol, "__file__", str(tmp_path / "temporal_deployment_protocol.py"))
     original = base()
     value = protocol.publish(original, POLICY, public=True, session_deployment=True)
     assert original == base()
     assert value["session_deployment_protocol"] == 1
+    assert value["deployment_session_checkpoint_fork_protocol"] == 1
     assert value["deployment_admission_protocol"]["version"] == 4
     assert value["deployment_admission_protocol"]["implementation"] == {
-        name: hashlib.sha256((name + " original").encode()).hexdigest()
-        for name in protocol.SESSION_SOURCE_FILES
+        name: hashlib.sha256((name + " original").encode()).hexdigest() for name in files
     }
-    assert len(protocol.SESSION_SOURCE_FILES) == len(set(protocol.SESSION_SOURCE_FILES))
-    unchanged = protocol.publish(original, POLICY, public=True)
-    assert unchanged["deployment_admission_protocol"]["version"] == 2
-    assert "session_deployment_protocol" not in unchanged
+    assert len(session_files) == len(set(session_files))
+    ordinary = protocol.publish(original, POLICY, public=True)
+    assert ordinary["deployment_admission_protocol"]["version"] == 2
+    assert "session_deployment_protocol" not in ordinary
+    assert ordinary[protocol.PUBLIC_PROTOCOL] == 1
+    assert value[protocol.PUBLIC_PROTOCOL] == 1
+    for name in protocol.PUBLIC_DEADLINE_SOURCE_FILES:
+        assert (
+            ordinary["deployment_admission_protocol"]["implementation"][name]
+            == hashlib.sha256((name + " original").encode()).hexdigest()
+        )
 
 
 @pytest.mark.parametrize(
@@ -62,6 +71,8 @@ def test_session_publication_hashes_complete_sources_and_keeps_input(tmp_path, m
         "missing_source",
         "extra_source",
         "legacy_marker",
+        "branch_without_sources",
+        "bool_branch",
     ],
 )
 def test_four_refuses_incomplete_or_other_protocol_selection(mutation):
@@ -80,6 +91,10 @@ def test_four_refuses_incomplete_or_other_protocol_selection(mutation):
         value["deployment_admission_protocol"]["implementation"].pop("temporal_session_client.py")
     elif mutation == "extra_source":
         value["deployment_admission_protocol"]["implementation"]["unknown.py"] = "a" * 64
+    elif mutation == "branch_without_sources":
+        value["deployment_session_checkpoint_fork_protocol"] = 1
+    elif mutation == "bool_branch":
+        value["deployment_session_checkpoint_fork_protocol"] = True
     else:
         value["deployment_admission_protocol"]["version"] = 2
         value["deployment_admission_protocol"]["implementation"] = {

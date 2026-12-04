@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from relf_agent import Scope
-from relf_agent.errors import DefinitionMismatch
+from relf_agent.errors import DefinitionMismatch, ValidationError
 from relf_agent.temporal_assembly_lifecycle import WorkerExecutionOwner
 
 
@@ -111,6 +111,7 @@ def test_build_worker_installs_owner_on_every_original_activity(monkeypatch):
     from relf_agent.temporal import build_temporal_worker
     from relf_agent.temporal_activities import TemporalRuntime, registered_activities
     from relf_agent.temporal_control_activities import registered_parent_activities
+    from relf_agent.temporal_graph_fork import registered_activity as registered_fork_source
     from relf_agent.temporal_session_activities import registered_session_activities
 
     runtime = TemporalRuntime(providers={"default": EchoProvider("offline")}, tools=ToolRegistry())
@@ -119,6 +120,7 @@ def test_build_worker_installs_owner_on_every_original_activity(monkeypatch):
         runtime, client
     )
     expected += registered_session_activities(runtime, client)
+    expected.append(registered_fork_source(runtime, client))
     captured = {}
     monkeypatch.setattr(
         temporalio.worker, "Worker", lambda *args, **kwargs: captured.update(kwargs)
@@ -136,3 +138,22 @@ def test_build_worker_installs_owner_on_every_original_activity(monkeypatch):
             == activity._Definition.from_callable(original).name
         )
         assert actual.__wrapped__.__name__ == original.__name__
+
+    async def closing():
+        owner.stop_admission()
+        monkeypatch.setattr(
+            activity,
+            "info",
+            lambda: SimpleNamespace(
+                workflow_namespace="original",
+                workflow_id="branch",
+                workflow_run_id="epoch",
+                activity_id="original-graph-checkpoint",
+                attempt=1,
+            ),
+        )
+        with pytest.raises(ValidationError, match="Worker call admission is closed"):
+            await captured["activities"][-1]({"scope": asdict(Scope())})
+        await owner.aclose()
+
+    asyncio.run(closing())

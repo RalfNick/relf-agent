@@ -1,7 +1,7 @@
 """Additive definition wrappers; legacy AgentSpec and parent encodings stay intact."""
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 
 from .binding_paths import agent_paths
 from .binding_types import AgentBindingDescriptor
@@ -25,7 +25,7 @@ class AgentDefinition:
                 {
                     "kind": "bound_agent",
                     "schema_version": 1,
-                    "spec": asdict(spec),
+                    "spec": spec.to_dict(),
                     "bindings": bindings.to_dict(),
                 }
             ),

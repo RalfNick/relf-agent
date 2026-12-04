@@ -54,6 +54,12 @@ def test_process_loss_commits_all_knowledge_evidence_or_none(tmp_path, backend, 
             if backend == "postgres":
                 await store.initialize()
             original = await memory_call(store.ingestion_receipt, scope, "docs", "first")
+            changes = await memory_call(store.knowledge_changes, scope, "docs")
+            if mode == "before":
+                assert changes == ()
+            else:
+                (change,) = changes
+                assert (change.sequence, change.kind, change.command_id) == (1, "ingest", "first")
             record = await memory_call(store.get, scope, "docs", "guide")
             chunks = await memory_call(store.chunks, scope, "docs", "guide")
             result = await memory_call(store.lexical, scope, "docs", RetrievalQuery("timeout"))
@@ -76,6 +82,8 @@ def test_process_loss_commits_all_knowledge_evidence_or_none(tmp_path, backend, 
             )
             if original:
                 assert receipt == original
+            (change,) = await memory_call(store.knowledge_changes, scope, "docs")
+            assert change.sequence == change.document_version == 1
         finally:
             if backend == "sqlite":
                 store.close()

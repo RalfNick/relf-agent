@@ -6,7 +6,8 @@ from typing import Protocol
 
 from .errors import ValidationError
 from .types import canonical
-from .workflow import ExecutionPlan, WorkflowSelection, _choices, _concurrency, _resolve
+from .workflow import ExecutionPlan, WorkflowSelection, _choices, _concurrency, resolve_node_input
+from .workflow_join import JOIN_TERMINAL
 
 
 @dataclass(frozen=True)
@@ -43,9 +44,12 @@ class StaticWorkflowScheduler:
     def select(self, plan, input, states, limit):
         _concurrency(limit)
         ready, skipped, settled, result = _choices(plan, input, states, parallel=True)
-        done = all(s["state"] in {"completed", "skipped"} for s in settled.values())
+        done = all(s["state"] in JOIN_TERMINAL for s in settled.values())
         return WorkflowBatch(
-            [WorkflowSelection(n.id, _resolve(n.input, input, settled)) for n in ready[:limit]],
+            [
+                WorkflowSelection(node.id, resolve_node_input(node, input, settled, plan))
+                for node in ready[:limit]
+            ],
             skipped,
             done,
             result,
@@ -55,7 +59,7 @@ class StaticWorkflowScheduler:
 def validate_batch(plan, input, states, limit, batch):
     _concurrency(limit)
     ready, skipped, settled, result = _choices(plan, input, states, parallel=True)
-    done = all(s["state"] in {"completed", "skipped"} for s in settled.values())
+    done = all(s["state"] in JOIN_TERMINAL for s in settled.values())
     if (
         len(batch.skipped) != len(skipped)
         or set(batch.skipped) != set(skipped)
@@ -76,7 +80,8 @@ def validate_batch(plan, input, states, limit, batch):
             or selection.skipped
             or selection.done
             or selection.result is not None
-            or canonical(selection.input) != canonical(_resolve(node.input, input, settled))
+            or canonical(selection.input)
+            != canonical(resolve_node_input(node, input, settled, plan))
         ):
             raise ValidationError("Scheduler returned an ineligible node or input")
         seen.add(node.id)

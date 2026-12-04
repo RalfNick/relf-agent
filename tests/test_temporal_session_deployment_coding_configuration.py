@@ -88,8 +88,12 @@ def test_complete_coding_resources_publish_session_four_with_original_inventory(
     tmp_path, monkeypatch, composition
 ):
     from relf_agent.runtime_lifecycle import BuildContext
+    from relf_agent.temporal_absolute_deadlines import PUBLIC_PROTOCOL
     from relf_agent.temporal_coding_factories import build
-    from relf_agent.temporal_deployment_protocol import SESSION_SOURCE_FILES
+    from relf_agent.temporal_deployment_protocol import (
+        PUBLIC_DEADLINE_SOURCE_FILES,
+        SESSION_SOURCE_FILES,
+    )
     from relf_agent.temporal_journal import PostgresEffectJournal
     from tests.test_temporal_coding_factories import Connection, entry, publish_initialization
     from tests.test_temporal_deployment_public_registry import Provider
@@ -118,10 +122,11 @@ def test_complete_coding_resources_publish_session_four_with_original_inventory(
             )
             release = value.orchestration_release
             assert release["deployment_admission_protocol"]["version"] == 4
+            assert release[PUBLIC_PROTOCOL] == 1
             assert release["coding_execution_protocol"]["version"] == 6
             assert release["binding_protocol"] == (23 if composition else 22)
             assert set(release["deployment_admission_protocol"]["implementation"]) == set(
-                SESSION_SOURCE_FILES
+                SESSION_SOURCE_FILES + PUBLIC_DEADLINE_SOURCE_FILES + ("temporal_worker_entry.py",)
             )
             value.validate_release(release)
         finally:

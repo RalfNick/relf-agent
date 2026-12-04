@@ -4,6 +4,7 @@ import shlex
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 
 from relf_agent import (
     AgentSpec,
@@ -49,7 +50,7 @@ def test_inspection_commands_can_be_copied_and_replayed_with_quoted_database_pat
     approve = report["pending"][0]["approve_command"]
     assert execute_hint(approve) == execute_hint(approve)
     assert execute_hint(report["resume_command"])["state"] == "succeeded"
-    with sqlite3.connect(str(db) + ".business.sqlite") as conn:
+    with closing(sqlite3.connect(str(db) + ".business.sqlite")) as conn:
         assert conn.execute("SELECT count(*) FROM effects").fetchone()[0] == 1
 
 

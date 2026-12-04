@@ -388,3 +388,30 @@ def test_uncertain_start_is_never_an_undispatched_child(monkeypatch):
         module().seal(state, {"scope": state.scope, "children": [child]})
     call.update(dispatch_started=False, uncertain=False)
     assert module().seal(state, {"scope": state.scope, "children": [child]})["children"] == [child]
+
+
+def test_public_deadline_refuses_fresh_model_but_ledgers_existing_and_recovery_calls(monkeypatch):
+    from relf_agent.temporal_absolute_deadlines import PUBLIC_MARKER
+    from relf_agent.temporal_state import MODEL_ACTIVITY
+
+    state = original(monkeypatch)
+    state.request[PUBLIC_MARKER] = 1
+    state.state = "running"
+    timer = {"due": False}
+
+    def expire():
+        if timer["due"]:
+            state.state = "cancelled"
+
+    state.expire_if_due = expire
+    original_model = {**identity(state), "activity_name": MODEL_ACTIVITY}
+    assert module().begin_activity(state, original_model)["allowed"] is True
+    timer["due"] = True
+    late_model = {**identity(state, activity="late"), "activity_name": MODEL_ACTIVITY}
+    assert module().begin_activity(state, late_model)["allowed"] is False
+    assert module().begin_activity(state, original_model)["allowed"] is True
+    assert module().end_activity(state, original_model)["recorded"] is True
+    settlement = identity(state, activity="settlement")
+    assert module().begin_activity(state, settlement)["allowed"] is True
+    assert module().end_activity(state, settlement)["recorded"] is True
+    assert len(state.deployment_calls) == 2

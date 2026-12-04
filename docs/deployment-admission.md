@@ -27,6 +27,14 @@ runtime = TemporalRuntime(
 
 回归数字不合并：v5 Temporal 检查为 3175 passed／571 skipped；v6 的 24 个受影响模块为 438 passed／90 skipped；历史基线全量为 12083 passed／805 skipped，属于旧快照。skip 不计实际 SDK 验收。v6 源码、sdist、wheel 和安装的 424 个产品文件一致，债务实际检查的 316 个已加载模块来自安装目录；完整默认 publication 及原／continued History 离线重放通过；live continuation 保留 v4 的独立原证据。S2 Coding Session、Temporal＋PostgreSQL 集成、P3-2、批次 2 和第三阶段整体验收继续待定，后续仅按[固定计划](superpowers/plans/2026-10-15-temporal-deployment-sessions.md)推进。
 
+开发源码可通过 `enable_vision_deployment_sessions` 显式开启带图轮次。图像参与原
+Registry 命令摘要、Turn 回执和根 Run 核对，继续沿原部署准入和退休规则处理。
+[当前用法](vision-inputs.md#部署准入型-temporal-session) ·
+[本地验收](../architecture/reviews/2026-12-02-vision-deployment-sessions.md)
+
+开发源码的公共部署准入 v2 可显式启用受管理异步 executor 图。嵌套节点沿原父子
+Run 调度和结算，共享根额度。[节点用法](temporal-managed-nodes.md#在部署准入下运行节点)
+
 ## 策略与占用单位
 
 `DeploymentAdmissionPolicy` 独立于 `LocalExecutionPolicy`／`TemporalExecutionPolicy`。它不改变后两者的期限、子调用并发或 identity：
@@ -223,6 +231,42 @@ admission = info.workflow["local_admission"]
 dev119 的 v2 验收记录保持原历史范围。候选 Coding v3 同样沿原 seal／Registry 退休路径恢复，并增加原 Coding 物理义务校验；不能把 v2 的通过数字用于证明 Coding 已验收。当前 ordinary v2 可以使用 Registry2 或 Registry3，Coding v3 必须使用 Registry3；现有 Registry1／2 不会被替换或自动升级。
 
 `drive` 可以先返回原终态，释放验证仍异步进行；用 `await engine.deployment_diagnostics()` 查看原 held／retired 根。Parent 的 `cancel` 回执中 `remote_stop_confirmed=False` 表示尚未确认真实后代停止，不能根据取消回执或父终态认定容量已释放；等待原后代及当前诊断确认结束。若 Action 已完成但 effect ACK 延后，修复原 journal 路由后用原 `drive` 继续 ACK。`reconcile(query=True)` 用于未知效果证据，不是已完成 Action 的 ACK 重试或再次执行工具。该恢复 P2 的实际失败、目标重试和最终公共矩阵通过证据见[验收登记](../architecture/reviews/2026-10-15-temporal-deployment-public.md)。dev119 真实零费用写／ACK 恢复窗口使用测试专用 SQLite 效果证据适配器，其他确定性用例使用默认组件；该批没有 PostgreSQL 调用。这是 dev119 的证据范围，不是 dev120 的存储要求；候选 Coding 使用原具体 PostgresEffectJournal 与借用它的 PostgresRunnerJournal，最终服务验收另行登记。
+
+验证节点的回执恢复和根容量结算各有独立的证据。节点已结束时，替换 Worker
+可查询原回执并恢复业务结果。Registry 还要确认部署 Activity 和同一根 Run
+下其他已准入调用均已真实结束。应用可用
+`await engine.root_capacity()` 查看当前 Scope 的占用量和上限。
+[Worker 失联验收](../architecture/reviews/2026-12-02-deployment-verifier-worker-loss.md)
+
+## 公共部署 Run 的绝对期限
+
+普通公共发布协议 2 和所选 Coding 公共发布协议 3 的独立 Agent、顺序 Workflow、图、Team 和动态 DAG
+可通过 `runtime.submit(..., deadline_at=cutoff)` 固定绝对 UTC 秒。Registry
+用原命令登记截止时间和发布配置。重提时使用原命令 ID 和同一截止时间以取回
+原回执。省略或更改截止时间会产生幂等冲突。已过期的请求可以登记，模型和工具
+保持零派发。公共协议 4 的普通与 Coding [会话 Turn 也支持期限](temporal-sessions.md#为-turn-设置绝对业务期限)。
+宿主策略可以设置更早的期限。
+
+到期由原 Workflow History 执行。后代继承有效截止时间，Registry 按原
+seal 和退休流程归还根额度。取消终态时仍有处理器、未知效果或待结算预算，
+额度继续占用。可通过 `engine.deployment_diagnostics()` 核对。
+
+先升级 Registry 与新发布路由上的 Run Worker，再提交调用方期限。普通历史 Run
+继续按首次登记的原 Release 路由到兼容 Worker。新发布配置登记
+`deployment_absolute_deadline_protocol=1` 及相应源码指纹。
+公共 Coding 继续使用原 Workflow 类型、原生停止证据及部署退休条件。
+[Coding 期限与恢复](temporal-deployment-coding.md#为公共-coding-run-设置绝对期限)
+[本机验收](../architecture/reviews/2026-12-03-temporal-public-deadlines.md)
+
+## 从检查点启动公共部署分支
+
+使用普通公共发布协议 2 时，独立静态图或动态 DAG 可以通过 `AgentRun.fork_from_checkpoint()` 启动分支。此发布可使用 Registry 2、3 或 4。使用公共协议 3 且明确启用 Coding composition 的图和 DAG 也可分支，使用 Registry 3 或 4。分支沿用 Scope、Namespace、发布配置与 Registry，作为独立根 Run 申请自己的名额，可与同一部署的 Coding 根或 Session Turn 共享容量。
+
+首次接受请求时，Registry 核对源 Run 已结算并登记退休，校验 Scope、原 SDK 执行实例及发布配置的摘要，再固定分支意图和预留名额。即使源 Workflow 尚未收到退休回复，已登记的退休仍然有效。容量绑定后，受管理 Activity 核对实际 Workflow 类型与执行实例，并从源 History 复核节点证据，写入分支 History。相同命令可从 Registry 取回原回执。分支待审批时持续占用名额，结束后由原退休流程归还。
+
+发布协议 4 的非 Coding 会话也可以在原 Turn 结算及退役后建立新 Session。Registry 4 登记原分支命令，分支 Coordinator 从源 History 固定快照，分支首个 Turn 继续走普通会话的容量、回执和退役流程。容量不足时用原命令重试。外置根会话使用同一 Registry 4，传递当时的固定根页面，业务结果仍写入分支自己的原地址。 [公共会话分支](session-api.md#从公共-temporal-session-turn-建立分支) · [外置根会话分支](session-api.md#从外置根会话建立-temporal-分支)
+
+Worker 和回放从 `relf_agent` 包级入口或 Runtime Assembly 启动。已有发布保留各自的 Workflow 类型、History 和固定 Worker 版本。 [静态图](static-workflows.md#在-local-和-temporal-从检查点启动独立-run) · [动态 DAG](dynamic-dag.md#从历史计划启动独立分支) · [Coding](temporal-deployment-coding.md#从已退休的-coding-图启动分支) · [普通发布验收](../architecture/reviews/2026-12-02-mixed-registry-forks.md)
 
 ## P3-3 公有根任务的命令容量保护候选
 

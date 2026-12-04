@@ -14,6 +14,8 @@ async def _execute(arguments):
     )
     fixture = None
     if arguments.offline:
+        if suite.profile == "temporal-receipts":
+            raise ValidationError("Temporal receipt checks require an explicit service fixture")
         if arguments.role == "knowledge-retriever":
             from .adapter_contract_reference import offline_knowledge_fixture
 
@@ -34,6 +36,10 @@ async def _execute(arguments):
             from .node_adapter_contract_reference import offline_node_fixture
 
             fixture = offline_node_fixture()
+        elif arguments.role == "tool-source":
+            from .tool_source_adapter_contract_reference import offline_tool_source_fixture
+
+            fixture = offline_tool_source_fixture()
         else:
             raise ValidationError("Unknown adapter contract role")
     try:
@@ -51,7 +57,7 @@ def main(argv=None):
     parser.add_argument(
         "--profile",
         default="core",
-        help="core (including node-executor), session-store receipts, facts-store managed, or model-provider tools",
+        help="core, receipts, temporal-receipts, managed, or tools (depending on role)",
     )
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--evidence-dir", help="New private directory for retained case evidence")

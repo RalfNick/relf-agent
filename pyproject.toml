@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "relf-agent"
-version = "0.1.0a8+unified.20261201.1"
+version = "0.1.0a8+alignment.20261204.89"
 description = "Relf-Agent: reliable and extensible lifecycle framework for intelligent agents"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -31,14 +31,17 @@ Changelog = "https://github.com/RalfNick/relf-agent/blob/main/CHANGELOG.md"
 [project.optional-dependencies]
 skills = ["PyYAML>=6,<7"]
 pdf = ["pypdf>=6.20,<7"]
+xlsx = ["openpyxl>=3.1.5,<3.2", "defusedxml>=0.7.1,<0.8"]
 claude = ["claude-agent-sdk==0.2.189"]
 tokenizer = ["tiktoken>=0.14,<0.15"]
 redis = ["redis>=5,<9"]
+kafka = ["aiokafka>=0.15,<0.16"]
 postgres = ["psycopg[binary]>=3.2,<4"]
 remote = ["redis>=5,<9", "psycopg[binary]>=3.2,<4"]
 temporal = ["temporalio>=1.10,<2", "psycopg[binary]>=3.2,<4"]
 server = ["uvicorn>=0.30,<1"]
-dev = ["pytest>=8,<10", "ruff>=0.11,<1", "build>=1,<2", "setuptools>=77"]
+telemetry = ["opentelemetry-api>=1.32,<2"]
+dev = ["opentelemetry-sdk>=1.32,<2", "pytest>=8,<10", "ruff>=0.11,<1", "build>=1,<2", "setuptools>=77"]
 
 [project.scripts]
 relf = "relf_agent.cli:main"

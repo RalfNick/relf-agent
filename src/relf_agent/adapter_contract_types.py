@@ -179,7 +179,12 @@ class AdapterContractCaseResult:
         _sha256(self.configuration_digest, optional=True)
         if (
             type(self.execution_authority) is not str
-            or self.execution_authority not in {"none", "local"}
+            or self.execution_authority
+            not in (
+                {"none", "temporal"}
+                if catalog_for_case(self.case_id).profile == "temporal-receipts"
+                else {"none", "local"}
+            )
             or type(self.evidence_kind) is not str
             or self.evidence_kind not in _EVIDENCE_KINDS
         ):

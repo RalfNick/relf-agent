@@ -1,7 +1,6 @@
 """Finite definition trees; codecs never import arbitrary application code."""
 
 import json
-from dataclasses import asdict
 
 from .errors import ValidationError
 from .types import AgentSpec, WorkflowSpec, canonical
@@ -47,13 +46,13 @@ def encode_spec(spec):
     from .workflow import GraphWorkflowSpec
 
     if isinstance(spec, AgentSpec):
-        return asdict(spec)  # Preserve the original flat-member representation.
+        return spec.to_dict()  # Preserve the original flat-member representation.
     if isinstance(spec, WorkflowSpec):
         return {
             "kind": "sequence",
             "name": spec.name,
             "version": spec.version,
-            "steps": [asdict(step) for step in spec.steps],
+            "steps": [step.to_dict() for step in spec.steps],
         }
     if isinstance(spec, (GraphWorkflowSpec, TeamSpec, DynamicWorkflowSpec)):
         return spec.to_dict()

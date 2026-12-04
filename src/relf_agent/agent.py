@@ -21,13 +21,19 @@ class Agent:
         instructions="Answer the request",
         db_path=".ralf/runs.sqlite",
         stream_updates=None,
+        harness_policy=None,
     ):
         self._closed = False
         self._owned = runtime is None
         if runtime is None:
+            from .ports import validate_component_identity
             from .stream_updates import policy_identity
 
             policy_identity(stream_updates)
+            if harness_policy is not None:
+                validate_component_identity(
+                    harness_policy, ("prepare", "propose"), synchronous=True, label="Harness"
+                )
             if model is None:
                 raise ValidationError("Standalone Agent requires an explicit model Provider")
             if isinstance(tools, ToolRegistry):
@@ -49,6 +55,7 @@ class Agent:
                         providers={"default": model},
                         tools=registry,
                         stream_updates=stream_updates,
+                        harness=harness_policy,
                     ),
                     owned=True,
                 )
@@ -56,7 +63,12 @@ class Agent:
                 store.close()
                 raise
         else:
-            if model is not None or tools or stream_updates is not None:
+            if (
+                model is not None
+                or tools
+                or stream_updates is not None
+                or harness_policy is not None
+            ):
                 raise ValidationError(
                     "Shared Agent selects components through its fixed definition"
                 )

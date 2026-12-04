@@ -5,7 +5,7 @@ from dataclasses import asdict
 from .errors import DefinitionMismatch
 from .run_supervisor import TERMINAL
 from .temporal_bindings import request_release_digest
-from .types import digest
+from .types import RUN_INTERACTION_CLOSED_STATES, digest
 
 
 def child_identity(scope, parent_run_id, info, call):
@@ -82,27 +82,30 @@ def validate_pruning(call, child):
 
 async def pending_controls(runtime, ref, view):
     info = await runtime._observe_with(view, ref, "diagnostics")
-    todo, seen, pending = [(ref, info, 0)], {ref.run_id}, []
+    todo, seen, pending = [(ref, info, 0, False)], {ref.run_id}, []
     while todo:
-        owner, info, depth = todo.pop()
+        owner, info, depth, closed = todo.pop()
         runtime._validate(owner)
+        closed = closed or info.snapshot.state in RUN_INTERACTION_CLOSED_STATES
         from .control_discovery import snapshot_inputs
 
-        pending.extend(
-            {"ref": owner.to_dict(), **question}
-            for question in snapshot_inputs(
-                info.snapshot,
-                runtime.scope,
-                release_digest=owner.release_digest,
-                aggregate=info.workflow["backend"] == "temporal-parent",
-            )
-        )
-        if info.workflow["backend"] == "temporal":
+        if not closed:
             pending.extend(
-                {**a, "kind": "approval", "ref": owner.to_dict()}
-                for a in info.snapshot.pending
-                if a.get("kind") != "input"
+                {"ref": owner.to_dict(), **question}
+                for question in snapshot_inputs(
+                    info.snapshot,
+                    runtime.scope,
+                    release_digest=owner.release_digest,
+                    aggregate=info.workflow["backend"] == "temporal-parent",
+                )
             )
+        if info.workflow["backend"] == "temporal":
+            if not closed:
+                pending.extend(
+                    {**a, "kind": "approval", "ref": owner.to_dict()}
+                    for a in info.snapshot.pending
+                    if a.get("kind") != "input"
+                )
             pending.extend(
                 {
                     "kind": "reconciliation",
@@ -130,5 +133,5 @@ async def pending_controls(runtime, ref, view):
             value = await runtime._observe_with(view, child, "diagnostics")
             if value.manifest != info.manifest:
                 raise DefinitionMismatch("Temporal child manifest differs from its parent")
-            todo.append((child, value, depth + 1))
+            todo.append((child, value, depth + 1, closed))
     return pending

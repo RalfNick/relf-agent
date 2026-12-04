@@ -59,3 +59,23 @@ is rejected before model dispatch rather than silently ignored.
 The current increment supplies the runner, frozen cases, protocol fixtures and
 offline validation. No real-model quality result is asserted without an actual
 configured run. See [dynamic DAG](dynamic-dag.md) and [implementation status](implementation-status.md).
+
+## 评测有序数组
+
+使用 `relf-evaluate-planning --array-bindings --cases cases.json`，并按现有
+入口提供模型或离线夹具。SDK 对应 `evaluate_planning(..., array_bindings=True)`。
+自定义用例可在参数或输出 oracle 中逐项声明期望绑定。
+
+```json
+{
+  "items": [
+    {"source_member": "metrics", "path": []},
+    {"source_member": "logs", "path": []},
+    {"literal": null}
+  ]
+}
+```
+
+评测逐项检查数量、位置、来源与常量。完全由常量组成的绑定按完整
+输入 Schema 验证；包含引用时检查可从提案判定的数组类型、长度与
+逐项约束。引用解析出的实际值仍由执行期校验。内置冻结用例按原定义运行。

@@ -21,12 +21,16 @@ def registry():
 
 
 def coding_request():
+    from relf_agent.temporal_absolute_deadlines import PUBLIC_PROTOCOL
+    from relf_agent.temporal_deployment_checkpoint_fork import PROTOCOL
     from relf_agent.temporal_deployment_protocol import CODING_SOURCE_FILES
     from tests.test_temporal_coding_configuration import manifest
 
     _, request = setup()
     envelope = request["root_admission"]["submission"]
     release = envelope["manifest"]
+    release.pop(PROTOCOL, None)
+    release.pop(PUBLIC_PROTOCOL, None)
     native = manifest()
     release.update(native)
     release["tools"] = {
@@ -83,6 +87,130 @@ def test_registry_three_serves_ordinary_two_without_another_quota():
     with pytest.raises(CapacityExceeded):
         state.reserve(second)
     assert len(state.deployment.roots) == 1
+
+
+@pytest.mark.parametrize("version", [3, 4])
+def test_mixed_registry_reuses_retired_scope_without_indexing_fork_as_coding(version):
+    from relf_agent import (
+        AgentSpec,
+        DeploymentAdmissionPolicy,
+        GraphNode,
+        GraphWorkflowSpec,
+        TemporalRuntime,
+        ToolRegistry,
+    )
+    from relf_agent.temporal_deployment_checkpoint_fork import MARKER, original_submission
+    from relf_agent.types import submission_request
+    from tests.test_temporal_deployment_public_registry import Provider
+
+    policy = DeploymentAdmissionPolicy(POLICY.deployment_id, max_active_root_runs=2)
+    state = TemporalCommandRegistryState(
+        admission_policy=policy.identity,
+        namespace=NAMESPACE,
+        admission_protocol=version,
+        **({"registry_execution_epoch": "registry-epoch"} if version == 4 else {}),
+    )
+    release = TemporalRuntime(
+        providers={"default": Provider()},
+        tools=ToolRegistry(),
+        admission_policy=policy,
+    ).orchestration_release
+    graph = GraphWorkflowSpec(
+        "ordinary", [GraphNode("original", agent=AgentSpec("node", "Answer"))]
+    )
+    _, source = setup()
+    scope = source["scope"]
+    request = submission_request(graph, "task", budget=4)
+    source.update(
+        command_id="source",
+        target=root_run_id(policy.deployment_id, scope, "source"),
+        admission_policy=policy.identity,
+        payload_digest=digest(request),
+    )
+    source["root_admission"]["submission"].update(request=request, manifest=release)
+    source["root_admission"]["manifest_digest"] = digest(release)
+    root = state.reserve(source)["root_admission"]
+    binding = {
+        "scope": scope,
+        "namespace": NAMESPACE,
+        "admission_policy": policy.identity,
+        "execution_epoch": "original-epoch",
+        **{
+            key: root[key]
+            for key in ("command_id", "run_id", "request_digest", "manifest_digest", "proof_digest")
+        },
+    }
+    bound = state.bind_deployment_root(binding)
+    fork = copy.deepcopy(source)
+    fork.update(command_id="fork", target=root_run_id(policy.deployment_id, scope, "fork"))
+    intent = {
+        "source": {
+            "run_id": root["run_id"],
+            "node_id": "original",
+            "release_digest": digest(release),
+        },
+        "budget": 4,
+    }
+    payload = fork["root_admission"]["submission"]["request"]
+    payload[MARKER] = {
+        "version": 1,
+        "intent": intent,
+        "epoch": "original-epoch",
+        "digest": digest("checkpoint"),
+    }
+    fork["payload_digest"] = digest(payload)
+    with pytest.raises(ValidationError, match="original retired source"):
+        state.reserve(fork)
+    certificate = {
+        "version": 1,
+        "terminal_state": "succeeded",
+        "children": [],
+        "original_execution_epoch": "original-epoch",
+        **{
+            k: binding[k]
+            for k in (
+                "scope",
+                "run_id",
+                "namespace",
+                "command_id",
+                "execution_epoch",
+                "request_digest",
+                "manifest_digest",
+            )
+        },
+        **{k: digest(k) for k in ("admission_digest", "receipt_digest", "closure_digest")},
+    }
+    certificate["proof_digest"] = digest(certificate)
+    state.deployment.commit_deployment_release(
+        {**binding, "certificate": certificate},
+        {"root": bound, "certificate": certificate},
+    )
+    stale = copy.deepcopy(fork)
+    stale_payload = stale["root_admission"]["submission"]["request"]
+    stale_payload[MARKER]["epoch"] = "unrelated-epoch"
+    stale["payload_digest"] = digest(stale_payload)
+    with pytest.raises(ValidationError, match="original retired source"):
+        state.reserve(stale)
+
+    coding = coding_request()
+    coding["admission_policy"] = policy.identity
+    selected = coding["root_admission"]["submission"]["manifest"]
+    selected["deployment_admission_protocol"]["policy"] = policy.identity
+    coding["root_admission"]["manifest_digest"] = digest(selected)
+    state.reserve(coding)
+    accepted = state.reserve(fork)
+    query = {
+        "scope": scope,
+        "namespace": NAMESPACE,
+        "admission_policy": policy.identity,
+        "command_id": "fork",
+        "intent": intent,
+    }
+    assert original_submission(state.deployment, query)["reservation"]["target"] == fork["target"]
+    assert len(state.deployment.roots) == 2 and len(state.deployment.coding_index) == 1
+    assert state.close_coding_submissions(scoped(coding))["close_requested"]
+    assert state.reserve(fork) == accepted
+    assert not state.coding_candidates(candidate_query(fork))
 
 
 def test_coding_index_is_atomic_detached_and_exact_first_acceptance():

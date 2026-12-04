@@ -55,6 +55,8 @@ class SessionDeploymentAdmissionState(CodingDeploymentAdmissionState):
         _bounded(registry_execution_epoch)
         self.registry_execution_epoch = registry_execution_epoch
         self.session_commands = {}
+        self.session_targets = set()
+        self.checkpoint_commands = {}
         self.session_roots = {}
         self.session_fences = {}
         self.session_closed = set()
@@ -73,7 +75,12 @@ class SessionDeploymentAdmissionState(CodingDeploymentAdmissionState):
 
     def _session_submission(self, request):
         value = request["session_submission"]
-        _exact(value, {"version", "session_key", "payload", "logical_payload", "binding"})
+        from .temporal_absolute_deadlines import public_supported, validate_turn_command
+        from .temporal_session_checkpoint_fork import INTENT_FIELD, MARKER, public_reservation
+
+        fields = {"version", "session_key", "payload", "logical_payload", "binding"}
+        checkpoint = type(value) is dict and MARKER in value
+        _exact(value, fields | ({MARKER} if checkpoint else set()))
         if type(value["version"]) is not int or value["version"] != 1:
             raise ValidationError("Invalid original Session submission version")
         if len(canonical(value).encode()) > SUBMISSION_CAPACITY:
@@ -106,6 +113,31 @@ class SessionDeploymentAdmissionState(CodingDeploymentAdmissionState):
             if kind == "submit"
             else {"session_ref", "request", "expected_binding_revision"}
         )
+        if checkpoint:
+            if kind != "submit":
+                raise ValidationError("Session checkpoint requires an original submit")
+            logical_fields = common | {INTENT_FIELD}
+        if (
+            kind == "submit"
+            and not checkpoint
+            and type(payload) is dict
+            and "vision_images" in payload
+        ):
+            payload_fields.add("vision_images")
+            logical_fields.add("vision_images")
+        if (
+            kind == "submit"
+            and not checkpoint
+            and type(payload) is dict
+            and "deadline_at" in payload
+        ):
+            if not public_supported(binding["manifest"]):
+                raise ValidationError(
+                    "Turn deadline requires its original published Session binding"
+                )
+            validate_turn_command(payload)
+            payload_fields.add("deadline_at")
+            logical_fields.add("deadline_at")
         _exact(payload, payload_fields)
         _exact(logical, logical_fields)
         if (
@@ -122,7 +154,8 @@ class SessionDeploymentAdmissionState(CodingDeploymentAdmissionState):
             ref = SessionRef.from_dict(payload["session_ref"])
             if (
                 ref.key != key
-                or not _equal(payload["session_ref"], logical["session_ref"])
+                or not checkpoint
+                and not _equal(payload["session_ref"], logical["session_ref"])
                 or ref.coordination_ref
                 != digest(["temporal-session-coordination-v1", key.resource_id, request["scope"]])
             ):
@@ -132,11 +165,19 @@ class SessionDeploymentAdmissionState(CodingDeploymentAdmissionState):
             if selected_namespace(source, key.namespace) != key.namespace:
                 raise DefinitionMismatch("Original Session namespace changed")
         if kind == "submit":
-            if not _equal(logical, payload):
+            if checkpoint:
+                public_reservation(self, request, key, binding, payload, logical, value[MARKER])
+            elif not _equal(logical, payload):
                 raise DefinitionMismatch("Original Session submit changed")
             credits(payload["budget"])
             if len(canonical(payload["input"])) > HISTORY_CHARS // 2:
                 raise ValidationError("Session input exceeds its conversation allowance")
+            if "vision_images" in payload:
+                from .vision import admit_turn_images
+
+                admit_turn_images(
+                    payload, binding["request"]["definition"], manifest=binding["manifest"]
+                )
         else:
             from .temporal_bindings import normalize_request
 
@@ -184,6 +225,19 @@ class SessionDeploymentAdmissionState(CodingDeploymentAdmissionState):
                 raise DefinitionMismatch("Original Session envelope is unavailable")
             return _detached(previous["receipt"])
         submission = self._session_submission(request)
+        from .temporal_session_checkpoint_fork import MARKER
+
+        target = request["target"]
+        branch = MARKER in submission
+        pending_branch = self.checkpoint_commands.get(target)
+        if (
+            branch
+            and target in self.session_targets
+            or request["kind"] == "session_open"
+            and pending_branch is not None
+            and self.session_commands[pending_branch]["session_receipt"] is None
+        ):
+            raise IdempotencyConflict("Session branch requires an unused destination")
         self._session_open(request["scope"], submission["binding"]["manifest"])
         if len(self.commands) >= self.capacity:
             raise ValidationError("Temporal deployment command registry capacity exhausted")
@@ -197,6 +251,9 @@ class SessionDeploymentAdmissionState(CodingDeploymentAdmissionState):
         self.session_commands[key] = _detached(
             {"reservation": receipt, "session_submission": submission, "session_receipt": None}
         )
+        self.session_targets.add(target)
+        if branch:
+            self.checkpoint_commands[target] = key
         return _detached(receipt)
 
     def _session_open(self, scope, manifest):
@@ -270,6 +327,12 @@ class SessionDeploymentAdmissionState(CodingDeploymentAdmissionState):
             or type(receipt["outcome"]) is not dict
         ):
             raise DefinitionMismatch("Original applied Session receipt changed")
+        if "vision_images" in payload and receipt["apply_state"] == "applied":
+            from .vision import turn_input_digest
+
+            turn = receipt["outcome"].get("turn")
+            if type(turn) is not dict or turn.get("input_digest") != turn_input_digest(payload):
+                raise DefinitionMismatch("Original Session receipt changed the image input")
         if saved["session_receipt"] is not None and not _equal(saved["session_receipt"], receipt):
             raise DefinitionMismatch("Original Session receipt is immutable")
         return _detached({"session_submission": saved["session_submission"], "receipt": receipt})
@@ -301,16 +364,25 @@ class SessionDeploymentAdmissionState(CodingDeploymentAdmissionState):
         saved = self.session_commands.get(command_key)
         if saved is None:
             raise DefinitionMismatch("Original Session submit acceptance is unavailable")
+        turn_input = intent["submission"]["request"]
         expected = {
             "kind": "submit",
             "scope": intent["scope"],
             "command_id": intent["session_command_id"],
             "session_ref": intent["session_ref"],
-            "input": intent["submission"]["request"]["input"],
-            "budget": intent["submission"]["request"]["budget"],
+            "input": turn_input["input"],
+            "budget": turn_input["budget"],
+            **{
+                field: turn_input[field]
+                for field in ("vision_images", "deadline_at")
+                if field in turn_input
+            },
         }
+        from .temporal_session_checkpoint_fork import MARKER
+
         if (
-            not _equal(saved["session_submission"]["payload"], expected)
+            saved["session_submission"].get(MARKER) != turn_input.get(MARKER)
+            or not _equal(saved["session_submission"]["payload"], expected)
             or not _equal(saved["session_submission"]["binding"], intent["binding"])
             or saved["reservation"]["target"] != intent["coordinator_id"]
         ):

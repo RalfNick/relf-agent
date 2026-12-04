@@ -1,42 +1,47 @@
 """Explicit MCP HTTP discovery through the original async ownership ledger."""
 
 from .errors import ValidationError
-from .mcp import MCPToolSource
+from .mcp_content import MCPContentSource
 from .mcp_http import MCPHTTPTransport
-from .tool_sources import ToolPolicy, register_tool_source
+from .mcp_oauth import MCPClientCredentials
+from .mcp_tool_configuration import policy_bindings, register_entries
 
-OPTIONS = frozenset({"headers", "timeout", "max_message_bytes", "max_operation_bytes"})
-POLICY_FIELDS = frozenset({"version", "effect", "requires_approval", "cost", "effect_key_argument"})
+OPTIONS = frozenset(
+    {
+        "headers",
+        "protocol_version",
+        "timeout",
+        "max_message_bytes",
+        "max_operation_bytes",
+        "resume_streams",
+        "persistent_session",
+        "report_progress",
+        "oauth_client_credentials",
+    }
+)
 
 
 def _entry(value):
     if (
         type(value) is not dict
-        or set(value) - OPTIONS - {"url", "version", "policies", "prefix"}
+        or set(value) - OPTIONS - {"url", "version", "policies", "prefix", "content"}
         or not {"url", "version", "policies"}.issubset(value)
     ):
         raise ValidationError("MCP HTTP declaration requires fixed URL, version and policies")
-    prefix = value.get("prefix", "")
-    if type(prefix) is not str:
-        raise ValidationError("MCP HTTP prefix requires a string")
-    selected = value["policies"]
-    if (
-        type(selected) is not dict
-        or not 1 <= len(selected) <= 256
-        or any(type(name) is not str or not name.strip() for name in selected)
-    ):
-        raise ValidationError("MCP HTTP requires one to256 explicitly selected tool policies")
-    policies = {}
-    for name, fields in selected.items():
-        if type(fields) is not dict or set(fields) - POLICY_FIELDS:
-            raise ValidationError("MCP HTTP policies require basic declarative fields")
-        try:
-            policies[name] = ToolPolicy(**fields)
-        except TypeError:
-            raise ValidationError("MCP HTTP tool policy is incomplete") from None
+    policies, prefix, content = policy_bindings(value, "MCP HTTP")
     options = {field: value[field] for field in OPTIONS if field in value}
-    MCPHTTPTransport(value["url"], version=value["version"], **options)
-    return policies, prefix, options
+    if "oauth_client_credentials" in options:
+        settings = options["oauth_client_credentials"]
+        if type(settings) is not dict:
+            raise ValidationError("MCP OAuth declaration requires a configuration object")
+        try:
+            options["oauth_client_credentials"] = MCPClientCredentials(**settings)
+        except TypeError:
+            raise ValidationError("MCP OAuth declaration has invalid credential fields") from None
+    transport = MCPHTTPTransport(value["url"], version=value["version"], **options)
+    if content:
+        MCPContentSource(transport, entries=content)
+    return policies, prefix, options, content
 
 
 def validate(config):
@@ -49,7 +54,7 @@ def validate(config):
         raise ValidationError("MCP HTTP config requires one to32 explicit servers")
     names = set()
     for value in config["servers"]:
-        policies, prefix, _ = _entry(value)
+        policies, prefix, _, _ = _entry(value)
         local = {prefix + name for name in policies}
         if names & local:
             raise ValidationError("MCP HTTP declarations duplicate a local tool name")
@@ -61,11 +66,13 @@ async def build(config, context):
 
     registry = ToolRegistry()
     for value in config["servers"]:
-        policies, prefix, options = _entry(value)
+        policies, prefix, options, content = _entry(value)
+        if options.get("persistent_session") or options.get("oauth_client_credentials") is not None:
+            options["session_scope"] = context.scope
         wire = context.own_async(
             MCPHTTPTransport(value["url"], version=value["version"], **options)
         )
-        await register_tool_source(registry, MCPToolSource(wire), policies=policies, prefix=prefix)
+        await register_entries(registry, wire, policies, prefix, content)
     return registry
 
 

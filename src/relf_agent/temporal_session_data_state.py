@@ -189,8 +189,14 @@ def validate_snapshot(snapshot, manifest, request):
         or any(evidence.get(k) != v for k, v in expected.items())
     ):
         raise DefinitionMismatch("Session read snapshot lost original address or registration")
+    validate_page(evidence, expected["query"])
+    if snapshot.get("session_data_references") != references(evidence):
+        raise DefinitionMismatch("Session source reference changed accepted evidence")
+
+
+def validate_page(evidence, query):
     page = RecallPage(**evidence["page"])
-    query = RecallQuery(**expected["query"])
+    query = RecallQuery(**query)
     try:
         source = json.loads(page.snapshot_id)
     except (TypeError, ValueError) as exc:
@@ -211,8 +217,6 @@ def validate_snapshot(snapshot, manifest, request):
         or len(page.items) > revision
     ):
         raise ValidationError("Session read exceeded fixed bounded allowance")
-    if snapshot.get("session_data_references") != references(evidence):
-        raise DefinitionMismatch("Session source reference changed accepted evidence")
 
 
 def private_address(run_id, node):

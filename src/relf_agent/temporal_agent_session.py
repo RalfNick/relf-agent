@@ -21,17 +21,26 @@ class TemporalAgentSession:
         if self.runtime._drained:
             raise RuntimeClosed("Client resources are closing")
 
-    async def submit(self, input, *, command_id, budget=32):
+    async def submit(self, input, *, command_id, budget=32, deadline_at=None):
         self._check(accepting=True)
         from .temporal_agent_runtime import TemporalAgentRun
+        from .vision import VisionInput
 
-        input = detached(input)
+        if type(input) is not VisionInput:
+            input = detached(input)
         text(command_id, "Command ID")
         credits(budget)
+        options = {}
+        if deadline_at is not None:
+            from .local_deadlines import epoch
+
+            options["deadline_at"] = epoch(deadline_at)
 
         async def operation():
             client = await self.runtime._session_client()
-            receipt = await client.submit(self.ref, input, command_id=command_id, budget=budget)
+            receipt = await client.submit(
+                self.ref, input, command_id=command_id, budget=budget, **options
+            )
             turn = TurnAdmission.from_dict(receipt.outcome["turn"])
             info = self.runtime._info(
                 await client.engine.diagnostics(turn.run.run_id), turn.run.run_id
@@ -48,9 +57,20 @@ class TemporalAgentSession:
 
         return await self.runtime._supervisor.call(operation())
 
-    async def run(self, input, *, command_id, wait_timeout=None, terminal_only=False, budget=32):
+    async def run(
+        self,
+        input,
+        *,
+        command_id,
+        wait_timeout=None,
+        terminal_only=False,
+        budget=32,
+        deadline_at=None,
+    ):
         _validate_wait_options(wait_timeout, terminal_only)
-        run = await self.submit(input, command_id=command_id, budget=budget)
+        run = await self.submit(
+            input, command_id=command_id, budget=budget, deadline_at=deadline_at
+        )
         return await run.wait(wait_timeout=wait_timeout, terminal_only=terminal_only)
 
     async def status(self):

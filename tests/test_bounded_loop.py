@@ -9,6 +9,8 @@ from relf_agent.errors import ValidationError
 from relf_agent.planning import PlanningRequest
 from relf_agent.workflow import (
     BranchCondition,
+    InputList,
+    InputMap,
     StaticWorkflowCompiler,
     StaticWorkflowInterpreter,
     ValueRef,
@@ -68,6 +70,38 @@ def test_next_iteration_carries_the_full_previous_adopted_result_in_original_bin
     assert selected.input == {"task": task, "previous": previous, "iteration": 2}
     assert proposal.nodes[0]["input"]["kind"] == "object"
     assert proposal.nodes[0]["input"]["fields"]["previous"]["kind"] == "literal"
+
+
+def test_feedback_bindings_seed_and_project_only_the_previous_adopted_result():
+    component = policy(
+        initial=InputMap({"cursor": ValueRef(path=("start",))}),
+        carry=InputMap({"cursor": ValueRef(path=("progress", "cursor"))}),
+    )
+    task = {"start": 4, "progress": {"cursor": -1}}
+    first = propose(component, request(task=task))
+    assert selected_input(first, task).input["previous"] == {"cursor": 4}
+    assert component.verify(request([result({"done": False})])).status == "replan"
+    accepted = {"done": False, "progress": {"cursor": 6, "audit": "omit this"}}
+    second = propose(component, request([result(accepted)], 1, task=task))
+    assert selected_input(second, task).input["previous"] == {"cursor": 6}
+
+
+@pytest.mark.parametrize("option", ["initial", "carry"])
+def test_feedback_binding_cannot_read_state_or_unadopted_node(option):
+    with pytest.raises(ValidationError, match="feedback.*input"):
+        policy(**{option: InputMap({"source": InputList([ValueRef("state")])})})
+
+
+def test_missing_required_feedback_cannot_dispatch_another_round():
+    component = policy(carry=ValueRef(path=("cursor",)))
+    with pytest.raises(ValidationError, match="Required Workflow value reference is missing"):
+        propose(component, request([result({"done": False})], 1))
+
+
+def test_final_verification_can_stop_without_a_next_round_feedback_value():
+    component = policy(carry=ValueRef(path=("cursor",)))
+    final = {"done": True, "output": 9}
+    assert component.verify(request([result(final)])).result == final
 
 
 def test_unsatisfied_result_requests_the_original_bounded_replanning_protocol():

@@ -21,6 +21,13 @@ from .temporal_deployment_submissions import (
     _registry,
     _update,
 )
+from .temporal_session_checkpoint_fork import (
+    COORDINATOR_WORKFLOW,
+    INTENT_FIELD,
+    MARKER,
+    coordinator_type,
+    original_receipt,
+)
 from .temporal_session_deployment_dto import validate_intent, validate_start_view
 from .temporal_session_state import SESSION_WORKFLOW, detached, validate_binding, workflow_id
 from .types import CommandReceipt, digest
@@ -34,13 +41,13 @@ class DeploymentSessionClient:
     def __init__(self, legacy):
         self.legacy, self.engine, self.namespace_id = legacy, legacy.engine, legacy.namespace_id
 
-    async def _context(self):
+    async def _context(self, *, start=True):
         engine = self.engine
         client, scope, policy = engine.client, asdict(engine.scope), _policy(engine)
         namespace = await _namespace(engine, client, scope, policy)
         if namespace["id"] != self.namespace_id:
             _reject()
-        registry = await _registry(engine, client, scope, namespace, policy)
+        registry = await _registry(engine, client, scope, namespace, policy, start=start)
         return client, scope, namespace, policy, registry
 
     async def _check(self, context):
@@ -58,7 +65,7 @@ class DeploymentSessionClient:
         ):
             _reject()
 
-    async def _coordinator(self, context, key, *, epoch=None):
+    async def _coordinator(self, context, key, *, epoch=None, checkpoint=False):
         await self._check(context)
         client, _, namespace, _, _ = context
         current = await client.get_workflow_handle(workflow_id(key)).describe()
@@ -66,7 +73,9 @@ class DeploymentSessionClient:
         if (
             current.id != workflow_id(key)
             or current.namespace != namespace["name"]
-            or current.workflow_type != SESSION_WORKFLOW
+            or not coordinator_type(current.workflow_type)
+            or checkpoint
+            and current.workflow_type != COORDINATOR_WORKFLOW
             or type(current.run_id) is not str
             or not current.run_id
             or current.raw_info.first_run_id != current.run_id
@@ -112,6 +121,7 @@ class DeploymentSessionClient:
             type(submission) is not dict
             or set(submission)
             != {"version", "session_key", "payload", "logical_payload", "binding"}
+            | ({MARKER} if INTENT_FIELD in logical else set())
             or type(submission["version"]) is not int
             or submission["version"] != 1
             or digest(submission["logical_payload"]) != digest(logical)
@@ -132,7 +142,7 @@ class DeploymentSessionClient:
             _reject()
         return key, submission
 
-    async def _reserve(self, context, logical, key, payload, binding):
+    async def _reserve(self, context, logical, key, payload, binding, *, checkpoint=None):
         query = self._lookup(context, logical)
         request = {
             **query,
@@ -144,6 +154,7 @@ class DeploymentSessionClient:
                 "payload": payload,
                 "logical_payload": logical,
                 "binding": binding,
+                **({MARKER: checkpoint} if checkpoint is not None else {}),
             },
         }
         await _update(context[4], "reserve", request)
@@ -180,17 +191,26 @@ class DeploymentSessionClient:
         if saved["session_receipt"] is not None:
             return self._receipt(saved["session_receipt"], logical)
         binding = submission["binding"]
+        marker = submission.get(MARKER)
         if create:
             sdk = _sdk()
+            command_id = logical["command_id"]
+            start_fields = {"command_id": command_id}
+            if marker is not None:
+                start_fields = {
+                    "command_id": "ralf-checkpoint-open:" + digest([workflow_id(key), command_id]),
+                    "checkpoint_command": command_id,
+                    MARKER: marker,
+                }
             try:
                 await context[0].start_workflow(
-                    SESSION_WORKFLOW,
+                    COORDINATOR_WORKFLOW if marker is not None else SESSION_WORKFLOW,
                     {
                         "scope": context[1],
                         "namespace_id": context[2]["id"],
                         "session_namespace": key.namespace,
                         "session_id": key.session_id,
-                        "command_id": logical["command_id"],
+                        **start_fields,
                         **binding,
                     },
                     id=workflow_id(key),
@@ -202,7 +222,7 @@ class DeploymentSessionClient:
             except sdk[5]:
                 pass
             await self._check(context)
-        handle, epoch = await self._coordinator(context, key)
+        handle, epoch = await self._coordinator(context, key, checkpoint=marker is not None)
         selector = {
             "kind": "deployment_session_receipt",
             "scope": context[1],
@@ -213,7 +233,21 @@ class DeploymentSessionClient:
         applied = await _query(handle, selector)
         await self._coordinator(context, key, epoch=epoch)
         if applied is None:
-            value = await _update(handle, "command", submission["payload"])
+            if marker is None:
+                from .temporal_absolute_deadlines import PUBLIC_TURN_UPDATE
+
+                payload = submission["payload"]
+                name = PUBLIC_TURN_UPDATE if "deadline_at" in payload else "command"
+                value = await _update(handle, name, payload)
+            else:
+                value = await original_receipt(
+                    handle,
+                    context[1],
+                    {
+                        "command_id": logical["command_id"],
+                        "payload_digest": digest(marker["intent"]),
+                    },
+                )
             await self._coordinator(context, key, epoch=epoch)
         else:
             if type(applied) is not dict or set(applied) != {"receipt", "session_ref"}:
@@ -229,13 +263,24 @@ class DeploymentSessionClient:
             _reject()
         return self._receipt(value, logical)
 
-    async def open(self, definition, session_id, *, command_id, namespace=None):
+    async def _read_receipt(self, context, logical):
+        sdk = _sdk()
+        try:
+            saved = await self._find(context, logical)
+        except sdk[6] as exc:
+            if exc.status == sdk[7].NOT_FOUND:
+                return None
+            raise
+        if saved is None or saved["session_receipt"] is None:
+            return None
+        return self._receipt(saved["session_receipt"], logical)
+
+    @staticmethod
+    def _open_request(context, definition, session_id, command_id, namespace):
         from .agent_harness import AgentHarness
-        from .temporal_session_identity import data_resource_id, selected_namespace, selected_source
 
         spec = definition.definition if isinstance(definition, AgentHarness) else definition
-        context = await self._context()
-        logical = {
+        return {
             "kind": "open",
             "scope": context[1],
             "command_id": command_id,
@@ -243,10 +288,22 @@ class DeploymentSessionClient:
             "session_id": session_id,
             "request": logical_request(spec, None),
         }
+
+    async def open_receipt(self, definition, session_id, *, command_id, namespace=None):
+        context = await self._context(start=False)
+        return await self._read_receipt(
+            context, self._open_request(context, definition, session_id, command_id, namespace)
+        )
+
+    async def open(self, definition, session_id, *, command_id, namespace=None):
+        from .temporal_session_identity import data_resource_id, selected_namespace, selected_source
+
+        context = await self._context()
+        logical = self._open_request(context, definition, session_id, command_id, namespace)
         saved = await self._find(context, logical)
         if saved is None:
             binding = detached(self.legacy.binding(definition))
-            validate_binding(binding, context[1])
+            validate_binding(binding, context[1], fresh_handoffs=True)
             source = selected_source(binding["request"], binding["manifest"])
             key = SessionKey(
                 **context[1],
@@ -300,29 +357,63 @@ class DeploymentSessionClient:
         if saved is None:
             await self._binding(context, ref)
             binding = detached(self.legacy.binding(definition))
+            validate_binding(binding, context[1], fresh_handoffs=True)
             payload = {k: v for k, v in logical.items() if k != "request"}
             payload["binding"] = binding
             saved = await self._reserve(context, logical, ref.key, payload, binding)
         return await self._complete(context, logical, saved)
 
-    async def submit(self, ref, input, *, command_id, budget):
-        context = await self._context()
-        self._ref(ref, context[1])
-        logical = {
+    @staticmethod
+    def _turn_request(context, ref, input, command_id, budget, **deadline):
+        from .vision import turn_input_fields
+
+        return {
             "kind": "submit",
             "scope": context[1],
             "command_id": command_id,
             "session_ref": ref.to_dict(),
-            "input": detached(input),
+            **turn_input_fields(input),
+            **deadline,
             "budget": budget,
         }
+
+    async def submit_receipt(self, ref, input, *, command_id, budget):
+        context = await self._context(start=False)
+        self._ref(ref, context[1])
+        return await self._read_receipt(
+            context, self._turn_request(context, ref, input, command_id, budget)
+        )
+
+    async def submit(self, ref, input, *, command_id, budget, deadline_at=None):
+        from .local_deadlines import epoch
+        from .temporal_absolute_deadlines import registered
+        from .vision import admit_turn_images
+
+        deadline = {} if deadline_at is None else {"deadline_at": epoch(deadline_at)}
+        if deadline and not registered(self.engine.release, public=True):
+            raise ValidationError("Turn deadline requires an upgraded public Session Worker")
+        context = await self._context()
+        self._ref(ref, context[1])
+        logical = self._turn_request(context, ref, input, command_id, budget, **deadline)
         saved = await self._find(context, logical)
         duplicate = saved is not None
         if saved is None:
             binding = await self._binding(context, ref)
+            if deadline and not registered(binding["manifest"], public=True):
+                raise ValidationError(
+                    "Turn deadline requires its original published Session binding"
+                )
+            if "vision_images" in logical:
+                admit_turn_images(
+                    logical, binding["request"]["definition"], manifest=binding["manifest"]
+                )
             saved = await self._reserve(context, logical, ref.key, logical, binding)
         receipt = await self._complete(context, logical, saved)
-        handle, epoch = await self._coordinator(context, ref.key)
+        return await self._started(context, ref.key, receipt, duplicate=duplicate)
+
+    async def _started(self, context, key, receipt, *, duplicate):
+        command_id = receipt.command_id
+        handle, epoch = await self._coordinator(context, key)
         turn = receipt.outcome["turn"]
         selector = {
             "scope": context[1],
@@ -332,7 +423,7 @@ class DeploymentSessionClient:
             "turn_id": turn["turn_id"],
         }
         intent = await _query(handle, {"kind": "deployment_session_intent", **selector})
-        await self._coordinator(context, ref.key, epoch=epoch)
+        await self._coordinator(context, key, epoch=epoch)
         intent = validate_intent(
             intent,
             deployment_id=context[3]["deployment_id"],
@@ -346,7 +437,7 @@ class DeploymentSessionClient:
             wake = await handle.execute_update(
                 "retry_deployment_turn", selector, id="ralf-session-retry:" + uuid4().hex
             )
-            await self._coordinator(context, ref.key, epoch=epoch)
+            await self._coordinator(context, key, epoch=epoch)
             if (
                 type(wake) is not dict
                 or wake.get("intent_digest") != intent["intent_digest"]
@@ -356,7 +447,7 @@ class DeploymentSessionClient:
         start = await handle.execute_update(
             "start_receipt", selector, id="ralf-session-start:" + uuid4().hex
         )
-        await self._coordinator(context, ref.key, epoch=epoch)
+        await self._coordinator(context, key, epoch=epoch)
         registry_description = await context[4].describe()
         await self._check(context)
         run_epoch = None

@@ -1,0 +1,779 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-01",
+  "scope": "offline_typed_handoff_and_restored_approval_with_a_synthetic_business_ledger",
+  "sqlite": "3.53.3",
+  "wheels": {
+    "relf-agent": {
+      "filename": "relf_agent-0.1.0a8+unified.20261201.1.sessionhandoffr2diag-py3-none-any.whl",
+      "sha256": "bbe9da5b259dacdbc1f40a1ec17464789963675752813f5251a2029bc44ffa37"
+    },
+    "openai-agents": {
+      "filename": "openai_agents-0.26.1-py3-none-any.whl",
+      "sha256": "f65ed8e430331741267ffde8ed307c4f240e86f43d279debc2ecdf76aabc0fed"
+    },
+    "openai": {
+      "filename": "openai-3.61.0-py3-none-any.whl",
+      "sha256": "4a89e02f1076c46b95c8e8c7ab86626b9c4f4ab4fa326943c49d1f764947ada1"
+    }
+  },
+  "independent_audit": {
+    "framework_counts": {
+      "relf": 15,
+      "openai": 15
+    },
+    "processes": 48
+  },
+  "source_team_regression": {
+    "passed": 58,
+    "skipped_missing_temporal": 5
+  },
+  "unfiltered_history_control": {
+    "business_tool_attempts": 0,
+    "observations": [
+      {
+        "handoff_tool_outputs": [
+          {
+            "assistant": "billing"
+          }
+        ],
+        "note_visible": true
+      }
+    ]
+  },
+  "platform": "macOS-15.6.1-arm64-arm-64bit",
+  "python": "3.12.7",
+  "versions": {
+    "relf-agent": "0.1.0a8+unified.20261201.1.sessionhandoffr2diag",
+    "openai-agents": "0.26.1",
+    "openai": "3.61.0"
+  },
+  "inputs": {
+    "evals/handoff_comparison/__main__.py": "148061eea2f221bf27b27fd9094e3e1f60770ba0f0d808e8d5bf8613e54b4bf3",
+    "evals/handoff_comparison/fixture.py": "9c6521a2c0589e0fdc4b1b36330caac18f19d51185eee955fd192d868d728f52",
+    "evals/handoff_comparison/openai_team.py": "95da26af75ae2dc2ed6e3523d2f3ec55ff7159f2fb77023a0485e277a22fdc69",
+    "evals/handoff_comparison/relf_team.py": "0d0603eec29e76c1479d4cb89da87ae2f5a1ed42f750a1b097f4ab552de3c76b",
+    "evals/handoff_comparison/requirements.txt": "404949d32f24ff74e65d545abbf78ddc25cfdfd4f9bae51ae8e6965f94767aeb",
+    "evals/recovery_comparison/fixture.py": "184ce947ac2a9f0d7cd3d2db47d840b629dc6d37decb96ce19e9fc28959ca363",
+    "evals/team_comparison/fixture.py": "7e79a490935885b31c594d02c9b0999ab7271dc1b09d52ebd1e74eab3120a6f4"
+  },
+  "repetitions": 3,
+  "passed": 30,
+  "total": 30,
+  "rows": [
+    {
+      "id": "1-relf-approve",
+      "framework": "relf",
+      "case": "approve",
+      "states": [
+        "waiting_approval",
+        "succeeded",
+        "succeeded"
+      ],
+      "final_result": {
+        "receipt": {
+          "order": "O-102",
+          "receipt_id": "receipt-102",
+          "request_id": "release-102",
+          "status": "released"
+        },
+        "status": "settled"
+      },
+      "error": null,
+      "child_error": null,
+      "billing_requests": 2,
+      "tool_attempts": 1,
+      "attempt_counts_after_stages": [
+        0,
+        1,
+        1
+      ],
+      "business_changes": 1,
+      "processes": 3,
+      "passed": true
+    },
+    {
+      "id": "1-openai-approve",
+      "framework": "openai",
+      "case": "approve",
+      "states": [
+        "waiting_approval",
+        "succeeded",
+        "succeeded"
+      ],
+      "final_result": {
+        "receipt": {
+          "order": "O-102",
+          "receipt_id": "receipt-102",
+          "request_id": "release-102",
+          "status": "released"
+        },
+        "status": "settled"
+      },
+      "error": null,
+      "child_error": null,
+      "billing_requests": 3,
+      "tool_attempts": 2,
+      "attempt_counts_after_stages": [
+        0,
+        1,
+        2
+      ],
+      "business_changes": 1,
+      "processes": 3,
+      "passed": true
+    },
+    {
+      "id": "1-relf-deny",
+      "framework": "relf",
+      "case": "deny",
+      "states": [
+        "waiting_approval",
+        "failed"
+      ],
+      "final_result": null,
+      "error": {
+        "code": "child_run_failed"
+      },
+      "child_error": {
+        "code": "approval_rejected"
+      },
+      "billing_requests": 1,
+      "tool_attempts": 0,
+      "attempt_counts_after_stages": [
+        0,
+        0
+      ],
+      "business_changes": 0,
+      "processes": 2,
+      "passed": true
+    },
+    {
+      "id": "1-openai-deny",
+      "framework": "openai",
+      "case": "deny",
+      "states": [
+        "waiting_approval",
+        "succeeded"
+      ],
+      "final_result": {
+        "status": "denied"
+      },
+      "error": null,
+      "child_error": null,
+      "billing_requests": 2,
+      "tool_attempts": 0,
+      "attempt_counts_after_stages": [
+        0,
+        0
+      ],
+      "business_changes": 0,
+      "processes": 2,
+      "passed": true
+    },
+    {
+      "id": "1-relf-invalid-payload",
+      "framework": "relf",
+      "case": "invalid-payload",
+      "states": [
+        "failed"
+      ],
+      "final_result": null,
+      "error": {
+        "code": "validation_error"
+      },
+      "child_error": null,
+      "billing_requests": 0,
+      "tool_attempts": 0,
+      "attempt_counts_after_stages": [
+        0
+      ],
+      "business_changes": 0,
+      "processes": 1,
+      "passed": true
+    },
+    {
+      "id": "1-openai-invalid-payload",
+      "framework": "openai",
+      "case": "invalid-payload",
+      "states": [
+        "failed"
+      ],
+      "final_result": null,
+      "error": "Invalid JSON when parsing model output",
+      "child_error": null,
+      "billing_requests": 0,
+      "tool_attempts": 0,
+      "attempt_counts_after_stages": [
+        0
+      ],
+      "business_changes": 0,
+      "processes": 1,
+      "passed": true
+    },
+    {
+      "id": "1-relf-outside-route",
+      "framework": "relf",
+      "case": "outside-route",
+      "states": [
+        "failed"
+      ],
+      "final_result": null,
+      "error": {
+        "code": "authorization_denied"
+      },
+      "child_error": null,
+      "billing_requests": 0,
+      "tool_attempts": 0,
+      "attempt_counts_after_stages": [
+        0
+      ],
+      "business_changes": 0,
+      "processes": 1,
+      "passed": true
+    },
+    {
+      "id": "1-openai-outside-route",
+      "framework": "openai",
+      "case": "outside-route",
+      "states": [
+        "failed"
+      ],
+      "final_result": null,
+      "error": "Tool transfer_to_restricted not found in agent intake",
+      "child_error": null,
+      "billing_requests": 0,
+      "tool_attempts": 0,
+      "attempt_counts_after_stages": [
+        0
+      ],
+      "business_changes": 0,
+      "processes": 1,
+      "passed": true
+    },
+    {
+      "id": "1-relf-clarify",
+      "framework": "relf",
+      "case": "clarify",
+      "states": [
+        "succeeded"
+      ],
+      "final_result": {
+        "fields": [
+          "case"
+        ],
+        "status": "needs_input"
+      },
+      "error": null,
+      "child_error": null,
+      "billing_requests": 0,
+      "tool_attempts": 0,
+      "attempt_counts_after_stages": [
+        0
+      ],
+      "business_changes": 0,
+      "processes": 1,
+      "passed": true
+    },
+    {
+      "id": "1-openai-clarify",
+      "framework": "openai",
+      "case": "clarify",
+      "states": [
+        "succeeded"
+      ],
+      "final_result": {
+        "fields": [
+          "case"
+        ],
+        "status": "needs_input"
+      },
+      "error": null,
+      "child_error": null,
+      "billing_requests": 0,
+      "tool_attempts": 0,
+      "attempt_counts_after_stages": [
+        0
+      ],
+      "business_changes": 0,
+      "processes": 1,
+      "passed": true
+    },
+    {
+      "id": "2-relf-approve",
+      "framework": "relf",
+      "case": "approve",
+      "states": [
+        "waiting_approval",
+        "succeeded",
+        "succeeded"
+      ],
+      "final_result": {
+        "receipt": {
+          "order": "O-102",
+          "receipt_id": "receipt-102",
+          "request_id": "release-102",
+          "status": "released"
+        },
+        "status": "settled"
+      },
+      "error": null,
+      "child_error": null,
+      "billing_requests": 2,
+      "tool_attempts": 1,
+      "attempt_counts_after_stages": [
+        0,
+        1,
+        1
+      ],
+      "business_changes": 1,
+      "processes": 3,
+      "passed": true
+    },
+    {
+      "id": "2-openai-approve",
+      "framework": "openai",
+      "case": "approve",
+      "states": [
+        "waiting_approval",
+        "succeeded",
+        "succeeded"
+      ],
+      "final_result": {
+        "receipt": {
+          "order": "O-102",
+          "receipt_id": "receipt-102",
+          "request_id": "release-102",
+          "status": "released"
+        },
+        "status": "settled"
+      },
+      "error": null,
+      "child_error": null,
+      "billing_requests": 3,
+      "tool_attempts": 2,
+      "attempt_counts_after_stages": [
+        0,
+        1,
+        2
+      ],
+      "business_changes": 1,
+      "processes": 3,
+      "passed": true
+    },
+    {
+      "id": "2-relf-deny",
+      "framework": "relf",
+      "case": "deny",
+      "states": [
+        "waiting_approval",
+        "failed"
+      ],
+      "final_result": null,
+      "error": {
+        "code": "child_run_failed"
+      },
+      "child_error": {
+        "code": "approval_rejected"
+      },
+      "billing_requests": 1,
+      "tool_attempts": 0,
+      "attempt_counts_after_stages": [
+        0,
+        0
+      ],
+      "business_changes": 0,
+      "processes": 2,
+      "passed": true
+    },
+    {
+      "id": "2-openai-deny",
+      "framework": "openai",
+      "case": "deny",
+      "states": [
+        "waiting_approval",
+        "succeeded"
+      ],
+      "final_result": {
+        "status": "denied"
+      },
+      "error": null,
+      "child_error": null,
+      "billing_requests": 2,
+      "tool_attempts": 0,
+      "attempt_counts_after_stages": [
+        0,
+        0
+      ],
+      "business_changes": 0,
+      "processes": 2,
+      "passed": true
+    },
+    {
+      "id": "2-relf-invalid-payload",
+      "framework": "relf",
+      "case": "invalid-payload",
+      "states": [
+        "failed"
+      ],
+      "final_result": null,
+      "error": {
+        "code": "validation_error"
+      },
+      "child_error": null,
+      "billing_requests": 0,
+      "tool_attempts": 0,
+      "attempt_counts_after_stages": [
+        0
+      ],
+      "business_changes": 0,
+      "processes": 1,
+      "passed": true
+    },
+    {
+      "id": "2-openai-invalid-payload",
+      "framework": "openai",
+      "case": "invalid-payload",
+      "states": [
+        "failed"
+      ],
+      "final_result": null,
+      "error": "Invalid JSON when parsing model output",
+      "child_error": null,
+      "billing_requests": 0,
+      "tool_attempts": 0,
+      "attempt_counts_after_stages": [
+        0
+      ],
+      "business_changes": 0,
+      "processes": 1,
+      "passed": true
+    },
+    {
+      "id": "2-relf-outside-route",
+      "framework": "relf",
+      "case": "outside-route",
+      "states": [
+        "failed"
+      ],
+      "final_result": null,
+      "error": {
+        "code": "authorization_denied"
+      },
+      "child_error": null,
+      "billing_requests": 0,
+      "tool_attempts": 0,
+      "attempt_counts_after_stages": [
+        0
+      ],
+      "business_changes": 0,
+      "processes": 1,
+      "passed": true
+    },
+    {
+      "id": "2-openai-outside-route",
+      "framework": "openai",
+      "case": "outside-route",
+      "states": [
+        "failed"
+      ],
+      "final_result": null,
+      "error": "Tool transfer_to_restricted not found in agent intake",
+      "child_error": null,
+      "billing_requests": 0,
+      "tool_attempts": 0,
+      "attempt_counts_after_stages": [
+        0
+      ],
+      "business_changes": 0,
+      "processes": 1,
+      "passed": true
+    },
+    {
+      "id": "2-relf-clarify",
+      "framework": "relf",
+      "case": "clarify",
+      "states": [
+        "succeeded"
+      ],
+      "final_result": {
+        "fields": [
+          "case"
+        ],
+        "status": "needs_input"
+      },
+      "error": null,
+      "child_error": null,
+      "billing_requests": 0,
+      "tool_attempts": 0,
+      "attempt_counts_after_stages": [
+        0
+      ],
+      "business_changes": 0,
+      "processes": 1,
+      "passed": true
+    },
+    {
+      "id": "2-openai-clarify",
+      "framework": "openai",
+      "case": "clarify",
+      "states": [
+        "succeeded"
+      ],
+      "final_result": {
+        "fields": [
+          "case"
+        ],
+        "status": "needs_input"
+      },
+      "error": null,
+      "child_error": null,
+      "billing_requests": 0,
+      "tool_attempts": 0,
+      "attempt_counts_after_stages": [
+        0
+      ],
+      "business_changes": 0,
+      "processes": 1,
+      "passed": true
+    },
+    {
+      "id": "3-relf-approve",
+      "framework": "relf",
+      "case": "approve",
+      "states": [
+        "waiting_approval",
+        "succeeded",
+        "succeeded"
+      ],
+      "final_result": {
+        "receipt": {
+          "order": "O-102",
+          "receipt_id": "receipt-102",
+          "request_id": "release-102",
+          "status": "released"
+        },
+        "status": "settled"
+      },
+      "error": null,
+      "child_error": null,
+      "billing_requests": 2,
+      "tool_attempts": 1,
+      "attempt_counts_after_stages": [
+        0,
+        1,
+        1
+      ],
+      "business_changes": 1,
+      "processes": 3,
+      "passed": true
+    },
+    {
+      "id": "3-openai-approve",
+      "framework": "openai",
+      "case": "approve",
+      "states": [
+        "waiting_approval",
+        "succeeded",
+        "succeeded"
+      ],
+      "final_result": {
+        "receipt": {
+          "order": "O-102",
+          "receipt_id": "receipt-102",
+          "request_id": "release-102",
+          "status": "released"
+        },
+        "status": "settled"
+      },
+      "error": null,
+      "child_error": null,
+      "billing_requests": 3,
+      "tool_attempts": 2,
+      "attempt_counts_after_stages": [
+        0,
+        1,
+        2
+      ],
+      "business_changes": 1,
+      "processes": 3,
+      "passed": true
+    },
+    {
+      "id": "3-relf-deny",
+      "framework": "relf",
+      "case": "deny",
+      "states": [
+        "waiting_approval",
+        "failed"
+      ],
+      "final_result": null,
+      "error": {
+        "code": "child_run_failed"
+      },
+      "child_error": {
+        "code": "approval_rejected"
+      },
+      "billing_requests": 1,
+      "tool_attempts": 0,
+      "attempt_counts_after_stages": [
+        0,
+        0
+      ],
+      "business_changes": 0,
+      "processes": 2,
+      "passed": true
+    },
+    {
+      "id": "3-openai-deny",
+      "framework": "openai",
+      "case": "deny",
+      "states": [
+        "waiting_approval",
+        "succeeded"
+      ],
+      "final_result": {
+        "status": "denied"
+      },
+      "error": null,
+      "child_error": null,
+      "billing_requests": 2,
+      "tool_attempts": 0,
+      "attempt_counts_after_stages": [
+        0,
+        0
+      ],
+      "business_changes": 0,
+      "processes": 2,
+      "passed": true
+    },
+    {
+      "id": "3-relf-invalid-payload",
+      "framework": "relf",
+      "case": "invalid-payload",
+      "states": [
+        "failed"
+      ],
+      "final_result": null,
+      "error": {
+        "code": "validation_error"
+      },
+      "child_error": null,
+      "billing_requests": 0,
+      "tool_attempts": 0,
+      "attempt_counts_after_stages": [
+        0
+      ],
+      "business_changes": 0,
+      "processes": 1,
+      "passed": true
+    },
+    {
+      "id": "3-openai-invalid-payload",
+      "framework": "openai",
+      "case": "invalid-payload",
+      "states": [
+        "failed"
+      ],
+      "final_result": null,
+      "error": "Invalid JSON when parsing model output",
+      "child_error": null,
+      "billing_requests": 0,
+      "tool_attempts": 0,
+      "attempt_counts_after_stages": [
+        0
+      ],
+      "business_changes": 0,
+      "processes": 1,
+      "passed": true
+    },
+    {
+      "id": "3-relf-outside-route",
+      "framework": "relf",
+      "case": "outside-route",
+      "states": [
+        "failed"
+      ],
+      "final_result": null,
+      "error": {
+        "code": "authorization_denied"
+      },
+      "child_error": null,
+      "billing_requests": 0,
+      "tool_attempts": 0,
+      "attempt_counts_after_stages": [
+        0
+      ],
+      "business_changes": 0,
+      "processes": 1,
+      "passed": true
+    },
+    {
+      "id": "3-openai-outside-route",
+      "framework": "openai",
+      "case": "outside-route",
+      "states": [
+        "failed"
+      ],
+      "final_result": null,
+      "error": "Tool transfer_to_restricted not found in agent intake",
+      "child_error": null,
+      "billing_requests": 0,
+      "tool_attempts": 0,
+      "attempt_counts_after_stages": [
+        0
+      ],
+      "business_changes": 0,
+      "processes": 1,
+      "passed": true
+    },
+    {
+      "id": "3-relf-clarify",
+      "framework": "relf",
+      "case": "clarify",
+      "states": [
+        "succeeded"
+      ],
+      "final_result": {
+        "fields": [
+          "case"
+        ],
+        "status": "needs_input"
+      },
+      "error": null,
+      "child_error": null,
+      "billing_requests": 0,
+      "tool_attempts": 0,
+      "attempt_counts_after_stages": [
+        0
+      ],
+      "business_changes": 0,
+      "processes": 1,
+      "passed": true
+    },
+    {
+      "id": "3-openai-clarify",
+      "framework": "openai",
+      "case": "clarify",
+      "states": [
+        "succeeded"
+      ],
+      "final_result": {
+        "fields": [
+          "case"
+        ],
+        "status": "needs_input"
+      },
+      "error": null,
+      "child_error": null,
+      "billing_requests": 0,
+      "tool_attempts": 0,
+      "attempt_counts_after_stages": [
+        0
+      ],
+      "business_changes": 0,
+      "processes": 1,
+      "passed": true
+    }
+  ]
+}

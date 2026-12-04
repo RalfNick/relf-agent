@@ -26,8 +26,9 @@ async def until(predicate):
 
 @pytest.mark.parametrize("concurrency", [2, 3])
 @pytest.mark.parametrize("reduce", [False, True])
+@pytest.mark.parametrize("array", [False, True], ids=["object", "array"])
 def test_reverse_completion_keeps_input_order_and_existing_concurrency(
-    tmp_path, concurrency, reduce
+    tmp_path, concurrency, reduce, array
 ):
     async def exercise():
         class Gated(BusinessNode):
@@ -51,7 +52,7 @@ def test_reverse_completion_keeps_input_order_and_existing_concurrency(
                     self.active -= 1
 
         node = Gated(Ledger(tmp_path))
-        engine, ledger, _ = local_engine(tmp_path, reducer=reduce, worker=node)
+        engine, ledger, _ = local_engine(tmp_path, reducer=reduce, worker=node, array=array)
         with engine:
             handle = engine.submit(
                 definition(reducer=reduce, concurrency=concurrency),
@@ -73,11 +74,14 @@ def test_reverse_completion_keeps_input_order_and_existing_concurrency(
                 await asyncio.gather(running, return_exceptions=True)
             expected = {f"map-{n:04d}": (n + 1) ** 2 for n in range(3)}
             assert result.state == "succeeded"
-            assert result.result == (
-                {"keys": list(expected), "values": list(expected.values()), "total": 14}
-                if reduce
-                else expected
-            )
+            values = list(expected.values())
+            if reduce:
+                reduced = {"values": values, "total": 14}
+                if not array:
+                    reduced["keys"] = list(expected)
+                assert result.result == reduced
+            else:
+                assert result.result == (values if array else expected)
             assert node.finished[:concurrency] == list(reversed(range(1, concurrency + 1)))
             assert node.peak == concurrency
             assert len(ledger.rows("plan")) == 1

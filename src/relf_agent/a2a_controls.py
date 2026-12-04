@@ -8,6 +8,8 @@ from .task_controls import TaskControlBridge
 from .types import CommandReceipt
 
 EXTENSION = "urn:ralf:a2a:run-controls:v1"
+TARGET_EXTENSION = "urn:ralf:a2a:run-control-targets:v1"
+TARGET_METHOD = "tasks/pendingControls"
 METHODS = {"tasks/approve", "tasks/reconcile", "tasks/resume"}
 
 
@@ -16,6 +18,7 @@ def control_request(method, params):
         "tasks/approve": {"id", "actionId", "targetDigest", "commandId"},
         "tasks/reconcile": {"id", "actionId", "result", "commandId"},
         "tasks/resume": {"id"},
+        TARGET_METHOD: {"id"},
     }
     if method not in required or type(params) is not dict:
         raise ValidationError("Invalid Run control")
@@ -71,3 +74,54 @@ def validate_control_response(value, method, params):
         allow_rejected=True,
     )
     return value
+
+
+async def control_targets(controls, params, *, composite):
+    from .control_discovery import pending_action_targets
+
+    task_id = control_request(TARGET_METHOD, params)["id"]
+    value = {
+        "kind": "ralf.control-targets",
+        "taskId": task_id,
+        "controls": await pending_action_targets(controls, task_id, composite=composite),
+    }
+    return validate_control_targets(value, params)
+
+
+def validate_control_targets(value, params):
+    task_id = control_request(TARGET_METHOD, params)["id"]
+    if (
+        type(value) is not dict
+        or set(value) != {"kind", "taskId", "controls"}
+        or value["kind"] != "ralf.control-targets"
+        or value["taskId"] != task_id
+        or type(value["controls"]) is not list
+        or len(value["controls"]) > 4096
+    ):
+        raise ValidationError("Invalid Run control targets response")
+    seen = set()
+    for target in value["controls"]:
+        key = action_target_key(target)
+        if key in seen:
+            raise ValidationError("Duplicate Run control target")
+        seen.add(key)
+    return value
+
+
+def action_target_key(target):
+    if (
+        type(target) is not dict
+        or set(target) != {"kind", "ownerTaskId", "actionId", "targetDigest"}
+        or target["kind"] not in ("approval", "reconciliation")
+    ):
+        raise ValidationError("Invalid Run control target")
+    _text(target["ownerTaskId"], "Control owner Task ID")
+    _text(target["actionId"], "Control Action ID")
+    digest = target["targetDigest"]
+    if (
+        type(digest) is not str
+        or len(digest) != 64
+        or any(char not in "0123456789abcdef" for char in digest)
+    ):
+        raise ValidationError("Invalid Run control digest")
+    return target["ownerTaskId"], target["actionId"]

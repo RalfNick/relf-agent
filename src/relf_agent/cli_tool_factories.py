@@ -2,11 +2,16 @@
 
 from .cli_tools import CLIToolSource
 from .errors import ValidationError
-from .tool_sources import ToolDescriptor, ToolPolicy, _caller_schema, register_tool_source
+from .tool_sources import (
+    DECLARATIVE_POLICY_FIELDS,
+    ToolDescriptor,
+    ToolPolicy,
+    _caller_schema,
+    register_tool_source,
+)
 from .tools import ToolRegistry, ToolSpec
 
 SOURCE_FIELDS = frozenset({"cwd", "env", "timeout", "max_input_bytes", "max_output_bytes"})
-POLICY_FIELDS = frozenset({"version", "effect", "requires_approval", "cost", "effect_key_argument"})
 
 
 def _entry(value):
@@ -19,7 +24,7 @@ def _entry(value):
     if (
         type(value["descriptor"]) is not dict
         or type(value["policy"]) is not dict
-        or set(value["policy"]) - POLICY_FIELDS
+        or set(value["policy"]) - DECLARATIVE_POLICY_FIELDS
     ):
         raise ValidationError(
             "CLI declarations require explicit descriptor and basic policy fields"
@@ -47,6 +52,7 @@ def _entry(value):
         policy.effect,
         policy.requires_approval,
         policy.cost,
+        approval_rejection=policy.approval_rejection,
     )
     return descriptor, policy, prefix, options
 

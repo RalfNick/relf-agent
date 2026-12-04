@@ -985,6 +985,14 @@ def test_mixed_completion_and_original_verifier_replans_consume_feedback_once(tm
         assert "verification_feedback" not in run["orchestration"]
         assert len(provider.calls) == 6 and len(effects) == 3
         assert engine.diagnostics(handle.run_id).budget == {"limit": 12, "held": 0, "spent": 9}
+        if kind == "dag":
+            history = [engine.plan_checkpoint(handle.run_id, number) for number in (0, 1)]
+            assert all(
+                view.source == "replan" and "work" in view.result_digests for view in history
+            )
+            assert len({view.progress.nodes[0].owner_run_id for view in history}) == 2
+        else:
+            assert engine.plan_checkpoint(handle.run_id) is None
 
 
 @pytest.mark.parametrize("native_history", [False, True])

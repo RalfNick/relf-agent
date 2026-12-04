@@ -7,9 +7,16 @@ from .planning import PlanningRequest, Verification
 from .types import _require_text, canonical
 from .workflow import (
     BranchCondition,
+    BranchGroup,
     InputMap,
     Literal,
     ValueRef,
+    _BranchLeaf,
+    _condition_matches,
+    _condition_values,
+    _decode_condition,
+    _encode_condition,
+    _references,
     _resolve,
     decode_binding,
     encode_binding,
@@ -17,37 +24,50 @@ from .workflow import (
 
 
 def _matches(condition, result):
-    observed = _resolve(decode_binding(condition["value"]), result, {})
-    matched = canonical(observed) == canonical(condition["equals"])
-    return not matched if condition["negate"] else matched
+    return _condition_matches(
+        _decode_condition(condition), lambda binding: _resolve(binding, result, {})
+    )
 
 
 class BoundedLoopPolicy(_JsonValue):
-    def __init__(self, worker="worker", *, until=None, max_iterations=3, version="1"):
+    def __init__(
+        self,
+        worker="worker",
+        *,
+        until=None,
+        max_iterations=3,
+        version="1",
+        initial=None,
+        carry=None,
+    ):
         _identifier(worker)
         _require_text(version, "Bounded loop policy version")
         if type(max_iterations) is not int or not 1 <= max_iterations <= 32:
             raise ValidationError("Bounded loop max_iterations must be an integer from 1 to 32")
         if until is None:
             until = BranchCondition(ValueRef(path=("done",)), True)
-        if not isinstance(until, BranchCondition):
-            raise ValidationError("Bounded loop until requires a BranchCondition")
-        until = BranchCondition(
-            decode_binding(encode_binding(until.value)), until.equals, until.negate
-        )
-        if until.value.source != "input" or not until.value.required:
+        if not isinstance(until, _BranchLeaf | BranchGroup):
+            raise ValidationError("Bounded loop until requires a branch condition")
+        condition = _encode_condition(until)
+        if any(
+            value.source != "input" or not value.required
+            for value in _condition_values(_decode_condition(condition))
+        ):
             raise ValidationError("Bounded loop until requires a required input reference")
+        feedback = {}
+        for name, binding in (("initial", initial), ("carry", carry)):
+            if binding is not None:
+                if _references(binding):
+                    raise ValidationError("Bounded loop feedback bindings must read input")
+                feedback[name] = encode_binding(binding)
         self._data_json = canonical(
             {
                 "kind": "bounded-loop-policy",
                 "version": version,
                 "worker": worker,
                 "max_iterations": max_iterations,
-                "until": {
-                    "value": encode_binding(until.value),
-                    "equals": until.equals,
-                    "negate": until.negate,
-                },
+                "until": condition,
+                **feedback,
             }
         )
 
@@ -97,6 +117,12 @@ class BoundedLoopPolicy(_JsonValue):
                 allowance = constraints[name]
                 if type(allowance) is not int or allowance < 1:
                     raise ValidationError("Bounded loop requires one original " + name + " slot")
+        results = value["results"]
+        previous = results[-1]["result"] if results else None
+        binding = config.get("carry" if results else "initial")
+        if binding is not None:
+            source = previous if results else value["task"]
+            previous = _resolve(decode_binding(binding), source, {})
         return DAGProposal(
             [
                 DAGNode(
@@ -105,9 +131,7 @@ class BoundedLoopPolicy(_JsonValue):
                     input=InputMap(
                         {
                             "task": ValueRef(),
-                            "previous": Literal(
-                                value["results"][-1]["result"] if value["results"] else None
-                            ),
+                            "previous": Literal(previous),
                             "iteration": Literal(value["revision"] + 1),
                         }
                     ),

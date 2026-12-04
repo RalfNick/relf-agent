@@ -21,6 +21,7 @@ with workflow.unsafe.imports_passed_through():
         temporal_coding_state,  # noqa: F401 -- preload original pure native gates
         temporal_command_transport,  # noqa: F401 -- original Run control observations
         temporal_context_read_state,  # noqa: F401 -- preload original pure read gates
+        temporal_deployment_checkpoint_fork,
         temporal_deployment_coding_registry,  # noqa: F401 -- original scoped close index
         temporal_deployment_coding_state,  # noqa: F401 -- original pure call fencing
         temporal_deployment_control_projection,  # noqa: F401 -- fixed compact Query projector
@@ -31,9 +32,11 @@ with workflow.unsafe.imports_passed_through():
         temporal_deployment_session_updates,  # noqa: F401 -- Registry-owned SDK commit path
         temporal_execution_end_transport,  # noqa: F401 -- original physical end observations
         temporal_manual_recovery,  # noqa: F401 -- original Action recovery proof
+        temporal_mcp_forms,
         temporal_node_capacity,  # noqa: F401 -- original node History capacity timers
         temporal_node_protocol,  # noqa: F401 -- fixed pure node admission
         temporal_node_state,  # noqa: F401 -- original ToolAction node proposal
+        temporal_parallel_reads,
         temporal_parent_completion_state,  # noqa: F401 -- preload pure parent release gates
         temporal_parent_state,  # noqa: F401 -- fixed original child addressing
         temporal_public_manual_transport,  # noqa: F401 -- original public Action verification
@@ -50,6 +53,8 @@ with workflow.unsafe.imports_passed_through():
     from . import temporal_deployment_coding_state as deployment_coding_state
     from . import temporal_deployment_execution_state as deployment_state
     from . import temporal_deployment_release_state as deployment_release_state
+    from .task_message_history import NO_RESULT, original_message, project
+    from .task_sessions import turn_projection
     from .temporal_bindings import ROLES as _binding_roles  # noqa: F401
     from .temporal_coding_state import CODING_STOP_ACTIVITY
     from .temporal_completion_state import ACTIVITY as COMPLETION_ACTIVITY
@@ -58,9 +63,11 @@ with workflow.unsafe.imports_passed_through():
     from .temporal_deployment_protocol import public_selected as public_deployment
     from .temporal_deployment_protocol import selected as deployment_selected
     from .temporal_deployment_release import RELEASE_ACTIVITY as DEPLOYMENT_RELEASE_ACTIVITY
+    from .temporal_direct_tool import prepare as prepare_direct_tool
     from .temporal_limits_state import ACTIVITY as LIMITS_ACTIVITY
     from .temporal_managed_context import ACTIVITY as MANAGED_CONTEXT_ACTIVITY
     from .temporal_memory import ACTIVITY as MEMORY_ACTIVITY
+    from .temporal_run_listing_state import registry_catalog, workflow_projection
     from .temporal_session_save_state import ACTIVITY as SESSION_SAVE_ACTIVITY
     from .temporal_state import (
         ACK_ACTIVITY,
@@ -91,6 +98,7 @@ class TemporalRunWorkflow:
             accepted["manifest"],
             info.run_id,
         )
+        self._initialize_timing()
         self.wake_revision = 0
         self._check_node_parent(info)
         self._check_session_parent(info)
@@ -100,6 +108,17 @@ class TemporalRunWorkflow:
         else:
             self._check_composition_parent(info)
             self._initialize_deployment(accepted, info)
+
+    def _initialize_timing(self):
+        from .run_listing import STATUS_TIMESTAMP_KEY
+
+        accepted = workflow.time_ns()
+        self.state.run_timing_v1 = {
+            "accepted_at_ns": accepted,
+            "terminal_at_ns": None,
+            STATUS_TIMESTAMP_KEY: accepted,
+        }
+        self.state.run_timing_clock = workflow.time_ns
 
     def _initialize_deployment(self, accepted, info):
         from .errors import RalfError
@@ -547,6 +566,19 @@ class TemporalRunWorkflow:
             )
 
     async def _execute_activity(self, name, request, **options):
+        if name == MODEL_ACTIVITY:
+            from .model_retry import requires_retry_admission
+
+            provider = self.state.step_manifest["providers"].get(request["step"]["provider"])
+            if requires_retry_admission(provider):
+                request = {
+                    **request,
+                    "_relf_model_retry": {
+                        "scope": self.state.scope,
+                        "run_id": self.state.run_id,
+                        "action_id": self.state.active_action,
+                    },
+                }
         if deployment_selected(self.state.manifest) and name not in (
             DEPLOYMENT_ACTIVITY,
             DEPLOYMENT_RELEASE_ACTIVITY,
@@ -731,6 +763,11 @@ class TemporalRunWorkflow:
     @workflow.run
     async def run(self, accepted: dict) -> None:
         self._check_deployment_initialization()
+        if (
+            "parallel_read_tools" in self.state.manifest
+            and self.state.request["definition"]["kind"] == "sequence"
+        ):
+            self.state.parallel_read_sequence = workflow.patched("relf-sequence-parallel-reads-v1")
         if "tool_execution_protocol" not in self.state.manifest:
             self.state.tool_end_evidence_version = (
                 1 if workflow.patched("ralf-unowned-tool-end-evidence-v1") else 0
@@ -741,6 +778,7 @@ class TemporalRunWorkflow:
         timeout = timedelta(seconds=accepted["activity_timeout"])
         total_timeout = timedelta(seconds=accepted["activity_timeout"] * 2 + 5)
         while True:
+            temporal_parallel_reads.adopt(self.state)
             if await self._wait_node_capacity():
                 continue
             if not await self._ensure_deployment_admission(timeout):
@@ -811,6 +849,7 @@ class TemporalRunWorkflow:
                 finally:
                     self.state.active_reconciliation = None
                 continue
+            await prepare_direct_tool(self, timeout)
             operation = self.state.next_operation()
             if operation is None:
                 await self._ensure_deployment_retirement(timeout)
@@ -878,6 +917,33 @@ class TemporalRunWorkflow:
                         pass
                 continue
             action, request = operation
+            wave = temporal_parallel_reads.expand(self.state, action, request)
+            if wave:
+                if temporal_node_capacity.owns(self.state):
+                    now = workflow.now().timestamp()
+                    for item, _ in wave:
+                        temporal_node_capacity.begin_window(
+                            self.state, item, now=now, total_seconds=total_timeout.total_seconds()
+                        )
+
+                async def read(action, envelope):
+                    try:
+                        return await self._execute_activity(
+                            TOOL_ACTIVITY,
+                            envelope,
+                            start_to_close_timeout=timeout,
+                            schedule_to_close_timeout=total_timeout,
+                            retry_policy=RetryPolicy(maximum_attempts=1),
+                            activity_id=action["attempts"][0]["id"],
+                        )
+                    except ActivityError:
+                        return None
+
+                results = await asyncio.gather(
+                    *(read(action, envelope) for action, envelope in wave)
+                )
+                temporal_parallel_reads.accept(self.state, wave, results)
+                continue
             node_capacity = temporal_node_capacity.owns(self.state) and action["kind"] == "tool"
             dispatch_timeout, dispatch_total = timeout, total_timeout
             if node_capacity:
@@ -950,6 +1016,8 @@ class TemporalRunWorkflow:
                         "managed_session",
                         "model_adoption",
                     }
+                    else temporal_mcp_forms.activity_id(request)
+                    if temporal_mcp_forms.ROUND in request
                     else temporal_node_capacity.transport_id(action)
                     if node_capacity
                     else action["attempts"][0]["id"],
@@ -1171,6 +1239,17 @@ class TemporalRunWorkflow:
         except Exception as exc:
             raise ApplicationError(
                 "Context execution end rejected",
+                type=getattr(exc, "code", "validation_error"),
+                non_retryable=True,
+            ) from None
+
+    @workflow.update(name=temporal_mcp_forms.ADMIT)
+    async def admit_mcp_form_round(self, request: dict) -> dict:
+        try:
+            return temporal_mcp_forms.admit(self.state, request)
+        except Exception as exc:
+            raise ApplicationError(
+                "MCP round admission rejected",
                 type=getattr(exc, "code", "validation_error"),
                 non_retryable=True,
             ) from None
@@ -1429,11 +1508,199 @@ class TemporalRunWorkflow:
             # Presentation cannot poison Workflow progression or grant execution.
             return
 
+    @workflow.query(name="relf_model_retry_admission")
+    def model_retry_admission(self, request: dict) -> bool:
+        self.state.authorize(request["scope"])
+        return (
+            self.state.state == "running"
+            and request["run_id"] == self.state.run_id
+            and request["action_id"] == self.state.active_action
+        )
+
+    @workflow.query(name="parent_completion")
+    def parent_completion(self, request: dict) -> dict:
+        from .errors import RalfError
+        from .parent_completion_inspection import inspect_parent_completion
+
+        try:
+            self.state.authorize(request.get("scope"))
+            value = inspect_parent_completion(
+                self.state.run_id,
+                self.state.revision,
+                self.state.request["definition"],
+                getattr(self.state, "parent_completion_stages", {}),
+            )
+            return {"inspection": None if value is None else value.to_dict()}
+        except RalfError as exc:
+            return {"error": exc.code}
+
+    @workflow.query(name="plan_revision")
+    def plan_revision(self, request: dict) -> dict:
+        from .errors import DefinitionMismatch, RalfError, ValidationError
+        from .workflow_plan_revision import WorkflowPlanRevision, select_revision, validate_revision
+
+        try:
+            state = self.state
+            state.authorize(request.get("scope"))
+            if (
+                set(request) != {"scope", "kind", "revision", "release_digest"}
+                or request["kind"] != "plan_revision"
+            ):
+                raise ValidationError("Invalid Workflow plan revision query")
+            release = request["release_digest"]
+            if release is not None and release != state.release_digest:
+                raise DefinitionMismatch("RunRef differs from the original Temporal release")
+            revision = request["revision"]
+            validate_revision(revision)
+            selected = select_revision(reversed(getattr(state, "_plan_revisions", ())), revision)
+            result = None
+            if selected is not None:
+                number, oldest, metadata = selected
+                result = WorkflowPlanRevision(state.run_id, number, oldest, *metadata).to_dict()
+            return {
+                "run_id": state.run_id,
+                "release_digest": state.release_digest,
+                "revision": result,
+            }
+        except RalfError as exc:
+            return {"error": exc.code}
+
+    @workflow.query(name="plan_checkpoint")
+    def plan_checkpoint(self, request: dict) -> bytes | dict:
+        from .errors import DefinitionMismatch, RalfError, ValidationError
+        from .types import canonical
+        from .workflow_checkpoint import encode_checkpoint, inspect_checkpoint, temporal_flow
+        from .workflow_plan_revision import validate_revision
+
+        try:
+            state = self.state
+            state.authorize(request.get("scope"))
+            if (
+                set(request) != {"scope", "kind", "revision", "release_digest"}
+                or request["kind"] != "plan_checkpoint"
+            ):
+                raise ValidationError("Invalid Workflow checkpoint query")
+            release = request["release_digest"]
+            if release is not None and release != state.release_digest:
+                raise DefinitionMismatch("RunRef differs from the original Temporal release")
+            revision = request["revision"]
+            validate_revision(revision)
+            checkpoint = inspect_checkpoint(
+                state.run_id,
+                state.state,
+                state.revision,
+                temporal_flow(state),
+                getattr(state, "_plan_checkpoints", {}),
+                revision,
+            )
+            # UTF-8 bytes avoid the Temporal JSON converter's Unicode escaping.
+            return canonical(
+                {
+                    "run_id": state.run_id,
+                    "release_digest": state.release_digest,
+                    "checkpoint": None if checkpoint is None else encode_checkpoint(checkpoint),
+                }
+            ).encode("utf-8")
+        except RalfError as exc:
+            return {"error": exc.code}
+
+    @workflow.query(name="node_checkpoint")
+    def node_checkpoint(self, request: dict) -> bytes | dict:
+        from .errors import DefinitionMismatch, RalfError, ValidationError
+        from .types import canonical
+        from .workflow_node_checkpoint import find_view, validate_location
+
+        try:
+            state = self.state
+            state.authorize(request.get("scope"))
+            if (
+                set(request) != {"scope", "kind", "node_id", "plan_revision", "release_digest"}
+                or request["kind"] != "node_checkpoint"
+            ):
+                raise ValidationError("Invalid Workflow node checkpoint query")
+            release = request["release_digest"]
+            if release is not None and release != state.release_digest:
+                raise DefinitionMismatch("RunRef differs from the original Temporal release")
+            node_id, revision = request["node_id"], request["plan_revision"]
+            validate_location(node_id, revision)
+            view = find_view(getattr(state, "_node_checkpoints", {}), node_id, revision)
+            return canonical(
+                {"run_id": state.run_id, "release_digest": state.release_digest, "checkpoint": view}
+            ).encode("utf-8")
+        except RalfError as exc:
+            return {"error": exc.code}
+
+    @workflow.query(name="session_checkpoint_members")
+    def session_checkpoint_members(self, request: dict) -> bytes | dict:
+        from .errors import RalfError
+        from .temporal_member_session_fork import project
+
+        try:
+            return project(self.state, request, workflow.info())
+        except RalfError as exc:
+            return {"error": exc.code}
+
     @workflow.query(name="view")
     def view(self, request: dict) -> dict:
         try:
             self.state.authorize(request.get("scope"))
             kind = request["kind"]
+            if kind == "task_session_turn":
+                turn = self.state.request.get("session_turn")
+                return (
+                    None
+                    if turn is None
+                    else turn_projection(
+                        turn["session_ref"], turn["turn_seq"], self.state.request["input"]
+                    )
+                )
+            if kind == "task_messages":
+                wire = original_message(self.state.request.get("input"))
+                if wire is None:
+                    return []
+                return project(
+                    self.state.run_id,
+                    wire,
+                    temporal_user_input.records(self.state),
+                    limit=request["limit"],
+                    max_bytes=request["max_bytes"],
+                    result=self.state.result if self.state.state == "succeeded" else NO_RESULT,
+                )
+            if kind == "root_run_listing":
+                return workflow_projection(self.state, request, workflow.info())
+            if kind == "status" and (
+                "workflow_progress" in request or request.get("view") == "workflow_progress"
+            ):
+                from .errors import DefinitionMismatch, ValidationError
+                from .workflow_progress import workflow_progress
+
+                state = self.state
+                if set(request) != {"scope", "kind", "view"}:
+                    if (
+                        set(request) != {"scope", "kind", "workflow_progress", "release_digest"}
+                        or request["workflow_progress"] is not True
+                    ):
+                        raise ValidationError("Invalid Workflow progress query")
+                    if request["release_digest"] != state.release_digest:
+                        raise DefinitionMismatch(
+                            "RunRef differs from the original Temporal release"
+                        )
+                flow = (
+                    {
+                        "kind": state.kind,
+                        "dag": state.dag,
+                        "plan_revision": state.plan_revision,
+                        "children": state.children,
+                    }
+                    if getattr(state, "dag", None) is not None
+                    else {}
+                )
+                progress = workflow_progress(state.run_id, state.state, state.revision, flow)
+                return {
+                    "run_id": state.run_id,
+                    "release_digest": state.release_digest,
+                    "workflow_progress": progress.to_dict() if progress is not None else None,
+                }
             if kind == "status" and "coding_recovery_observation" in request:
                 from .temporal_coding_recovery_transport import observe
 
@@ -1514,11 +1781,15 @@ class TemporalRunWorkflow:
             if kind == "session_proof":
                 if "session_history" not in self.state.request:
                     return {"error": "validation_error"}
-                return {
-                    "scope": self.state.scope,
-                    "request": self.state.request,
-                    **self.state.diagnostics(),
-                }
+                proof = self.state.diagnostics()
+                if (
+                    "vision_images" in self.state.request
+                    and proof["workflow"]["backend"] == "temporal-parent"
+                ):
+                    # Session publication compares original child requests. Public
+                    # diagnostics project image-free children for callers.
+                    proof["workflow"]["children"] = detached(self.state.children)
+                return {"scope": self.state.scope, "request": self.state.request, **proof}
             if kind == "coding_composition_proof":
                 from .temporal_coding_composition_state import physical_stop_view
 
@@ -1537,6 +1808,18 @@ class TemporalRunWorkflow:
                 return requests(self.state)
             if kind == "status":
                 return self.state.snapshot()
+            if kind == "timing":
+                from dataclasses import asdict
+
+                from .run_timing import timing_view
+
+                return asdict(
+                    timing_view(
+                        self.state.run_id,
+                        self.state.state,
+                        getattr(self.state, "run_timing_v1", None),
+                    )
+                )
             if kind == "diagnostics":
                 if "deployment_child_observation" in request:
                     from .errors import DefinitionMismatch
@@ -1588,18 +1871,32 @@ class TemporalRunWorkflow:
                         : request["limit"]
                     ]
                 )
-            if kind == "submission":
-                payload = {
-                    "kind": "submit",
-                    "scope": request["scope"],
-                    "request": request["request"],
-                }
+            if kind in {"submission", "submission_digest"}:
+                if kind == "submission_digest":
+                    from .submission_evidence import submission_digest
+
+                    if set(request) != {"kind", "scope", "command_id", "fingerprint"}:
+                        return {"error": "validation_error"}
+                    fingerprint = submission_digest(request["fingerprint"])
+                else:
+                    fingerprint = digest(
+                        {
+                            "kind": "submit",
+                            "scope": request["scope"],
+                            "request": request["request"],
+                        }
+                    )
                 # Querying existing receipt is read-only and deliberately does
                 # not resolve the facade's newly configured runtime release.
                 command_id = request["command_id"]
-                if self.state.command_digests.get(command_id) != digest(payload):
+                receipt = self.state.receipts.get(command_id)
+                if (
+                    self.state.command_digests.get(command_id) != fingerprint
+                    or receipt is None
+                    or receipt["kind"] != "submit"
+                ):
                     return {"error": "idempotency_conflict"}
-                return detached(self.state.receipts[command_id])
+                return detached(receipt)
             return {"error": "validation_error"}
         except Exception as exc:
             return {"error": getattr(exc, "code", "validation_error")}
@@ -1778,6 +2075,29 @@ class TemporalCommandRegistryWorkflow:
                 self._deployment_registry_epoch = epoch
                 if selected["version"] in (3, 4):
                     self.commands.deployment.deployment_registry_execution_epoch = epoch
+
+    @workflow.query(name="session_checkpoint_target")
+    def session_checkpoint_target(self, request: dict) -> str | dict | None:
+        from .temporal_session_checkpoint_fork import registry_target
+
+        try:
+            return registry_target(self.commands, request)
+        except Exception as exc:
+            return {"error": getattr(exc, "code", "validation_error")}
+
+    @workflow.query(name="deployment_checkpoint_fork")
+    def deployment_checkpoint_fork(self, request: dict) -> dict | None:
+        try:
+            self._check_deployment_registry_epoch()
+            if self.commands.admission_protocol not in (2, 3, 4):
+                from .errors import DefinitionMismatch
+
+                raise DefinitionMismatch("Deployment forks require the original public Registry")
+            return temporal_deployment_checkpoint_fork.original_submission(
+                self.commands.deployment, request
+            )
+        except Exception as exc:
+            return {"error": getattr(exc, "code", "validation_error")}
 
     def _check_deployment_registry_epoch(self):
         from .errors import DefinitionMismatch
@@ -2116,6 +2436,11 @@ class TemporalCommandRegistryWorkflow:
             self._check_deployment_registry_epoch()
         except Exception as exc:
             return {"error": getattr(exc, "code", "definition_mismatch")}
+        if request.get("kind") == "root_run_catalog":
+            try:
+                return registry_catalog(self.commands, request, workflow.info())
+            except Exception as exc:
+                return {"error": getattr(exc, "code", "validation_error")}
         if request.get("kind") == "scoped_reserve_receipt":
             from .temporal_scoped_reservation import observe
 

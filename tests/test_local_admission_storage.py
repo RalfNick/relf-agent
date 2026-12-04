@@ -399,3 +399,28 @@ def test_subsequent_schema_activation_does_not_forget_the_original_capacity(tmp_
         with store.transaction():
             store.conn.execute("UPDATE metadata SET value='17' WHERE key='schema_version'")
         assert store.local_capacity_policy() == identity()
+
+
+@pytest.mark.parametrize("capacity_first", [False, True])
+def test_schema17_preserves_independent_capacity_activation_in_either_order(
+    tmp_path, capacity_first
+):
+    with SQLiteStore(tmp_path / "native-branch.sqlite") as store:
+        if capacity_first:
+            install(store)
+        with store.transaction():
+            store.prepare_native_session_fork()
+        assert schema(store) == "17"
+        assert store.local_capacity_policy() == (identity() if capacity_first else None)
+        if not capacity_first:
+            install(store)
+        assert schema(store) == "17"
+        assert store.local_capacity_policy() == identity()
+        with pytest.raises(RuntimeError):
+            with store.transaction():
+                store.conn.execute("DROP TABLE deployment_admission_policy")
+                store.conn.execute("DELETE FROM metadata WHERE key='local_admission_active'")
+                with pytest.raises(ValidationError, match="activation|invalid"):
+                    store.local_capacity_policy()
+                raise RuntimeError("roll back the test mutation")
+        assert store.local_capacity_policy() == identity()

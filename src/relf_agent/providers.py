@@ -8,12 +8,14 @@ from .model_http import HTTPModelProvider
 from .model_protocol import (  # noqa: F401
     ModelCapabilities,
     ModelStreamEvent,
+    ModelToolCallDelta,
     StreamingModelProvider,
     json_object,
     response,
     token_count,
 )
 from .types import ModelResponse, ToolCall
+from .vision import data_url, text_content
 
 
 class ModelProvider(Protocol):
@@ -61,6 +63,7 @@ class ChatStream:
     def __init__(self):
         self.text, self.calls, self.usage, self.reason, self.done = [], {}, None, None, False
         self.reasoning = False
+        self.tool_call_deltas = False
 
     def feed(self, event, data):
         if self.done or event == "error":
@@ -105,6 +108,7 @@ class ChatStream:
         calls = [] if calls is None else calls
         if not isinstance(calls, list):
             raise ValueError("Invalid tool deltas")
+        fragments = [text] if text else []
         for item in calls:
             index = item["index"]
             if type(index) is not int or not 0 <= index < 1000:
@@ -118,9 +122,20 @@ class ChatStream:
                     if not isinstance(fields[key], str):
                         raise ValueError("Invalid tool fragment")
                     call[key] += fields[key]
+            if self.tool_call_deltas and any(
+                fields.get(key) for key in ("id", "name", "arguments")
+            ):
+                fragments.append(
+                    ModelToolCallDelta(
+                        index=index,
+                        call_id=fields.get("id") or "",
+                        name=fields.get("name") or "",
+                        arguments=fields.get("arguments") or "",
+                    )
+                )
         if choice.get("finish_reason") is not None:
             self.reason = choice["finish_reason"]
-        return [text] if text else []
+        return fragments
 
     def finish(self):
         if not self.done or self.reason not in {"stop", "tool_calls"}:
@@ -137,6 +152,8 @@ class ChatStream:
 
 
 class OpenAIChatProvider(HTTPModelProvider):
+    supported = ModelCapabilities(images=True)
+
     def __init__(
         self,
         model,
@@ -195,7 +212,20 @@ class OpenAIChatProvider(HTTPModelProvider):
             raise ValidationError("Opaque reasoning history is unsupported")
         body = {
             "model": config["model"],
-            "messages": messages,
+            "messages": [
+                {
+                    **message,
+                    "content": [
+                        part
+                        if part["type"] == "text"
+                        else {"type": "image_url", "image_url": {"url": data_url(part)}}
+                        for part in message["content"]
+                    ],
+                }
+                if isinstance(message.get("content"), list)
+                else message
+                for message in messages
+            ],
             config["token_parameter"]: config["max_output_tokens"],
             **config.get("generation", {}),
         }
@@ -204,8 +234,7 @@ class OpenAIChatProvider(HTTPModelProvider):
         if config.get("json_mode"):
             if not any(
                 m.get("role") in {"system", "user"}
-                and isinstance(m.get("content"), str)
-                and "json" in m["content"].lower()
+                and "json" in text_content(m.get("content")).lower()
                 for m in messages
             ):
                 raise ValidationError("JSON object mode requires an explicit JSON prompt")
@@ -240,6 +269,7 @@ class DeepSeekChatProvider(OpenAIChatProvider):
     """Explicit non-thinking preset; opaque reasoning continuations are unsupported."""
 
     allow_seed = False
+    supported = ModelCapabilities()
 
     def __init__(
         self,

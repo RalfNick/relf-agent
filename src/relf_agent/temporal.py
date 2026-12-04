@@ -2,7 +2,7 @@
 
 import asyncio
 import uuid
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import timedelta
 
 from .errors import (
@@ -36,6 +36,7 @@ from .types import (
     digest,
     submission_request,
 )
+from .workflow_fork import USE_SOURCE_INPUT
 
 _ERRORS = {
     cls.code: cls
@@ -213,7 +214,7 @@ class TemporalEngine:
             return self.client.get_workflow_handle(run_id, run_id=execution_epoch)
         return self.client.get_workflow_handle(run_id)
 
-    async def _view(self, run_id, kind, *, _execution_epoch=None, **values):
+    async def _view(self, run_id, kind, *, _execution_epoch=None, _query="view", **values):
         sdk = _sdk()
         try:
             handle = (
@@ -222,7 +223,7 @@ class TemporalEngine:
                 else self._handle(run_id, execution_epoch=_execution_epoch)
             )
             result = await handle.query(
-                "view", {"scope": asdict(self.scope), "kind": kind, **values}
+                _query, {"scope": asdict(self.scope), "kind": kind, **values}
             )
         except sdk[6] as exc:
             if exc.status == sdk[7].NOT_FOUND:
@@ -377,6 +378,9 @@ class TemporalEngine:
         from .temporal_bindings import normalize_request
 
         request = normalize_request(request, self._release)
+        from .schema_validation import validate_workflow_input
+
+        validate_workflow_input(request["definition"], request["input"])
         composite = request["definition"]["kind"] in {"graph", "team", "dynamic"}
         from .spec_codec import agent_steps
 
@@ -391,7 +395,7 @@ class TemporalEngine:
             return RunHandle(run_id, CommandReceipt(**receipt))
         except NotFound:
             pass
-        validate_request(request, self._release)
+        validate_request(request, self._release, fresh_handoffs=True)
         from .temporal_bindings import validate_bindings
 
         validate_bindings(request, self._release, asdict(self.scope))
@@ -425,6 +429,141 @@ class TemporalEngine:
     async def status(self, run_id):
         return _snapshot(await self._view(run_id, "status"))
 
+    async def _task_session_client(self):
+        from .temporal_agent_runtime import TemporalClientRuntime
+
+        return await TemporalClientRuntime(self)._session_client()
+
+    async def task_session_open(self, definition, session_id, *, command_id):
+        client = await self._task_session_client()
+        return await client.open(definition, session_id, command_id=command_id)
+
+    async def task_session_submit(self, ref, input, *, command_id, budget):
+        client = await self._task_session_client()
+        return await client.submit(ref, input, command_id=command_id, budget=budget)
+
+    async def task_session_open_receipt(self, definition, session_id, *, command_id):
+        client = await self._task_session_client()
+        return await client.open_receipt(definition, session_id, command_id=command_id)
+
+    async def task_session_submit_receipt(self, ref, input, *, command_id, budget):
+        client = await self._task_session_client()
+        return await client.submit_receipt(ref, input, command_id=command_id, budget=budget)
+
+    async def task_session_turn(self, run_id):
+        return await self._view(run_id, "task_session_turn")
+
+    async def task_submission_receipt(self, definition, input, *, command_id, budget):
+        from .temporal_bindings import normalize_request
+        from .temporal_deployment_protocol import public_selected
+
+        if public_selected(self._release):
+            from .temporal_deployment_submissions import submission_receipt
+
+            return await submission_receipt(
+                self, definition, input, command_id=command_id, budget=budget
+            )
+        request = normalize_request(submission_request(definition, input, budget=budget))
+        return await self._scoped_submission_receipt(
+            command_id, self.client, asdict(self.scope), "submission", request=request
+        )
+
+    async def _scoped_submission_receipt(self, command_id, client, scope, kind, **selector):
+        text(command_id, "Command ID")
+        run_id = "ralf-temporal-" + digest([scope, command_id])
+        try:
+            value = await self._view(run_id, kind, command_id=command_id, **selector)
+        except NotFound:
+            return None
+        if self._closed or self.client is not client or asdict(self.scope) != scope:
+            raise DefinitionMismatch("Original Temporal submission observer changed")
+        receipt = CommandReceipt(**value)
+        if receipt.run_id != run_id:
+            raise DefinitionMismatch("Submission receipt differs from its original Temporal Run")
+        return receipt
+
+    async def _scoped_submission_authority(self, client, scope):
+        from .submission_evidence import temporal_authority
+        from .temporal_session_activities import namespace_id
+
+        registry, namespace = self.command_registry_id, self.namespace
+        observed = await namespace_id(client)
+        if (
+            self._closed
+            or self.client is not client
+            or asdict(self.scope) != scope
+            or self.command_registry_id != registry
+            or self.namespace != namespace
+            or client.namespace != namespace
+        ):
+            raise DefinitionMismatch("Original Temporal submission observer changed")
+        return temporal_authority(observed, registry, scope)
+
+    async def task_submission_binding(self, definition, input, *, budget):
+        from .temporal_bindings import normalize_request
+        from .temporal_deployment_protocol import public_selected
+
+        if public_selected(self._release):
+            from .temporal_deployment_submissions import submission_binding_for
+
+            return await submission_binding_for(self, definition, input, budget=budget)
+        client, scope = self.client, asdict(self.scope)
+        request = normalize_request(
+            submission_request(definition, input, budget=budget), self._release
+        )
+        return {
+            "authority": await self._scoped_submission_authority(client, scope),
+            "fingerprint": digest({"kind": "submit", "scope": scope, "request": request}),
+        }
+
+    async def task_submission_receipt_by_binding(self, command_id, binding):
+        from .submission_evidence import submission_binding
+        from .temporal_deployment_protocol import public_selected
+
+        binding = submission_binding(binding)
+        if public_selected(self._release):
+            from .temporal_deployment_submissions import submission_receipt_by_binding
+
+            return await submission_receipt_by_binding(self, command_id, binding)
+        client, scope = self.client, asdict(self.scope)
+        if await self._scoped_submission_authority(client, scope) != binding["authority"]:
+            return None
+        return await self._scoped_submission_receipt(
+            command_id, client, scope, "submission_digest", fingerprint=binding["fingerprint"]
+        )
+
+    async def task_messages(self, run_id, *, limit, max_bytes):
+        return await self._view(run_id, "task_messages", limit=limit, max_bytes=max_bytes)
+
+    async def page_root_runs(self, query):
+        from .temporal_run_listing import page
+
+        return await page(self, query)
+
+    async def fork_from_checkpoint(
+        self,
+        source_run_id,
+        node_id,
+        *,
+        command_id,
+        release_digest,
+        input=USE_SOURCE_INPUT,
+        budget=32,
+        plan_revision=None,
+    ):
+        from .temporal_graph_fork import submit
+
+        return await submit(
+            self,
+            source_run_id,
+            node_id,
+            command_id=command_id,
+            release_digest=release_digest,
+            input=input,
+            budget=budget,
+            plan_revision=plan_revision,
+        )
+
     async def compact_effect_evidence(self, run_id, *, runtime, limit=100, after_effect_key=None):
         """Remove exact receipt copies only under the original full sealed tree."""
         from .temporal_retention import compact_effect_evidence
@@ -451,6 +590,166 @@ class TemporalEngine:
             value["workflow"],
         )
 
+    async def workflow_progress(self, run_id, *, release_digest=None):
+        """Query compact graph metadata from the original scoped Workflow."""
+        from .session_types import sha
+        from .workflow_progress import decode_workflow_progress, workflow_progress
+
+        options = (
+            {"view": "workflow_progress"}
+            if release_digest is None
+            else {"workflow_progress": True, "release_digest": release_digest}
+        )
+        value = await self._view(run_id, "status", **options)
+        if type(value) is dict and set(value) == {"run_id", "release_digest", "workflow_progress"}:
+            sha(value["release_digest"])
+            if value["run_id"] != run_id or (
+                release_digest is not None and value["release_digest"] != release_digest
+            ):
+                raise DefinitionMismatch("Workflow progress belongs to another Run or release")
+            if value["workflow_progress"] is None:
+                return None
+            progress = decode_workflow_progress(value["workflow_progress"])
+            if progress.run_id != run_id:
+                raise DefinitionMismatch("Workflow progress belongs to another Run")
+            return progress
+        if (
+            type(value) is not dict
+            or value.keys() != RunSnapshot.__dataclass_fields__.keys()
+            or value["run_id"] != run_id
+            or value["consistency"] != "authoritative"
+        ):
+            raise ValidationError("Invalid original Workflow progress response")
+        # Older workers ignore the status extension. Keep release validation
+        # through the same legacy diagnostic observation used before this query.
+        info = await self.diagnostics(run_id)
+        if info.snapshot.run_id != run_id or (
+            release_digest is not None and info.release_digest != release_digest
+        ):
+            raise DefinitionMismatch("RunRef differs from the original Temporal release")
+        return workflow_progress(
+            run_id, info.snapshot.state, info.snapshot.state_revision, info.workflow or {}
+        )
+
+    async def plan_revision(self, run_id, revision=None, *, release_digest=None):
+        """Observe a retained DAG topology reconstructed from original History."""
+        from .session_types import sha
+        from .workflow_plan_revision import decode_revision, validate_revision
+
+        validate_revision(revision)
+        value = await self._view(
+            run_id,
+            "plan_revision",
+            _query="plan_revision",
+            revision=revision,
+            release_digest=release_digest,
+        )
+        if type(value) is not dict or set(value) != {"run_id", "release_digest", "revision"}:
+            raise ValidationError("Invalid original Workflow plan revision response")
+        sha(value["release_digest"])
+        if value["run_id"] != run_id or (
+            release_digest is not None and value["release_digest"] != release_digest
+        ):
+            raise DefinitionMismatch("Plan revision belongs to another Run or release")
+        if value["revision"] is None and revision is None:
+            return None
+        observed = decode_revision(value["revision"])
+        if observed.run_id != run_id or (revision is not None and revision != observed.revision):
+            raise DefinitionMismatch("Plan revision differs from the requested Run or revision")
+        return observed
+
+    async def plan_checkpoint(self, run_id, revision=None, *, release_digest=None):
+        """Read a scoped state checkpoint reconstructed from original History."""
+        from .workflow_checkpoint import decode_checkpoint
+        from .workflow_plan_revision import validate_revision
+
+        validate_revision(revision)
+        value = await self._checkpoint_view(
+            run_id, "plan_checkpoint", release_digest=release_digest, revision=revision
+        )
+        if value is None and revision is None:
+            return None
+        checkpoint = decode_checkpoint(value)
+        progress = checkpoint.progress
+        if progress.run_id != run_id or (
+            revision is not None and revision != progress.plan_revision
+        ):
+            raise DefinitionMismatch("Checkpoint differs from the requested Run or revision")
+        return checkpoint
+
+    async def node_checkpoint(self, run_id, node_id, *, plan_revision=None, release_digest=None):
+        """Read a node adoption checkpoint reconstructed from original History."""
+        from .workflow_node_checkpoint import decode_node_checkpoint, validate_location
+
+        validate_location(node_id, plan_revision)
+        value = await self._checkpoint_view(
+            run_id,
+            "node_checkpoint",
+            release_digest=release_digest,
+            node_id=node_id,
+            plan_revision=plan_revision,
+        )
+        return decode_node_checkpoint(value, run_id, node_id, plan_revision)
+
+    async def _checkpoint_view(self, run_id, kind, *, release_digest, **options):
+        import json
+
+        from .session_types import sha
+
+        value = await self._view(
+            run_id,
+            kind,
+            _query=kind,
+            release_digest=release_digest,
+            **options,
+        )
+        try:
+            if type(value) is not bytes or len(value) >= 2 * 1024**2:
+                raise ValidationError("Invalid original Workflow checkpoint payload")
+            value = json.loads(value)
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise ValidationError("Invalid original Workflow checkpoint payload") from exc
+        if type(value) is not dict or set(value) != {"run_id", "release_digest", "checkpoint"}:
+            raise ValidationError("Invalid original Workflow checkpoint response")
+        sha(value["release_digest"])
+        if value["run_id"] != run_id or (
+            release_digest is not None and value["release_digest"] != release_digest
+        ):
+            raise DefinitionMismatch("Checkpoint belongs to another Run or release")
+        return value["checkpoint"]
+
+    async def timing(self, run_id):
+        from .run_timing import RunTiming
+
+        value = await self._view(run_id, "timing")
+        if (
+            type(value) is not dict
+            or set(value) != {"run_id", "state", "accepted_at_ns", "terminal_at_ns"}
+            or value["run_id"] != run_id
+        ):
+            raise ValidationError("Invalid original Run timing evidence")
+        return RunTiming(**value)
+
+    async def root_capacity(self):
+        from .run_timing import capacity_view
+        from .temporal_deployment_protocol import public_selected
+
+        if self._closed:
+            raise ValidationError("TemporalEngine is closed")
+        if not public_selected(self._release):
+            return None
+        sdk = _sdk()
+        try:
+            view = await self.deployment_diagnostics()
+        except sdk[6] as exc:
+            if exc.status == sdk[7].NOT_FOUND:
+                return None
+            raise
+        counts = view.get("counts")
+        if type(counts) is not dict or "held_root_runs_for_scope" not in counts:
+            raise ValidationError("Original scoped root capacity is unavailable")
+        return capacity_view(counts["held_root_runs_for_scope"], view["policy"])
+
     async def deployment_diagnostics(self):
         from .temporal_deployment_protocol import public_selected
         from .temporal_deployment_submissions import diagnostics
@@ -470,6 +769,20 @@ class TemporalEngine:
     async def completion_stages(self, run_id):
         """Observe original completion intents/verdicts; never invoke the verifier."""
         return await self._view(run_id, "completion_stages")
+
+    async def parent_completion(self, run_id):
+        """Inspect original parent verification metadata without driving the Run."""
+        from .parent_completion_inspection import ParentCompletionInspection
+
+        value = await self._view(run_id, "parent_completion", _query="parent_completion")
+        if type(value) is not dict or set(value) != {"inspection"}:
+            raise ValidationError("Invalid original parent completion observation")
+        if value["inspection"] is None:
+            return None
+        result = ParentCompletionInspection.from_dict(value["inspection"])
+        if result.run_id != run_id:
+            raise DefinitionMismatch("Parent completion observation belongs to another Run")
+        return result
 
     async def context_stages(self, run_id):
         """Read this Run's original History evidence; no Activity or child traversal."""
@@ -727,6 +1040,8 @@ def build_temporal_worker(
     from temporalio.worker import Worker
 
     from .temporal_control_activities import registered_parent_activities
+    from .temporal_graph_fork import registered_activity as registered_fork_source
+    from .temporal_graph_fork_workflow import TemporalGraphForkWorkflow
     from .temporal_parent_workflow import TemporalParentWorkflow
     from .temporal_session_activities import registered_session_activities
     from .temporal_session_workflow import TemporalSessionWorkflow
@@ -745,6 +1060,12 @@ def build_temporal_worker(
     worker_options.setdefault("sticky_queue_schedule_to_start_timeout", timedelta(seconds=1))
     worker_options.setdefault("disable_eager_activity_execution", True)
     activities = registered_activities(runtime, client)
+    from .temporal_node_protocol import DIRECT_PROTOCOL
+
+    if manifest.get(DIRECT_PROTOCOL) == 1:
+        from .temporal_direct_tool import registered_activity
+
+        activities.append(registered_activity(runtime))
     native_activities = tuple(activities)
     parent_activities = registered_parent_activities(runtime, client)
     activities = activities + parent_activities + registered_session_activities(runtime, client)
@@ -818,6 +1139,9 @@ def build_temporal_worker(
             for fixed, kind in maintenance
             if original is fixed
         ]
+    # Checkpoint bootstrap validates its original source before business admission.
+    # Its actual call still belongs to the Worker and must drain during shutdown.
+    activities.append(registered_fork_source(runtime, client))
     if activity_owner is not None:
         from .temporal_assembly_lifecycle import WorkerExecutionOwner
 
@@ -828,6 +1152,13 @@ def build_temporal_worker(
         activities = activity_owner.wrap_activities(
             activities, client=client, runtime=runtime, maintenance=maintenance
         )
+    if runtime._telemetry is not None and runtime._telemetry.propagate_runs:
+        from .temporal_telemetry import WorkerTracing
+
+        worker_options["interceptors"] = [
+            *worker_options.get("interceptors", ()),
+            WorkerTracing(runtime._telemetry),
+        ]
     return Worker(
         client,
         task_queue=task_queue,
@@ -835,6 +1166,7 @@ def build_temporal_worker(
             TemporalRunWorkflow,
             TemporalCommandRegistryWorkflow,
             TemporalParentWorkflow,
+            TemporalGraphForkWorkflow,
             TemporalSessionWorkflow,
         ],
         activities=activities,
@@ -847,6 +1179,7 @@ async def replay_temporal_history(history, *, namespace=None):
     _sdk()
     from temporalio.worker import Replayer
 
+    from .temporal_graph_fork_workflow import TemporalGraphForkWorkflow
     from .temporal_parent_workflow import TemporalParentWorkflow
     from .temporal_session_workflow import TemporalSessionWorkflow
     from .temporal_workflow import TemporalCommandRegistryWorkflow, TemporalRunWorkflow
@@ -855,26 +1188,43 @@ async def replay_temporal_history(history, *, namespace=None):
     if namespace is not None:
         text(namespace, "Original Temporal namespace")
         options["namespace"] = namespace
+    task_queue = (
+        history.events[0].workflow_execution_started_event_attributes.task_queue.name
+        if history.events
+        else None
+    )
     await Replayer(
         workflows=[
             TemporalRunWorkflow,
             TemporalCommandRegistryWorkflow,
             TemporalParentWorkflow,
+            TemporalGraphForkWorkflow,
             TemporalSessionWorkflow,
         ],
-        workflow_runner=_workflow_runner(),
+        workflow_runner=_workflow_runner(replay_task_queue=task_queue),
         **options,
     ).replay_workflow(history)
 
 
-def _workflow_runner():
+def _workflow_runner(*, replay_task_queue=None):
     from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxRestrictions
+
+    runner = SandboxedWorkflowRunner
+    if replay_task_queue:
+        # The SDK's offline worker uses a generated "replay-*" queue. Supply
+        # the History's queue to Workflow.info() without changing live checks.
+        class HistoryQueueRunner(SandboxedWorkflowRunner):
+            def create_instance(self, details):
+                info = replace(details.info, task_queue=replay_task_queue)
+                return super().create_instance(replace(details, info=info))
+
+        runner = HistoryQueueRunner
 
     # The package public exports import HTTP provider definitions. They are
     # never called from Workflow code; passing these third-party definitions
     # through avoids replay-time import side effects while retaining the
     # SDK sandbox around our Workflow implementation.
-    return SandboxedWorkflowRunner(
+    return runner(
         restrictions=SandboxRestrictions.default.with_passthrough_modules(
             "httpx",
             "jsonschema",
@@ -882,9 +1232,11 @@ def _workflow_runner():
             "relf_agent.temporal_node_protocol",
             "relf_agent.temporal_node_state",
             "relf_agent.temporal_context",
+            "relf_agent.temporal_stream_updates",
             "relf_agent.model_history",
             "relf_agent.user_input",
             "relf_agent.temporal_user_input",
+            "relf_agent.temporal_mcp_forms",
             "relf_agent.temporal_context_read_protocol",
             "relf_agent.temporal_context_read_state",
             "relf_agent.temporal_tool_execution",
@@ -919,6 +1271,8 @@ def _workflow_runner():
             "relf_agent.temporal_decision_state",
             "relf_agent.model_continuation",
             "relf_agent.harness",
+            "relf_agent.parent_completion",
+            "relf_agent.parent_completion_protocol",
             "relf_agent.types",
             "relf_agent.errors",
         )

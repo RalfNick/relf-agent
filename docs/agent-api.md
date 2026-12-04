@@ -83,6 +83,41 @@ empty, and `session_storage` is None. A synchronous admission factory enables th
 base Session declaration; advanced combinations still require their existing
 version gates. Capability discovery does not replace admission-time validation.
 
+### Validate Agent input
+
+Set `AgentSpec(input_schema=...)` to check the task as JSON before Model or Tool
+dispatch. The same field is available in JSON and TOML Agent declarations.
+
+```python
+spec = AgentSpec(
+    "ticket_triage",
+    "Classify the supplied ticket.",
+    input_schema={
+        "type": "object",
+        "properties": {"ticket_id": {"type": "string"}},
+        "required": ["ticket_id"],
+        "additionalProperties": False,
+    },
+)
+
+handle = await runtime.create_agent(spec).submit(
+    {"ticket_id": "INC-42"}, command_id="triage-42"
+)
+```
+
+Local and Temporal validate an Agent's root submission and each Session Turn. A
+rejected submission raises `ValidationError` before creating a Run or Turn.
+Submit a corrected input using the same command ID. The first step of a sequential
+Workflow checks the submitted input. Later steps check the previous result before
+the next step dispatches. Static graph Agents check the resolved input alongside
+any `GraphNode(input_schema=...)`. In a Team or dynamic plan, the declared Agent
+validates the input provided by orchestration.
+
+Schema validation supports local JSON Schema references and checks the original
+business value. With `VisionInput`, this is the prompt string. Omitting the
+schema keeps the legacy definition encoding. Use `spec.to_dict()` to export the
+canonical Agent fields for configuration or comparison.
+
 ## Wait, controls and reconnect
 
 - Runtime `close_timeout`, close overrides and handle `wait_timeout` use the
@@ -109,7 +144,37 @@ version gates. Capability discovery does not replace admission-time validation.
 - `await handle.pending()` discovers original approval/reconciliation owners,
   including nested children. Attach that returned RunRef to apply the control;
   the original root is then woken, without independently dispatching its child.
+- `await handle.wait_for_control(wait_timeout=30)` waits for an actionable
+  approval, user input, or tool reconciliation, or for a terminal snapshot.
+  Its `ControlWaitResult.controls` carries the same control dictionaries and
+  original owner references as `pending()`. A parked parent can briefly retain
+  an older pause after the child accepts a command. This wait keeps observing
+  until it sees a control on its original owner or reaches the observation
+  deadline. A running parent can already have an actionable child control.
+  During an active Local Run, a pending effect stays visible through `pending()`.
+  The control wait keeps observing while the original Run checks that effect and
+  reports reconciliation if it reaches a pause that needs operator evidence.
 - approve/cancel/reconcile require stable command_id and return original receipts.
+
+```python
+observed = await handle.wait_for_control(wait_timeout=30)
+for item in observed.controls:
+    if item["kind"] == "approval":
+        owner = await runtime.aattach(RunRef.from_dict(item["ref"]))
+        # Pass this original action ID and digest to your approval UI.
+        await present_approval(owner, item["action_id"], item["digest"])
+```
+
+`wait_reason` is `control_available`, `state_reached` for a terminal snapshot,
+or `observation_timeout`. Controls are empty for terminal and timeout results.
+Local observes immediately with a zero timeout. Temporal uses the latest
+validated snapshot with zero timeout and needs a positive timeout to query
+control owners. Controls can be resolved by another client after observation;
+commands still validate the original control and use a stable command ID.
+Discovery hides approvals and input requests beneath a stopping or terminal Run
+in the observed tree. The Actions remain in diagnostics, and `pending()` can
+still report auxiliary or late tool reconciliation evidence. Cancelling this
+wait or timing out only stops observation.
 
 Owned Agent close arguments and cleanup origin are checked before detaching its
 entry. A preflight rejection leaves it open; after actual shutdown begins, the
@@ -119,6 +184,55 @@ detaches its own entry, and an already-closed Runtime keeps its idempotent close
 behavior. Context exit preserves an original application error when close
 preflight also fails. These boundaries belong to the current maintenance
 candidate; historical wheels retain their original behavior.
+
+### Inspect a failed Run after reconnecting
+
+`await handle.failure_trace()` returns immutable `RunFailure` records from the
+original Local or Temporal authority. The first record is the failed Run.
+For child failures, descendant records include the member alias, call ID,
+RunRef and Run ID path. A refused approval records the original action IDs.
+For node input validation errors, `node_id` identifies the node and `stage`
+identifies the failure as `binding` or `schema`. These fields are optional
+in both the object and its `to_dict()` representation.
+
+```python
+handle = await runtime.aattach(saved_ref)
+for failure in await handle.failure_trace():
+    print(failure.path, failure.member, failure.node_id, failure.stage, failure.code)
+    # failure.ref can be attached in the same Runtime for full diagnostics.
+```
+
+A Run in any other state returns an empty tuple. When the parent recorded
+the triggering child identity, the trace follows that child. Older Local
+records with only a grouped error show the recorded failed children, or
+cancelled children when there are no failed ones. The view reads up to 4,096
+Run references across 16 levels and checks original child ownership. It exposes
+error codes and identifiers. Payloads, tool results and full Action evidence
+are available through the original authorized diagnostic endpoints.
+
+The same node input detail appears in the Run's `snapshot.error["node_input"]`,
+the terminal failure event, and the Local CLI `inspect` report. The error
+contains only the node ID and stage. A failure recorded before this feature
+may only have a code.
+
+For HTTP clients, a host can enable the optional
+[A2A failure trace](http-run-controls.md#read-the-original-failure-trace).
+
+### Inspect a parent's verification revisions
+
+After attaching the original Run, call `await handle.parent_completion()`.
+The Local and Temporal handles return the same `ParentCompletionInspection`
+type with a Run state revision, policy, phase, adopted decision, evidence IDs,
+and the original verifier Run identity when present. A Run without a parent
+completion policy returns `None`. Temporal Workers serving the new query
+can read original histories. [Parent completion guide](parent-completion.md#查看验证阶段和裁决)
+
+### Inspect graph progress after reconnecting
+
+Use `await handle.workflow_progress()` to read the adopted nodes of a static graph
+or dynamic DAG. The typed view includes original node owners, selected dependencies
+and the parent revision. It uses the attached Run's Scope and release. See the
+[workflow progress guide](static-workflows.md#重连后查看图节点进度) for node and control semantics.
 
 ### Subscribe without assembling another Engine adapter
 
@@ -167,6 +281,9 @@ chunks and streaming Workflow channels remain separate capabilities.
 StreamUpdatePolicy／StreamedModelProvider 后统一投影模型文本、异步工具 JSON 进度和原事实。
 它复用上述订阅、游标和取消边界；原 a8 包没有此入口，reasoning／stdout／节点数据流仍未交付。
 
+从同一个订阅观察根 Run 和已登记子 Run 时，使用 `handle.stream_tree_updates()`。
+每条事件包含来源路径和可持久化的运行树游标。[用法与重连规则](agent-stream-updates.md#观察运行树)
+
 ```python
 from relf_agent import RunRef
 from relf_agent.types import digest
@@ -202,10 +319,24 @@ After closing, live handles raise RuntimeClosed. Open a new Runtime using the
 original code/components/database, attach(ref), then explicitly resume or apply a
 control. attach alone does not restart old queued/paused work.
 
+## Patch pending DAG nodes after reconnecting
+
+Read `await run.plan_revision()` and submit a typed `DAGProposal` with
+`await run.patch_plan(proposal, expected_plan_revision=revision.revision, command_id=...)`.
+The attached Run keeps its original Scope and Release. A stale revision or a
+change to an already dispatched node raises `ValidationError`. Repeat an accepted
+command with the same proposal and original expected revision to retrieve its
+receipt, including after the Run completes. [Working example](dynamic-dag.md#在动态-dag-中接收人工回答并修订计划)
+
 ## Closing and limitations
 
 Default drain blocks new accepts, waits hosted tasks and real managed threads,
 and parks stable approval/unknown-effect responsibilities with their RunRefs.
+When a Local Team or nested Workflow reports `outcome_unknown`, drain can
+park its original root if an actual child is waiting for an actionable tool
+reconciliation and the tree has stopped executing. Reopen the same store and
+attach the returned root to inspect or resume it. The original effect, held
+credits, and child control remain in the authority.
 The CloseReport is available as runtime.close_report or returned by aclose.
 Terminal Run state alone does not imply unknown writes have been resolved.
 
@@ -225,8 +356,10 @@ failed-host responsibilities, not an unbounded completed-Run history.
 The Local stateless submit entry refuses shared `session_id`, queue and handoff.
 It accepts caller `deadline_at` when the Store declares the required capability;
 see [Local execution policy](local-execution-policy.md). A wait timeout ends
-observation only. Manual Session `deadline_at` and Temporal Facade caller
-`deadline_at` remain outside the delivered scope.
+observation only. [Local Session Turns](session-api.md#set-a-business-deadline-for-a-turn)
+accept `deadline_at` through `session.submit()` and `session.run()`. Scoped
+Temporal Agent, sequence and registered composite Runs support
+[the same caller input](temporal-agent-api.md#set-an-absolute-business-deadline).
 
 Use explicit [Sessions](session-api.md) for durable Turn coordination; private
 per-Run legacy Session storage does not provide it. Selected remote data and

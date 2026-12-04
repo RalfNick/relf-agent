@@ -9,12 +9,16 @@ import uuid
 from contextlib import aclosing
 from pathlib import Path
 
+import httpx
 import pytest
 
 import relf_agent as r
+from relf_agent.a2a import A2AApplication
+from relf_agent.handoff import SQLiteInbox
 from relf_agent.temporal import TemporalEngine, build_temporal_worker, replay_temporal_history
 
 from .temporal_stream_worker import definition, stream_runtime
+from .test_a2a_event_stream import decode_events
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("RALF_TEST_TEMPORAL_ADDRESS"), reason="requires actual owned Temporal Service"
@@ -82,6 +86,48 @@ async def verify_result(client, handle, root):
     return rows
 
 
+async def verify_http_resume(engine, cursor, rows, tmp_path):
+    async def authenticate(headers):
+        if headers.get("authorization") == "Bearer fixture":
+            return engine.scope
+        raise r.AuthorizationDenied("Invalid fixture credentials")
+
+    inbox = SQLiteInbox(tmp_path / "http-inbox.sqlite")
+    try:
+        app = A2AApplication(
+            engine_for_scope=lambda scope: engine,
+            spec=definition(),
+            inbox=inbox,
+            authenticate=authenticate,
+            url="http://test/rpc",
+            enable_run_event_stream=True,
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as http:
+            response = await http.get(
+                "/rpc/events",
+                params={"id": cursor.run_id},
+                headers={"Authorization": "Bearer fixture", "Last-Event-ID": cursor.token},
+            )
+            assert response.status_code == 200
+            assert decode_events(response.text) == [
+                row.envelope.to_dict() for row in rows if row.cursor.after > cursor.after
+            ]
+            observer = r.A2AClient(
+                "http://test/rpc", client=http, headers={"Authorization": "Bearer fixture"}
+            )
+            async with aclosing(observer):
+                async with aclosing(
+                    observer.stream_updates(cursor.run_id, scope=engine.scope, after=cursor.token)
+                ) as remote:
+                    assert [row async for row in remote] == [
+                        row for row in rows if row.cursor.after > cursor.after
+                    ]
+    finally:
+        inbox.close()
+
+
 @pytest.mark.parametrize("limited", [False, True])
 def test_actual_prefix_observer_cancel_approval_and_history(tmp_path, limited):
     async def run():
@@ -126,6 +172,7 @@ def test_actual_prefix_observer_cancel_approval_and_history(tmp_path, limited):
                     pending["action_id"], pending["digest"], command_id="approve"
                 )
                 rows = await verify_result(client, handle, tmp_path)
+                await verify_http_resume(engine, cursor, rows, tmp_path)
                 if limited:
                     assert len([event for event in rows if event.kind == "model_delta"]) == 4
                     assert len([event for event in rows if event.kind == "gap"]) == 2
@@ -211,7 +258,13 @@ def test_actual_approval_survives_worker_kill_without_repeating_accepted_model(t
             assert receipt == await attached.approve(
                 pending["action_id"], pending["digest"], command_id="approve"
             )
-            await verify_result(client, attached, tmp_path)
+            rows = await verify_result(client, attached, tmp_path)
+            await verify_http_resume(
+                engine,
+                r.EventCursor.from_token(before[-1]["source"]["cursor_token"]),
+                rows,
+                tmp_path,
+            )
             (tmp_path / "worker-restart.json").write_text(
                 json.dumps(
                     {

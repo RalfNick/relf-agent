@@ -2,6 +2,38 @@
 
 from .errors import DefinitionMismatch, ValidationError
 
+# The completion-result patch preserves the recorded commands of this pure
+# predecessor. Worker checking below still requires the exact live publication.
+_DAG_COMPLETION_PREDECESSOR = "2cdaf9a6d9c387c128055017c39cfd54d7be0df767091cb9a9e76c7523a71448"
+_DAG_COMPLETION_IMPLEMENTATION = "ab562f53a9b255034875546c72d57ad35a0245c7cda34d0ae6da2387a856fcdb"
+_PARENT_PUBLICATION_IMPLEMENTATION = (
+    "f139acffec6e9d70851051ab4cf098671fa1dea576eafd1bc4aa5acdcbe83908"
+)
+
+
+_DIRECT_GRAPH_TOOLS_IMPLEMENTATION = (
+    "99a4efdf9becec59c12a6fff4226214012d43e8877b16610b873f39ff7614094"
+)
+
+
+_RECOVERED_PARENT_EVIDENCE_IMPLEMENTATION = (
+    "2ede458f9c5fae8d3939eda227d50f652a719cc1b896e46468072aba8d7810d8"
+)
+
+_NODE_TRANSITIONS_IMPLEMENTATION = (
+    "0762039d36084fb58148aad549388d10da5774231717bad69f68cd14e909d49d"
+)
+
+_PLAN_REVISION_OBSERVATION_IMPLEMENTATION = (
+    "6a96fd7f637242e7d94b6a9a8917f10e8df6a854cc58ed450429751fabfa7e19"
+)
+
+_PLAN_CHECKPOINT_IMPLEMENTATION = "7a460747d2c14aaf90401849ccd8fab413a570b2e3dd27097c584f5e72674b27"
+_NODE_CHECKPOINT_IMPLEMENTATION = "ff2b93bb220f4ac0c99ed47568b3fd219e196015b002282e1b3aba87eb0052d8"
+_STATIC_NODE_CHECKPOINT_IMPLEMENTATION = (
+    "4d144325d5f7e4b49f7f9113cb739a90945d20d7f944e004c84da1c06e31eabd"
+)
+
 
 # Every group has an explicit callable inventory. History resolves only these
 # pure groups; SDK/runtime groups are opaque SHA records until Worker checking.
@@ -543,6 +575,7 @@ def validate_protocol(manifest):
 
 def validate_implementation(value):
     from .session_types import sha
+    from .types import digest
 
     fields = _fields({**_pure_sources(), **_worker_sources()})
     if type(value) is not dict or set(value) != set(fields):
@@ -557,9 +590,24 @@ def validate_implementation(value):
         raise DefinitionMismatch(
             "Original Coding composition implementation fingerprint invalid"
         ) from None
-    for group, expected in implementation(history_only=True).items():
-        if value[group] != expected:
-            raise DefinitionMismatch("Original pure Coding composition History changed")
+    current = implementation(history_only=True)
+    recorded = {group: value[group] for group in current}
+    predecessors = {
+        _DAG_COMPLETION_PREDECESSOR,
+        _DAG_COMPLETION_IMPLEMENTATION,
+        _PARENT_PUBLICATION_IMPLEMENTATION,
+        _DIRECT_GRAPH_TOOLS_IMPLEMENTATION,
+        _RECOVERED_PARENT_EVIDENCE_IMPLEMENTATION,
+        _NODE_TRANSITIONS_IMPLEMENTATION,
+        _PLAN_REVISION_OBSERVATION_IMPLEMENTATION,
+        _PLAN_CHECKPOINT_IMPLEMENTATION,
+        _NODE_CHECKPOINT_IMPLEMENTATION,
+    }
+    if recorded != current and not (
+        digest(current) == _STATIC_NODE_CHECKPOINT_IMPLEMENTATION
+        and digest(recorded) in predecessors
+    ):
+        raise DefinitionMismatch("Original pure Coding composition History changed")
 
 
 def _resolve(module, name):

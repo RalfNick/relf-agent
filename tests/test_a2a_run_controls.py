@@ -1,8 +1,9 @@
 """Original durable controls and host-owned recovery through existing JSON-RPC."""
 
 import asyncio
+import json
 import sqlite3
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 
 import httpx
 import pytest
@@ -10,13 +11,15 @@ import pytest
 from relf_agent import (
     AgentSpec,
     LocalEngine,
+    ModelCapabilities,
     ModelResponse,
     Scope,
+    TeamSpec,
     ToolCall,
     ToolRegistry,
     ToolSpec,
 )
-from relf_agent.a2a import A2AClient, A2ARemoteError
+from relf_agent.a2a import A2AClient, A2AError, A2ARemoteError
 from relf_agent.errors import AuthorizationDenied
 from relf_agent.handoff import SQLiteInbox
 from relf_agent.service_lifecycle import LocalA2AService
@@ -32,21 +35,36 @@ class Provider:
         return ModelResponse(tool_calls=(ToolCall("write", {}),))
 
 
+class ImageProvider(Provider):
+    identity = {"kind": "http-control-image-write", "version": "1"}
+    capabilities = ModelCapabilities(images=True)
+
+    async def complete(self, messages, tools):
+        from .test_vision_inputs import TEXT, image
+
+        prompt, original = messages[1]["content"]
+        assert json.loads(prompt["text"]) == {"task": TEXT, "results": {}}
+        assert original == image().to_dict()
+        return await super().complete(messages, tools)
+
+
 @asynccontextmanager
-async def hosted(tmp_path, *, uncertain=False, enabled=True, queryable=False):
+async def hosted(
+    tmp_path, *, uncertain=False, enabled=True, queryable=False, composite=False, image_input=False
+):
     business = tmp_path / "business.sqlite"
-    with sqlite3.connect(business) as db:
+    with closing(sqlite3.connect(business)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS attempts (effect_key TEXT NOT NULL)")
 
     def write(args, context):
-        with sqlite3.connect(business) as db:
+        with closing(sqlite3.connect(business)) as db, db:
             db.execute("INSERT INTO attempts VALUES (?)", (context.effect_key,))
         if uncertain:
             raise ConnectionError("Original response lost after commit")
         return {"changed": True}
 
     def query(args, context):
-        with sqlite3.connect(business) as db:
+        with closing(sqlite3.connect(business)) as db, db:
             found = db.execute(
                 "SELECT count(*) FROM attempts WHERE effect_key=?", (context.effect_key,)
             ).fetchone()[0]
@@ -65,7 +83,9 @@ async def hosted(tmp_path, *, uncertain=False, enabled=True, queryable=False):
         reconciler=query if queryable else None,
     )
     engine = LocalEngine(
-        SQLiteStore(tmp_path / "runs.sqlite"), providers={"default": Provider()}, tools=tools
+        SQLiteStore(tmp_path / "runs.sqlite"),
+        providers={"default": ImageProvider() if image_input else Provider()},
+        tools=tools,
     )
     inbox = SQLiteInbox(tmp_path / "inbox.sqlite", max_entries=1)
 
@@ -76,14 +96,23 @@ async def hosted(tmp_path, *, uncertain=False, enabled=True, queryable=False):
 
     service = None
     try:
+        writer = AgentSpec("writer", "Write once", ("write",))
+        spec = (
+            TeamSpec("outer", {"inner": TeamSpec("inner", {"write": writer})})
+            if composite
+            else writer
+        )
+        if image_input:
+            spec = TeamSpec("review", {"write": writer}, image_members=["write"])
         service = LocalA2AService(
             engine=engine,
             inbox=inbox,
-            spec=AgentSpec("writer", "Write once", ("write",)),
+            spec=spec,
             authenticate=auth,
             url="http://test/rpc",
             enable_run_controls=enabled,
             enable_run_events=enabled,
+            enable_image_input=image_input,
         )
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=service)) as http:
             client = A2AClient(
@@ -102,7 +131,7 @@ async def hosted(tmp_path, *, uncertain=False, enabled=True, queryable=False):
 
 
 def writes(tmp_path):
-    with sqlite3.connect(tmp_path / "business.sqlite") as db:
+    with closing(sqlite3.connect(tmp_path / "business.sqlite")) as db:
         return db.execute("SELECT COUNT(*) FROM attempts").fetchone()[0]
 
 
@@ -163,6 +192,58 @@ def test_http_approval_receipt_survives_completion_and_host_restart(tmp_path):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("uncertain", [False, True])
+def test_http_nested_targets_use_original_owners_after_restart(tmp_path, uncertain):
+    async def run():
+        state = "outcome_unknown" if uncertain else "waiting_approval"
+        async with hosted(tmp_path, uncertain=uncertain, composite=True) as (
+            _,
+            engine,
+            client,
+            http,
+        ):
+            task = await client.send_message("nested-submit", "change")
+            task_id = task["id"]
+            await wait_state(client, task_id, state)
+            before = engine.events(task_id)
+            extensions = (await client.discover())["capabilities"]["extensions"]
+            assert "urn:ralf:a2a:run-control-targets:v1" in {x["uri"] for x in extensions}
+            found = await client.get_pending_controls(task_id)
+            assert found["taskId"] == task_id and found["kind"] == "ralf.control-targets"
+            (item,) = found["controls"]
+            owner = item["ownerTaskId"]
+            assert owner != task_id and engine.parent_run_id(engine.parent_run_id(owner)) == task_id
+            assert set(item) == {"kind", "ownerTaskId", "actionId", "targetDigest"}
+            assert item["kind"] == ("reconciliation" if uncertain else "approval")
+            assert engine.events(task_id) == before and writes(tmp_path) == int(uncertain)
+            denied = await raw(http, "tasks/pendingControls", {"id": task_id}, authenticated=False)
+            assert denied.status_code == 401
+            invalid = await raw(
+                http, "tasks/pendingControls", {"id": task_id, "ownerTaskId": owner}
+            )
+            assert invalid.json()["error"]["code"] == -32602
+        async with hosted(tmp_path, uncertain=uncertain, composite=True) as (_, _, client, _):
+            assert await client.get_pending_controls(task_id) == found
+
+            async def apply():
+                if uncertain:
+                    return await client.reconcile_task(
+                        owner, item["actionId"], {"changed": True}, command_id="nested-control"
+                    )
+                return await client.approve_task(
+                    owner, item["actionId"], item["targetDigest"], command_id="nested-control"
+                )
+
+            receipt = await apply()
+            assert receipt["receipt"]["run_id"] == owner
+            await wait_state(client, task_id, "succeeded")
+            assert await apply() == receipt
+            assert (await client.get_pending_controls(task_id))["controls"] == []
+            assert writes(tmp_path) == 1
+
+    asyncio.run(run())
+
+
 def test_http_unknown_effect_resume_and_manual_confirmation_never_repeat_write(tmp_path):
     async def run():
         async with hosted(tmp_path, uncertain=True) as (service, engine, client, _):
@@ -197,12 +278,15 @@ def test_http_unknown_effect_resume_and_manual_confirmation_never_repeat_write(t
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("method", ["tasks/approve", "tasks/reconcile", "tasks/resume"])
+@pytest.mark.parametrize(
+    "method", ["tasks/approve", "tasks/reconcile", "tasks/resume", "tasks/pendingControls"]
+)
 def test_legacy_server_does_not_expose_run_controls(tmp_path, method):
     async def run():
         async with hosted(tmp_path, enabled=False) as (_, _, client, http):
             assert all(
-                e["uri"] != "urn:ralf:a2a:run-controls:v1"
+                e["uri"]
+                not in {"urn:ralf:a2a:run-controls:v1", "urn:ralf:a2a:run-control-targets:v1"}
                 for e in (await client.discover())["capabilities"]["extensions"]
             )
             response = await raw(http, method, {"id": "missing"})
@@ -239,11 +323,72 @@ def test_control_authentication_and_exact_request_precede_business_change(tmp_pa
     asyncio.run(run())
 
 
+def test_cancelled_local_task_drops_pending_approval_and_retains_late_receipt(tmp_path):
+    async def run():
+        async with hosted(tmp_path) as (_, _, client, _):
+            task = await client.send_message("submit", "change")
+            task_id = task["id"]
+            waiting = await wait_state(client, task_id, "waiting_approval")
+            (target,) = waiting["metadata"]["ralf"]["pending"]
+            stopped = await client.cancel_task(task_id, command_id="cancel")
+            assert "pending" not in stopped["metadata"]["ralf"]
+            observed = await wait_state(client, task_id, "cancelled")
+            assert "pending" not in observed["metadata"]["ralf"] and writes(tmp_path) == 0
+            assert (await client.get_pending_controls(task_id))["controls"] == []
+        async with hosted(tmp_path) as (_, _, client, _):
+            receipt = await client.approve_task(
+                task_id, target["action_id"], target["digest"], command_id="late"
+            )
+            assert receipt["receipt"]["outcome"]["reason"] == "target_closed"
+            assert (
+                await client.approve_task(
+                    task_id, target["action_id"], target["digest"], command_id="late"
+                )
+                == receipt
+            )
+            assert writes(tmp_path) == 0
+
+    asyncio.run(run())
+
+
 def test_recovery_hints_refused_after_host_closing(tmp_path):
     async def run():
         async with hosted(tmp_path) as (service, _, _, http):
             await service.aclose()
             assert (await raw(http, "tasks/resume", {"id": "missing"})).status_code == 503
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("corruption", ["foreign-task", "extra-field", "digest", "duplicate"])
+def test_client_refuses_malformed_target_observation(corruption):
+    async def run():
+        item = {
+            "kind": "approval",
+            "ownerTaskId": "node",
+            "actionId": "action",
+            "targetDigest": "a" * 64,
+        }
+        view = {"kind": "ralf.control-targets", "taskId": "root", "controls": [item]}
+        if corruption == "foreign-task":
+            view["taskId"] = "other"
+        elif corruption == "extra-field":
+            item["arguments"] = {}
+        elif corruption == "digest":
+            item["targetDigest"] = "invalid"
+        else:
+            view["controls"].append(dict(item))
+
+        async def handler(request):
+            return httpx.Response(
+                200,
+                json={"jsonrpc": "2.0", "id": json.loads(request.content)["id"], "result": view},
+            )
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            client = A2AClient("http://test/rpc", client=http)
+            with pytest.raises(A2AError, match="invalid Run control targets"):
+                await client.get_pending_controls("root")
 
     asyncio.run(run())
 

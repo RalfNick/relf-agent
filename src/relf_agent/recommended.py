@@ -19,6 +19,7 @@ def recommended_profile(
     knowledge_namespace="default",
     reranker=None,
     query_transform=None,
+    fusion=None,
 ):
     """Return an editable-by-replacement Profile, not a new runtime authority.
 
@@ -27,6 +28,7 @@ def recommended_profile(
     Customize the admission fields before using this preset for a real app.
     Version 2 replaces inherited recall policy/planner alternatives and lets
     complete semantic resource declarations supply their own configuration.
+    Semantic knowledge can explicitly configure its default retriever's fusion.
     """
     if kind not in {
         "local-basic",
@@ -41,6 +43,14 @@ def recommended_profile(
         raise ValidationError("Unknown recommended Local combination")
     if not isinstance(agent_name, str) or not agent_name.strip():
         raise ValidationError("Recommended Agent name must be non-empty text")
+    if fusion is not None:
+        if kind != "semantic-knowledge":
+            raise ValidationError("Fusion option requires semantic-knowledge")
+        if isinstance(components, dict) and "knowledge" in components:
+            raise ValidationError("Configure fusion inside the explicit knowledge component")
+        from .knowledge_factories import hybrid_options
+
+        hybrid_options({"fusion": fusion})
     defaults = {
         "context_assembler": {"adapter": "managed-data"},
         "recall_policy": {"adapter": "bounded-recall"},
@@ -102,6 +112,8 @@ def recommended_profile(
             }
             if query_transform is not None:
                 defaults["knowledge"]["config"]["query_transform"] = copy.deepcopy(query_transform)
+            if fusion is not None:
+                defaults["knowledge"]["config"]["fusion"] = copy.deepcopy(fusion)
     elif embedding is not None:
         raise ValidationError("Embedding configuration requires semantic-knowledge")
     if reranker is not None and kind != "semantic-knowledge":

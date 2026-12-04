@@ -1,5 +1,114 @@
 # Ordered framework alignment roadmap
 
+## 用同一 SDK 制品运行九组离线对照
+
+准备五个隔离 Python 环境，每个都用 pip 安装同一份 RELF wheel。各环境还需要
+对应实验的依赖。LangGraph 环境使用 SQLite Checkpointer，OpenAI 环境同时
+运行交接、专家工具及二级审批，structured 环境包含 LangChain 和 OpenAI Agents
+SDK。依赖版本见各实验文档及最近的验收记录。
+
+在包含评测脚本的源码目录执行：
+
+```bash
+python -m evals.framework_matrix --wheel /ABS/relf_agent-candidate.whl \
+  --output /ABS/new-framework-evidence \
+  --python langgraph=/ABS/langgraph/bin/python \
+  --python autogen=/ABS/autogen/bin/python \
+  --python openai=/ABS/openai/bin/python \
+  --python agentscope=/ABS/agentscope/bin/python \
+  --python structured=/ABS/structured/bin/python
+```
+
+入口保留各组原用例和三次重复设置。它先核对五个环境实际导入的 SDK、
+安装记录中的 wheel SHA-256 和已安装模块字节。输出目录保留单组报告、
+运行日志及 `matrix.json`。通过条件为 240 项对照和三项独立专家派发检查。
+这些实验使用确定性的模型夹具，证据覆盖所选交接、编排和恢复行为。
+两层审批组会在启动子进程前核对本版共享夹具的固定摘要。复现旧报告时，应使用
+该报告原始评测输入及参考框架版本。
+[两层审批夹具清单](../evals/specialist_approval_comparison/inputs.json)
+第十二版诊断 SDK 的九组对照和独立派发检查已通过，另有 12 项检查点分支
+对照通过。[验收记录](../architecture/reviews/2026-12-03-integrated-alignment.md#第十二版-sdk-的框架对照门禁)
+
+## 护栏的独立对照
+
+本地 .56 候选与 OpenAI Agents SDK 0.26.1 完成 36 项护栏检查。对照记录
+各阶段实际发生的模型调用、待审批项和写入，也检查工具结果拒绝与替换后的
+模型输入。[复现与分阶段结果](harness-guards.md#与-openai-agents-sdk-的同场景对照)
+
+同一 .56 wheel 使用上节入口，在五个隔离环境复跑了原九组对照，共 240 项
+通过，另有三项独立专家派发检查通过。RELF 自有的 49 项 Local／Temporal
+护栏测试也在隔离安装中通过。
+
+## 实测对照：2026-12-02
+
+静态图可在 Local 和 Temporal 读取节点采纳检查点。Local 并行节点沿父图保存，Temporal 通过原节点事件重建。 [静态图检查点](../architecture/reviews/2026-12-02-static-node-checkpoints.md)
+
+动态 DAG 可用节点事件的版本和身份读取当次采纳检查点，查看节点状态、结果摘要和共享状态。此批覆盖 Local 与 Temporal 的动态 DAG。 [节点采纳检查点](../architecture/reviews/2026-12-02-workflow-node-checkpoints.md)
+
+动态 DAG 的版本检查点可读取补丁或重规划前的节点进度、结果摘要和共享状态。 [动态 DAG 状态检查点](../architecture/reviews/2026-12-02-workflow-plan-checkpoints.md)
+
+动态 DAG 已支持按采纳版本读取原拓扑和声明摘要。Local 读取 SQLite 中的原采纳记录，Temporal 在新 Worker 上从原 History 重建。 [动态 DAG 版本观察](../architecture/reviews/2026-12-02-workflow-plan-revisions.md)
+
+独立静态图和动态 DAG 可从保留的节点检查点启动分支。开发源码覆盖 Local、scoped Temporal、普通公共协议 2 和 Coding composition 公共协议 3。Local 同库 SQLite 与 scoped Temporal History 托管的 Session Turn 也可创建新会话分支。公共 Registry 4 的非 Coding 会话也可在退役后建立独立会话分支。外置会话分支可继承原 Turn 当时的有界根页面，以及各成员独立采纳的私有页面。 [Local 会话分支](session-api.md#从-local-session-turn-的检查点建立分支) · [Scoped 会话分支](session-api.md#从-scoped-temporal-session-turn-建立分支) · [公共会话分支](session-api.md#从公共-temporal-session-turn-建立分支)
+
+动态 DAG 可使用无需模型的人工问题成员，且可用公共 Run API 修订待派发节点，保留原问题和回复回执。 [验收](../architecture/reviews/2026-12-03-dynamic-human-workflow.md)
+
+Local 与 Temporal 静态图可直接声明人工输入节点，以 Schema 校验后的回答继续执行。 [用法](user-input.md#在静态图中直接等待人工输入) · [恢复验收](../architecture/reviews/2026-12-03-workflow-human-input-node.md)
+
+Local 同库 SQLite 会话也可从静态图和动态 DAG 的检查点续接原生模型历史。已验证分支后的连续 Turn、二次分支和跨进程审批恢复。 [Local 原生历史分支](../architecture/reviews/2026-12-03-local-native-session-checkpoint-forks.md)
+
+Temporal 会话分支可同时续接源 Turn 入场时已发布的完整模型原生历史。工具调用、回执和续接内容保留原顺序，目标拥有独立的历史流。 [原生历史分支](session-api.md#从模型原生历史创建-temporal-分支)
+
+静态图、动态 DAG 和 Team 可按字段声明条件 reducer，让业务自行选择状态更新。
+LangGraph 和 RELF 使用相同输入完成两项并行合并对照。
+[验收](../architecture/reviews/2026-12-03-conditional-reducer.md)
+
+共享状态可显式清空累积字段，并在后续节点继续追加或累加。使用同一输入与
+LangGraph 的节点输出做了重置对照。
+[验收](../architecture/reviews/2026-12-03-state-overwrite.md)
+
+静态图的受管理 reducer 节点支持应用自己的 Python 归并函数。函数执行沿原
+审批及 NodeExecutor 执行记录，状态读取和回放使用已采纳结果。
+[验收](../architecture/reviews/2026-12-03-managed-state-reducer.md)
+
+动态 DAG 也可选择宿主已注册的 Python reducer 成员。来源顺序与外层状态写入
+许可在采纳前检查，派发后由原 CAS 版本保护。
+[动态归并验收](../architecture/reviews/2026-12-03-dag-state-reducer.md)
+
+Team 可用原成员调用 ID 按顺序归并业务结果，Local 与 Temporal 都可在
+归并审批处恢复。[团队归并验收](../architecture/reviews/2026-12-03-team-state-reducer.md)
+
+有界循环可以执行多节点 Workflow，并从已采纳结果选择下一轮反馈字段。
+[循环反馈验收](../architecture/reviews/2026-12-03-loop-feedback.md)
+
+CLI 和 SDK 增加离线编排预览，支持静态依赖及动态成员可视化，可选核对
+Profile 声明和输入 Schema。[编排预览验收](../architecture/reviews/2026-12-03-workflow-preview.md)
+
+Local CLI 可从原 Run 读取已采纳的动态 DAG。SDK 可用 Local 或 Temporal 的
+两个版本生成节点增删、声明变更与 Mermaid 图。
+[计划版本预览验收](../architecture/reviews/2026-12-03-adopted-workflow-preview.md)
+
+新增 AgentScope SDK 的本地审批恢复实验。沿用相同订单和业务台账，
+分别记录写请求、回执查询和实际业务变更。
+[RELF／AgentScope 对照](recovery-comparison.md#agentscope-sdk-的同场景对照)
+
+MCP 可读取资源和提示模板。当前 SDK 支持 HTTP 和 stdio，明确选定的条目
+可沿原工具审批及恢复路径使用。
+[MCP 内容接入](mcp-http.md#读取-mcp-资源与提示模板)
+
+MCP 标准进度可沿原工具事件流展示，HTTP 续接保存原调用的进度关联。
+[MCP 进度验收](../architecture/reviews/2026-12-03-mcp-progress.md)
+
+修订源码包附带评测脚本和依赖声明。用同一个隔离安装的 RELF wheel
+复跑 LangGraph、AgentScope、AutoGen 和 OpenAI Agents SDK 的固定离线对照，
+共 90 项通过。[合并验收](../architecture/reviews/2026-12-03-integrated-alignment.md)
+
+第四版诊断包沿用固定输入，补齐未知效果、补偿、类型化交接、专家工具
+和结构化输出的同包复验。九组对照共 240 项通过，另有三项专家派发
+检查通过。[第四版候选的逐组结果](../architecture/reviews/2026-12-03-integrated-alignment.md#第四版候选的参考任务与对照)
+
+现有离线对照覆盖 [LangGraph 写入恢复](recovery-comparison.md)、[AutoGen 团队](team-comparison.md)、[OpenAI Agents SDK 交接](handoff-comparison.md)与[主 Agent 调用专家](agent-tool-comparison.md)。专家对照验证了原增量、类型化输入和跨进程审批，独立探针确认当时的 wheel 缺少专家派发前审批，开发源码随后增加了[专家启动前审批](orchestration.md#在专家启动前审批)。[新版两层审批对照](agent-tool-comparison.md#专家与业务的两层审批)覆盖两侧同场景的批准、两类拒绝以及重新加载原审批。AgentScope 的对等任务、真实模型质量和独立采用继续验收。下文各次复核描述其当时快照。
+
 ## 有界迭代默认组合：2026-11-10
 
 开发基线 `085c0f5` 的本批增量为显式 `BoundedLoopPolicy`：同一不可变策略复用原 Planner／PlanVerifier 和 Dynamic DAG 修订，执行已有成员并检查原已采纳结果，最多32轮，不满足最终条件则失败。它补默认迭代接入路径，保留 Local／Temporal 原单一执行权威及各自组合边界，不放开静态图的环或 Team 重复成员限制。直到条件成立不等于业务正确，普通结果检查也不等于共享状态 reducer。
@@ -71,7 +180,7 @@ dev44 extends managed compression/offload to Local graph/Team/dynamic/nested Age
 | B2 | Channels, background jobs/wakeup/indexing, OTel/metrics/diagnostics | pending; lifecycle/reconnect/idempotency and end-to-end deployment evidence |
 | C1 | Local/Temporal feature contracts, multi-process, capacity/History retention and deployment versions | pending; backend capabilities/refusals and real fault/upgrade acceptance |
 | C2 | Enterprise identity/ACL, cost/tenant quotas, retention/migration/backups and restore tooling | pending; independent enterprise acceptance, not inferred from SDK scope |
-| D | Matched AgentScope/LangGraph scenarios and business-effect recovery comparison | pending; same models/tools/tasks, integration effort and fault outcomes |
+| D | Matched framework scenarios and business-effect recovery comparison | selected local comparisons recorded above; matched live models, broader failure cases and independent integration effort remain open |
 
 For A2, settle the shared input/result/presentation-event semantics and per-Agent
 bindings before exposing service APIs or adding more independent templates.

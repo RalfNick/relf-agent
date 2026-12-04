@@ -206,6 +206,7 @@ def test_public_drive_reuses_identity_but_each_update_wakes_original_history(
             parent=None,
         ),
     )
+    monkeypatch.setattr(workflow, "time_ns", lambda: 1)
     node = TemporalRunWorkflow(
         {
             "scope": SCOPE,

@@ -1,6 +1,7 @@
 """Real CREATE gates retain original handles and never infer end from EOF."""
 
 import importlib
+import inspect
 import json
 import os
 import shutil
@@ -354,14 +355,35 @@ def test_real_worker_exit_keeps_broker_control_and_cold_drain(operation, send_go
         "create",
         "hold",
     ]
-    code = """import json,pathlib,sys,time
+    # The isolated child ignores PYTHONPATH. Select the package under test
+    # explicitly so the original declaration and recovery use the same bytes.
+    package_root = Path(inspect.getfile(supervisor())).resolve().parents[1]
+    code = """
+import json
+import sys
+import time
+from pathlib import Path
+
+package_root, directory, lease, binding, argv, send_go = sys.argv[1:]
+sys.path.insert(0, package_root)
 from relf_agent.codex_create_supervisor import CreateSupervisor
-root=pathlib.Path(sys.argv[1]);binding=json.loads(sys.argv[3]);argv=json.loads(sys.argv[4])
-handle=CreateSupervisor.create(root,binding=binding,argv=argv,namespace_lease_fd=int(sys.argv[2]),cli_env={'PATH':'/usr/bin:/bin'},timeout=3,output_limit=65536)
+
+root = Path(directory)
+handle = CreateSupervisor.create(
+    root,
+    binding=json.loads(binding),
+    argv=json.loads(argv),
+    namespace_lease_fd=int(lease),
+    cli_env={"PATH": "/usr/bin:/bin"},
+    timeout=3,
+    output_limit=65536,
+)
 handle.launch()
-if sys.argv[5]=='yes':handle.start_once()
-(root/'worker-ready').touch()
-while True:time.sleep(.05)
+if send_go == "yes":
+    handle.start_once()
+(root / "worker-ready").touch()
+while True:
+    time.sleep(0.05)
 """
     worker = subprocess.Popen(
         [
@@ -369,6 +391,7 @@ while True:time.sleep(.05)
             "-I",
             "-c",
             code,
+            str(package_root),
             str(root),
             str(lease),
             json.dumps(binding),

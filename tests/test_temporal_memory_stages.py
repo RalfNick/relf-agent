@@ -17,6 +17,7 @@ from relf_agent import (
     WorkflowSpec,
 )
 from relf_agent.errors import MemoryBackendError
+from relf_agent.model_evidence import ModelOutputSchemaMismatch
 from relf_agent.temporal_activities import TemporalRuntime
 from relf_agent.temporal_state import TemporalRunState
 from relf_agent.types import canonical, submission_request
@@ -243,12 +244,23 @@ def test_unknown_selector_keeps_original_credit_and_business_result():
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("output", [{"keys": ["invented"]}, {"keys": ["name", "name"]}, "", None])
+@pytest.mark.parametrize(
+    "output",
+    [
+        {"keys": ["invented"]},
+        {"keys": ["name", "name"]},
+        "",
+        None,
+        ModelOutputSchemaMismatch({"input_tokens": 7}),
+    ],
+)
 def test_invalid_selector_never_writes_but_received_credit_settles(output):
     class Invalid(Provider):
         async def complete(self, messages, tools):
             if messages[0]["content"].startswith("memory-field-selector:"):
                 self.selectors += 1
+                if isinstance(output, ModelOutputSchemaMismatch):
+                    raise output
                 return ModelResponse(output=output)
             return await super().complete(messages, tools)
 
@@ -259,6 +271,11 @@ def test_invalid_selector_never_writes_but_received_credit_settles(output):
         assert memory.facts(Scope(), "observations") == []
         assert provider.selectors == 1
         assert state.budget["spent"] == 2 and state.budget["unknown"] == 0
+        if isinstance(output, ModelOutputSchemaMismatch):
+            stage = state.memory_stages["0"]
+            assert stage["status"] == "failed"
+            assert stage["received_response"]["rejection"] == "output_schema_mismatch"
+            assert stage["received_response"]["usage"] == {"input_tokens": 7}
 
     asyncio.run(run())
 

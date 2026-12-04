@@ -27,17 +27,25 @@ from relf_agent import (
     DynamicWorkflowSpec,
     GraphNode,
     GraphWorkflowSpec,
+    Runtime,
     Scope,
     TeamSpec,
     TemporalProfile,
     WorkflowSpec,
+    build_temporal_worker,
+    replay_temporal_history,
 )
 from relf_agent.binding_definitions import AgentDefinition, BoundDefinition
 from relf_agent.binding_paths import agent_paths
 from relf_agent.binding_types import AgentBindingDescriptor
-from relf_agent.errors import CapacityExceeded, CloseIncomplete, DefinitionMismatch
+from relf_agent.errors import (
+    CapacityExceeded,
+    CloseIncomplete,
+    DefinitionMismatch,
+    IdempotencyConflict,
+)
 from relf_agent.governance import DeploymentAdmissionPolicy
-from relf_agent.temporal import TemporalEngine, build_temporal_worker, replay_temporal_history
+from relf_agent.temporal import TemporalEngine
 from relf_agent.temporal_deployment_admission import registry_id, root_run_id
 from relf_agent.types import canonical, digest, submission_request
 from tests import temporal_deployment_coding_worker_fixture as fixture
@@ -935,6 +943,107 @@ def test_actual_coding3_topologies_original_tree_and_quota_turnover(
             assert len(system.lines("native-submissions.jsonl")) == calls * 4
 
     asyncio.run(asyncio.wait_for(scenario(), 360))
+
+
+def test_actual_coding_graph_fork_keeps_original_effects_and_new_action(tmp_path, monkeypatch):
+    from relf_agent import temporal_deployment_checkpoint_fork as checkpoint
+
+    async def scenario():
+        async with coding_system(tmp_path, monkeypatch, kind="graph-sequential") as system:
+            first = await system.start_process()
+            spec, value, calls = definition("graph-sequential")
+            async with Runtime.from_temporal(system.facade()) as host:
+                original = await system.submit(spec, value)
+                assert (await system.approve(original.run_id, all_steps=True)).state == "succeeded"
+                await system.count(0)
+                assert len(system.lines("native-commits.jsonl")) == calls
+                source_evidence = await system.evidence(original.run_id)
+                source_children = {c["run_id"] for c in source_evidence["deployment"]["children"]}
+                system.targets.add(
+                    root_run_id(system.policy.deployment_id, asdict(system.scope), "fork")
+                )
+                source_ref = await host.areference(original.run_id)
+                source = await host.aattach(source_ref)
+                branch = await source.fork_from_checkpoint("a", command_id="fork", budget=64)
+                branch_ref, first_receipt = branch.ref, branch.receipt
+                pending = await branch.wait_for_control(wait_timeout=30)
+                assert pending.wait_reason == "control_available"
+                (approval,) = pending.controls
+                assert approval["ref"]["run_id"] not in source_children
+                assert len(system.lines("native-commits.jsonl")) == calls
+                await system.count(1)
+                candidate = next(
+                    c for c in await system.candidates() if c["run_id"] == branch_ref.run_id
+                )
+                assert candidate["execution_epoch"] and not candidate["close_requested"]
+            first.terminate()
+            assert await asyncio.to_thread(first.wait, timeout=80) == 0
+            assert (
+                "DEPLOYMENT_CODING_WORKER_HANDOFF_COMPLETE"
+                in (tmp_path / "worker-0.log").read_text()
+            )
+            await system.start_process()
+            async with Runtime.from_temporal(system.facade()) as host:
+                source = await host.aattach(source_ref)
+
+                async def unexpected_source_read(*args):
+                    raise AssertionError("Accepted fork must return its original submission")
+
+                with monkeypatch.context() as patch:
+                    patch.setattr(checkpoint, "prepare_request", unexpected_source_read)
+                    branch = await source.fork_from_checkpoint("a", command_id="fork", budget=64)
+                    with pytest.raises(IdempotencyConflict):
+                        await source.fork_from_checkpoint("a", command_id="fork", budget=63)
+                assert (branch.ref, branch.receipt) == (branch_ref, first_receipt)
+                assert await branch.pending() == [approval]
+                assert (
+                    await system.approve(branch_ref.run_id, all_steps=True)
+                ).state == "succeeded"
+                await system.count(0)
+                assert len(system.lines("native-commits.jsonl")) == calls + 1
+                branch_evidence = await system.evidence(branch_ref.run_id)
+                assert {c["member"] for c in branch_evidence["deployment"]["children"]} == {
+                    "b",
+                    "join",
+                }
+        cleanup = json.loads((tmp_path / "cleanup.json").read_text())
+        assert cleanup["assembly_close_succeeded"] and not cleanup["schema_retained"], cleanup
+
+    asyncio.run(asyncio.wait_for(scenario(), 360))
+
+
+def test_actual_coding_dag_fork_adopts_completed_action_without_redispatch(tmp_path, monkeypatch):
+    async def scenario():
+        async with (
+            coding_system(tmp_path, monkeypatch, kind="dynamic-dag") as system,
+            system.worker(),
+            Runtime.from_temporal(system.facade()) as host,
+        ):
+            spec, value, calls = definition("dynamic-dag")
+            original = await system.submit(spec, value)
+            completed = await system.approve(original.run_id, all_steps=True)
+            assert completed.state == "succeeded"
+            await system.count(0)
+            details = await system.engine.diagnostics(original.run_id)
+            (node,) = details.workflow["dag"]["proposal"]["nodes"]
+            source = await host.aattach(await host.areference(original.run_id))
+            system.targets.add(
+                root_run_id(system.policy.deployment_id, asdict(system.scope), "dag-fork")
+            )
+            branch = await source.fork_from_checkpoint(
+                node["id"], plan_revision=0, command_id="dag-fork", budget=64
+            )
+            result = (await branch.wait(wait_timeout=30, terminal_only=True)).snapshot
+            assert result.state == "succeeded" and result.result == completed.result
+            await system.count(0)
+            assert len(system.lines("native-commits.jsonl")) == calls
+            assert len(system.lines("native-submissions.jsonl")) == calls * 2
+            proof = await system.evidence(branch.ref.run_id)
+            assert proof["deployment"]["children"] == []
+        cleanup = json.loads((tmp_path / "cleanup.json").read_text())
+        assert cleanup["assembly_close_succeeded"] and not cleanup["schema_retained"], cleanup
+
+    asyncio.run(asyncio.wait_for(scenario(), 300))
 
 
 def test_actual_graph_approval_idle_preserves_original_history_and_call_ledger(

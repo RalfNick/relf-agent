@@ -96,6 +96,10 @@ def test_real_postgres_inbox_cross_connection_identity_completion_and_scope(post
             message = MessageEnvelope("id';--", "topic", {"input": "任务"})
             assert await first.accept(scope, message) is None
             assert await second.accept(scope, message) is None
+            assert await second.envelope(scope, message.message_id) == message
+            assert (
+                await second.envelope(Scope(scope.workspace, "other"), message.message_id) is None
+            )
             assert (await second.pending(scope))[0].to_dict() == message.to_dict()
             result = {"run_id": "original"}
             await first.complete(scope, message, result)
@@ -103,6 +107,7 @@ def test_real_postgres_inbox_cross_connection_identity_completion_and_scope(post
             result["run_id"] = "changed-local"
             assert await second.result(scope, message.message_id) == {"run_id": "original"}
             assert await first.pending(scope) == []
+            assert await second.envelope(scope, message.message_id) == message
             assert await second.accept(scope, message) == {"run_id": "original"}
             assert await second.result(Scope(scope.workspace, "other"), message.message_id) is None
             with pytest.raises(IdempotencyConflict):

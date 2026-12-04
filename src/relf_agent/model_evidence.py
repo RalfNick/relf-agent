@@ -5,10 +5,29 @@ import copy
 import inspect
 import json
 
-from .errors import ValidationError
+from .errors import ProviderError, ValidationError
 from .types import ModelResponse, ToolCall, canonical
 
 _MAX_MODEL_RESPONSE_NESTING = 128
+
+
+class ModelOutputSchemaMismatch(ProviderError):
+    """A fully received structured result was rejected before decision adoption."""
+
+    reason = "output_schema_mismatch"
+
+    def __init__(self, usage):
+        self.usage = usage
+        super().__init__("Model structured output does not match the configured Schema")
+
+
+def snapshot_model_rejection(error):
+    received = snapshot_model_response(ModelResponse(usage=error.usage))
+    if received.pop("invalid_fields", None):
+        received["usage"] = {"usage": "unknown"}
+    received["usage"] = settlement_usage(received["usage"])
+    received["rejection"] = ModelOutputSchemaMismatch.reason
+    return received
 
 
 def _check_container_depth(value):
@@ -107,6 +126,23 @@ def snapshot_model_response(response):
 def validate_received_response(received):
     if received.get("invalid_fields"):
         raise ValidationError("Provider response contains invalid JSON fields")
+
+
+async def receive_managed_model_response(completion):
+    try:
+        response = await completion
+    except ModelOutputSchemaMismatch as error:
+        return snapshot_model_rejection(error)
+    if isinstance(response, ModelResponse):
+        return snapshot_model_response(response)
+    _close_lazy(response)
+    return {"output": None, "tool_calls": [], "usage": None, "invalid_fields": ["response"]}
+
+
+def validate_managed_model_response(received):
+    validate_received_response(received)
+    if received.get("rejection") == ModelOutputSchemaMismatch.reason:
+        raise ValidationError("Managed model output does not match the configured Schema")
 
 
 def validate_model_usage(usage):

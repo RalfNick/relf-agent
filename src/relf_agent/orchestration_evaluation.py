@@ -31,6 +31,7 @@ from .recommended import recommended_profile
 from .recommended_orchestration import recommended_harness
 from .runtime_builder import ComponentRegistry, RuntimeBuilder
 from .task_evaluation_provider import PinnedEvaluationProvider
+from .tool_output_policy import tool_result_for_parent
 from .tools import ToolRegistry, ToolSpec
 from .types import AgentSpec, ModelResponse, ToolCall, canonical, digest
 
@@ -477,12 +478,12 @@ def _consumed(actions, receipt):
     ):
         return False
     position = next((i for i, action in enumerate(actions) if action["id"] == receipt["id"]), None)
-    if position is None or position >= len(actions) - 1:
+    if position is None or position >= len(actions) - 1 or "result" not in receipt:
         return False
     return any(
         message.get("role") == "tool"
         and message.get("tool_call_id") == receipt.get("call_id")
-        and message.get("content") == canonical(receipt.get("result"))
+        and message.get("content") == canonical(tool_result_for_parent(receipt))
         for message in actions[-1].get("snapshot", [])
     )
 

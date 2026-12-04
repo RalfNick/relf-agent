@@ -2,7 +2,10 @@ import asyncio
 import copy
 from dataclasses import asdict
 
+import pytest
+
 from relf_agent import InMemoryArtifactStore, Scope
+from relf_agent.model_evidence import ModelOutputSchemaMismatch
 from relf_agent.temporal_activities import TemporalRuntime
 from relf_agent.temporal_state import TemporalRunState
 from relf_agent.types import digest, submission_request
@@ -293,11 +296,14 @@ def test_provider_replacement_during_artifact_validation_prevents_model_disclosu
     asyncio.run(run())
 
 
-def test_completed_malformed_summary_is_charged_once_and_uses_frozen_fallback():
+@pytest.mark.parametrize("schema_rejection", [False, True])
+def test_completed_malformed_summary_is_charged_once_and_uses_frozen_fallback(schema_rejection):
     class Invalid(Provider):
         async def complete(self, messages, tools):
             if messages[0]["content"].startswith("context-summary:"):
                 self.summaries += 1
+                if schema_rejection:
+                    raise ModelOutputSchemaMismatch({"input_tokens": 7})
                 return {"text": "wrong response type"}
             return await super().complete(messages, tools)
 
@@ -307,7 +313,14 @@ def test_completed_malformed_summary_is_charged_once_and_uses_frozen_fallback():
         assert state.budget["unknown"] == 0
         assert state.budget["spent"] == 5 + provider.summaries
         summaries = [a for a in state.actions if a.get("phase") == "summary"]
-        assert all(a["received_response"]["invalid_fields"] == ["response"] for a in summaries)
+        assert len(summaries) == provider.summaries > 0
+        for action in summaries:
+            received = action["received_response"]
+            if schema_rejection:
+                assert received["rejection"] == "output_schema_mismatch"
+                assert received["usage"] == {"input_tokens": 7}
+            else:
+                assert received["invalid_fields"] == ["response"]
 
     asyncio.run(run())
 

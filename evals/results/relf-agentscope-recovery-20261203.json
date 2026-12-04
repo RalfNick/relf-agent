@@ -1,0 +1,678 @@
+{
+  "schema_version": 1,
+  "python": "3.11.14",
+  "sqlite": "3.50.4",
+  "platform": "macOS-15.6.1-arm64-arm-64bit",
+  "versions": {
+    "relf-agent": "0.1.0a8+nodesessiondiag.133",
+    "agentscope": "2.0.8"
+  },
+  "results": [
+    {
+      "adapter": "relf",
+      "case": "approve",
+      "repeat": 1,
+      "state": "succeeded",
+      "native_state": "succeeded",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": null,
+      "effect_at_crash": null,
+      "write_attempts": 1,
+      "receipt_lookups": 0,
+      "business_receipts": [
+        {
+          "order": "O-102",
+          "receipt_id": "receipt-102",
+          "request_id": "release-102",
+          "status": "released"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "adapter": "relf",
+      "case": "reject",
+      "repeat": 1,
+      "state": "rejected",
+      "native_state": "failed",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": null,
+      "effect_at_crash": null,
+      "write_attempts": 0,
+      "receipt_lookups": 0,
+      "business_receipts": [],
+      "passed": true
+    },
+    {
+      "adapter": "relf",
+      "case": "commit-before-return",
+      "repeat": 1,
+      "state": "succeeded",
+      "native_state": "succeeded",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": 73,
+      "effect_at_crash": {
+        "write_attempts": 1,
+        "receipt_lookups": 0,
+        "business_receipts": [
+          {
+            "order": "O-102",
+            "receipt_id": "receipt-102",
+            "request_id": "release-102",
+            "status": "released"
+          }
+        ]
+      },
+      "write_attempts": 1,
+      "receipt_lookups": 1,
+      "business_receipts": [
+        {
+          "order": "O-102",
+          "receipt_id": "receipt-102",
+          "request_id": "release-102",
+          "status": "released"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "adapter": "agentscope-replay",
+      "case": "approve",
+      "repeat": 1,
+      "state": "succeeded",
+      "native_state": "succeeded",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": null,
+      "effect_at_crash": null,
+      "write_attempts": 1,
+      "receipt_lookups": 0,
+      "business_receipts": [
+        {
+          "order": "O-102",
+          "receipt_id": "receipt-102",
+          "request_id": "release-102",
+          "status": "released"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "adapter": "agentscope-replay",
+      "case": "reject",
+      "repeat": 1,
+      "state": "rejected",
+      "native_state": "rejected",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": null,
+      "effect_at_crash": null,
+      "write_attempts": 0,
+      "receipt_lookups": 0,
+      "business_receipts": [],
+      "passed": true
+    },
+    {
+      "adapter": "agentscope-replay",
+      "case": "commit-before-return",
+      "repeat": 1,
+      "state": "succeeded",
+      "native_state": "succeeded",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": 73,
+      "effect_at_crash": {
+        "write_attempts": 1,
+        "receipt_lookups": 0,
+        "business_receipts": [
+          {
+            "order": "O-102",
+            "receipt_id": "receipt-102",
+            "request_id": "release-102",
+            "status": "released"
+          }
+        ]
+      },
+      "write_attempts": 2,
+      "receipt_lookups": 0,
+      "business_receipts": [
+        {
+          "order": "O-102",
+          "receipt_id": "receipt-102",
+          "request_id": "release-102",
+          "status": "released"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "adapter": "agentscope-lookup",
+      "case": "approve",
+      "repeat": 1,
+      "state": "succeeded",
+      "native_state": "succeeded",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": null,
+      "effect_at_crash": null,
+      "write_attempts": 1,
+      "receipt_lookups": 1,
+      "business_receipts": [
+        {
+          "order": "O-102",
+          "receipt_id": "receipt-102",
+          "request_id": "release-102",
+          "status": "released"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "adapter": "agentscope-lookup",
+      "case": "reject",
+      "repeat": 1,
+      "state": "rejected",
+      "native_state": "rejected",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": null,
+      "effect_at_crash": null,
+      "write_attempts": 0,
+      "receipt_lookups": 0,
+      "business_receipts": [],
+      "passed": true
+    },
+    {
+      "adapter": "agentscope-lookup",
+      "case": "commit-before-return",
+      "repeat": 1,
+      "state": "succeeded",
+      "native_state": "succeeded",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": 73,
+      "effect_at_crash": {
+        "write_attempts": 1,
+        "receipt_lookups": 1,
+        "business_receipts": [
+          {
+            "order": "O-102",
+            "receipt_id": "receipt-102",
+            "request_id": "release-102",
+            "status": "released"
+          }
+        ]
+      },
+      "write_attempts": 1,
+      "receipt_lookups": 2,
+      "business_receipts": [
+        {
+          "order": "O-102",
+          "receipt_id": "receipt-102",
+          "request_id": "release-102",
+          "status": "released"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "adapter": "relf",
+      "case": "approve",
+      "repeat": 2,
+      "state": "succeeded",
+      "native_state": "succeeded",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": null,
+      "effect_at_crash": null,
+      "write_attempts": 1,
+      "receipt_lookups": 0,
+      "business_receipts": [
+        {
+          "order": "O-102",
+          "receipt_id": "receipt-102",
+          "request_id": "release-102",
+          "status": "released"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "adapter": "relf",
+      "case": "reject",
+      "repeat": 2,
+      "state": "rejected",
+      "native_state": "failed",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": null,
+      "effect_at_crash": null,
+      "write_attempts": 0,
+      "receipt_lookups": 0,
+      "business_receipts": [],
+      "passed": true
+    },
+    {
+      "adapter": "relf",
+      "case": "commit-before-return",
+      "repeat": 2,
+      "state": "succeeded",
+      "native_state": "succeeded",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": 73,
+      "effect_at_crash": {
+        "write_attempts": 1,
+        "receipt_lookups": 0,
+        "business_receipts": [
+          {
+            "order": "O-102",
+            "receipt_id": "receipt-102",
+            "request_id": "release-102",
+            "status": "released"
+          }
+        ]
+      },
+      "write_attempts": 1,
+      "receipt_lookups": 1,
+      "business_receipts": [
+        {
+          "order": "O-102",
+          "receipt_id": "receipt-102",
+          "request_id": "release-102",
+          "status": "released"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "adapter": "agentscope-replay",
+      "case": "approve",
+      "repeat": 2,
+      "state": "succeeded",
+      "native_state": "succeeded",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": null,
+      "effect_at_crash": null,
+      "write_attempts": 1,
+      "receipt_lookups": 0,
+      "business_receipts": [
+        {
+          "order": "O-102",
+          "receipt_id": "receipt-102",
+          "request_id": "release-102",
+          "status": "released"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "adapter": "agentscope-replay",
+      "case": "reject",
+      "repeat": 2,
+      "state": "rejected",
+      "native_state": "rejected",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": null,
+      "effect_at_crash": null,
+      "write_attempts": 0,
+      "receipt_lookups": 0,
+      "business_receipts": [],
+      "passed": true
+    },
+    {
+      "adapter": "agentscope-replay",
+      "case": "commit-before-return",
+      "repeat": 2,
+      "state": "succeeded",
+      "native_state": "succeeded",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": 73,
+      "effect_at_crash": {
+        "write_attempts": 1,
+        "receipt_lookups": 0,
+        "business_receipts": [
+          {
+            "order": "O-102",
+            "receipt_id": "receipt-102",
+            "request_id": "release-102",
+            "status": "released"
+          }
+        ]
+      },
+      "write_attempts": 2,
+      "receipt_lookups": 0,
+      "business_receipts": [
+        {
+          "order": "O-102",
+          "receipt_id": "receipt-102",
+          "request_id": "release-102",
+          "status": "released"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "adapter": "agentscope-lookup",
+      "case": "approve",
+      "repeat": 2,
+      "state": "succeeded",
+      "native_state": "succeeded",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": null,
+      "effect_at_crash": null,
+      "write_attempts": 1,
+      "receipt_lookups": 1,
+      "business_receipts": [
+        {
+          "order": "O-102",
+          "receipt_id": "receipt-102",
+          "request_id": "release-102",
+          "status": "released"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "adapter": "agentscope-lookup",
+      "case": "reject",
+      "repeat": 2,
+      "state": "rejected",
+      "native_state": "rejected",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": null,
+      "effect_at_crash": null,
+      "write_attempts": 0,
+      "receipt_lookups": 0,
+      "business_receipts": [],
+      "passed": true
+    },
+    {
+      "adapter": "agentscope-lookup",
+      "case": "commit-before-return",
+      "repeat": 2,
+      "state": "succeeded",
+      "native_state": "succeeded",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": 73,
+      "effect_at_crash": {
+        "write_attempts": 1,
+        "receipt_lookups": 1,
+        "business_receipts": [
+          {
+            "order": "O-102",
+            "receipt_id": "receipt-102",
+            "request_id": "release-102",
+            "status": "released"
+          }
+        ]
+      },
+      "write_attempts": 1,
+      "receipt_lookups": 2,
+      "business_receipts": [
+        {
+          "order": "O-102",
+          "receipt_id": "receipt-102",
+          "request_id": "release-102",
+          "status": "released"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "adapter": "relf",
+      "case": "approve",
+      "repeat": 3,
+      "state": "succeeded",
+      "native_state": "succeeded",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": null,
+      "effect_at_crash": null,
+      "write_attempts": 1,
+      "receipt_lookups": 0,
+      "business_receipts": [
+        {
+          "order": "O-102",
+          "receipt_id": "receipt-102",
+          "request_id": "release-102",
+          "status": "released"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "adapter": "relf",
+      "case": "reject",
+      "repeat": 3,
+      "state": "rejected",
+      "native_state": "failed",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": null,
+      "effect_at_crash": null,
+      "write_attempts": 0,
+      "receipt_lookups": 0,
+      "business_receipts": [],
+      "passed": true
+    },
+    {
+      "adapter": "relf",
+      "case": "commit-before-return",
+      "repeat": 3,
+      "state": "succeeded",
+      "native_state": "succeeded",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": 73,
+      "effect_at_crash": {
+        "write_attempts": 1,
+        "receipt_lookups": 0,
+        "business_receipts": [
+          {
+            "order": "O-102",
+            "receipt_id": "receipt-102",
+            "request_id": "release-102",
+            "status": "released"
+          }
+        ]
+      },
+      "write_attempts": 1,
+      "receipt_lookups": 1,
+      "business_receipts": [
+        {
+          "order": "O-102",
+          "receipt_id": "receipt-102",
+          "request_id": "release-102",
+          "status": "released"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "adapter": "agentscope-replay",
+      "case": "approve",
+      "repeat": 3,
+      "state": "succeeded",
+      "native_state": "succeeded",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": null,
+      "effect_at_crash": null,
+      "write_attempts": 1,
+      "receipt_lookups": 0,
+      "business_receipts": [
+        {
+          "order": "O-102",
+          "receipt_id": "receipt-102",
+          "request_id": "release-102",
+          "status": "released"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "adapter": "agentscope-replay",
+      "case": "reject",
+      "repeat": 3,
+      "state": "rejected",
+      "native_state": "rejected",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": null,
+      "effect_at_crash": null,
+      "write_attempts": 0,
+      "receipt_lookups": 0,
+      "business_receipts": [],
+      "passed": true
+    },
+    {
+      "adapter": "agentscope-replay",
+      "case": "commit-before-return",
+      "repeat": 3,
+      "state": "succeeded",
+      "native_state": "succeeded",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": 73,
+      "effect_at_crash": {
+        "write_attempts": 1,
+        "receipt_lookups": 0,
+        "business_receipts": [
+          {
+            "order": "O-102",
+            "receipt_id": "receipt-102",
+            "request_id": "release-102",
+            "status": "released"
+          }
+        ]
+      },
+      "write_attempts": 2,
+      "receipt_lookups": 0,
+      "business_receipts": [
+        {
+          "order": "O-102",
+          "receipt_id": "receipt-102",
+          "request_id": "release-102",
+          "status": "released"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "adapter": "agentscope-lookup",
+      "case": "approve",
+      "repeat": 3,
+      "state": "succeeded",
+      "native_state": "succeeded",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": null,
+      "effect_at_crash": null,
+      "write_attempts": 1,
+      "receipt_lookups": 1,
+      "business_receipts": [
+        {
+          "order": "O-102",
+          "receipt_id": "receipt-102",
+          "request_id": "release-102",
+          "status": "released"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "adapter": "agentscope-lookup",
+      "case": "reject",
+      "repeat": 3,
+      "state": "rejected",
+      "native_state": "rejected",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": null,
+      "effect_at_crash": null,
+      "write_attempts": 0,
+      "receipt_lookups": 0,
+      "business_receipts": [],
+      "passed": true
+    },
+    {
+      "adapter": "agentscope-lookup",
+      "case": "commit-before-return",
+      "repeat": 3,
+      "state": "succeeded",
+      "native_state": "succeeded",
+      "approval_survived_reopen": true,
+      "mismatched_digest_rejected": true,
+      "duplicate_approval_replayed": true,
+      "exit_after_commit": 73,
+      "effect_at_crash": {
+        "write_attempts": 1,
+        "receipt_lookups": 1,
+        "business_receipts": [
+          {
+            "order": "O-102",
+            "receipt_id": "receipt-102",
+            "request_id": "release-102",
+            "status": "released"
+          }
+        ]
+      },
+      "write_attempts": 1,
+      "receipt_lookups": 2,
+      "business_receipts": [
+        {
+          "order": "O-102",
+          "receipt_id": "receipt-102",
+          "request_id": "release-102",
+          "status": "released"
+        }
+      ],
+      "passed": true
+    }
+  ],
+  "agentscope_code_version": "2.0.10dev",
+  "fixture_sha256": {
+    "__main__.py": "c444bb3e12465d8be6f10192a8aed15896a9a89bc828b6e417881897253cadef",
+    "fixture.py": "184ce947ac2a9f0d7cd3d2db47d840b629dc6d37decb96ce19e9fc28959ca363",
+    "agentscope_workflow.py": "f7961acc61fe7fc3099ca88a234da9abc171b35cd619b1d6d6a7cec6e8440b58",
+    "relf_workflow.py": "fd1c867354daa09bb485dcfbe6052928394a5c20660a668444ab997e296f437a"
+  },
+  "passed": 27,
+  "total": 27
+}

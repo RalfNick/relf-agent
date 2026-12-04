@@ -42,6 +42,7 @@
 | [可复现发布门禁](release-gate.md) | 固定制品、离线依赖、精确测试集合、平台矩阵及失败证据 |
 | [安装与环境](installation.md) | 源码／wheel 安装、可选依赖和安装排障 |
 | [第一次使用](getting-started.md) | 生成独立工程，完成提交、审批、跨进程恢复 |
+| [提交前预览编排](static-workflows.md#提交前预览编排) | 查看依赖与成员，校验声明和样例输入 |
 | [离线交互式诊断](interactive-starter.md) | 在同一个 Run 中读项目、回答澄清、审批登记和按游标重连 |
 | [一个工单逐步加入能力](support-journey.md) | 同一应用接模型、Session、RAG、Facts 和 Workflow |
 | [核心概念](concepts.md) | 理解 Agent、Run、Action、Session、记忆和执行权威 |
@@ -53,7 +54,7 @@
 
 ## Agent、模型与工具
 
-- **应用入口：** [Local Agent API](agent-api.md)、[持久用户输入](user-input.md)、[每 Agent 限制](agent-limits.md)、[完成验证](completion-verification.md)。
+- **应用入口：** [Local Agent API](agent-api.md)、[Harness 请求与决策校验](harness-guards.md)、[持久用户输入](user-input.md)、[每 Agent 限制](agent-limits.md)、[完成验证](completion-verification.md)。
 - **模型协议：** [模型适配与流式](model-adapters.md)、[原生函数与续接](model-continuation.md)、[完整模型历史](model-history.md)、[DeepSeek 思考模式](deepseek-thinking.md)、[Responses 推理](responses-reasoning.md)。
 - **工具接入：** [受管理工具与 MCP stdio](managed-tools.md)、[MCP HTTP](mcp-http.md)、[HTTP JSON 工具](http-tools.md)、[固定命令 CLI 工具](cli-tools.md)。
 - **运行组件：** [Harness 与工具执行器](execution-components.md)、[调用中间件与持久事件](middleware-and-events.md)。
@@ -86,7 +87,7 @@
 
 - **Schema：** [固定资源与引用校验](schema-validation.md)，无隐式外部检索、节点独立引用根与原任务升级边界。
 - **配置与扩展：** [JSON／TOML 运行装配](runtime-assembly.md)、[每 Agent 能力绑定](agent-bindings.md)、[扩展端口与生命周期](extending.md)。
-- **API：** [常用 SDK 与 CLI](api-reference.md)、[Session 适配契约](session-adapter-contracts.md)、[Facts 适配契约](facts-adapter-contracts.md)、[知识适配契约](adapter-contracts.md)、[模型替换契约](model-adapter-contracts.md)、[节点扩展检查](node-adapter-contracts.md)。
+- **API：** [常用 SDK 与 CLI](api-reference.md)、[Session 适配契约](session-adapter-contracts.md)、[Facts 适配契约](facts-adapter-contracts.md)、[知识适配契约](adapter-contracts.md)、[模型替换契约](model-adapter-contracts.md)、[节点扩展检查](node-adapter-contracts.md)、[ToolSource 适配检查](tool-source-adapter-contracts.md)。
 - **契约与设计：** [整体架构](../architecture/design.md)、[Run 命令](../architecture/specs/run-command-contract.md)、[Action 恢复](../architecture/specs/action-recovery-contract.md)、[Runner 能力](../architecture/specs/runner-capability-contract.md)。
 
 ## 部署、服务与 Coding
@@ -119,6 +120,7 @@
 
 - **当前框架对齐：** [AgentScope／LangChain／LangGraph 能力 review](../architecture/reviews/2026-11-10-bounded-loop-alignment.md)，区分实现、验收和仍缺失的能力。
 - **评测方法：** [业务任务](business-evaluation.md)、[规划质量](planning-evaluation.md)、[RAG 与编排完整任务](task-evaluation.md)。离线运行协议、真实模型质量和实际外部服务验证分别报告。
+- **框架对照：** [LangGraph 业务恢复](recovery-comparison.md)、[AutoGen 团队协作](team-comparison.md)、[OpenAI Agents SDK 类型化交接](handoff-comparison.md)和[主 Agent 调用专家](agent-tool-comparison.md)。
 - **当前支持：** [实现清单](implementation-status.md)、[剩余能力](remaining-work.md)、[阶段二矩阵](phase2-support-matrix.md)、[阶段三矩阵](phase3-support-matrix.md)。
 - **开发路线与门槛：** [能力对齐路线](agentscope-alignment.md)、[持续开发队列](continuous-development.md)、[交付门槛](delivery-gates.md)、[M1 验收协议](m1-acceptance.md)。
 - **参与项目：** [贡献指南](../CONTRIBUTING.md)、[文档维护约定](documentation-guide.md)、[发布指南](releasing.md)、[安全报告](../SECURITY.md)。

@@ -90,10 +90,11 @@ max_payload_bytes = 4096
 publish_timeout = 0.25
 ```
 
-`config` 可以省略，或只设置需要覆盖的字段，其余使用上述默认值。只允许这四项：
+`config` 可以省略，或只设置需要覆盖的字段，其余使用上述默认值。
 `max_deltas` 为1–1024的整数，`max_bytes` 为256–1048576的整数，
 `max_payload_bytes` 为256到 `min(65536, max_bytes)` 的整数，
-`publish_timeout` 为大于0且不超过2的有限秒数；布尔值不能作为数值。
+`publish_timeout` 为大于0且不超过2的有限秒数。四个数值字段不接受布尔值。
+`include_tool_arguments` 接受布尔值，默认为 `false`。
 未知字段、错误类型和超限值在创建执行数据库或调用组件工厂前拒绝。
 
 Local `RuntimeBuilder.build`／`abuild`、`Runtime.from_profile`／`afrom_profile` 和
@@ -101,14 +102,81 @@ Local `RuntimeBuilder.build`／`abuild`、`Runtime.from_profile`／`afrom_profil
 没有新增资源或关闭步骤；省略组件仍不启用展示。配置变更应使用新 Profile 版本；
 恢复旧 Run 时保留原 Profile、策略及组件，原命令／审批回执和事件游标继续使用。
 
-策略配置启用展示接收，异步工具仍须显式调用 `emit_tool_delta`。它不会自动把
-`Provider.complete` 改成流式调用；模型文本增量仍需显式 SDK `StreamedModelProvider`
-或宿主已注册的 Provider 工厂。配置不导入 Python 代码，也不接管底层客户端或
-wrapper 的流迭代器清理责任；`retry_stream_closes()` 仍由持有者按下文规则调用。
-普通 Provider 可继续完成任务，配置策略本身不会产生模型文本片段。
+策略配置启用展示接收。异步工具通过 `emit_tool_delta` 报告进度。需要模型增量时，
+还需在 SDK 中装配 `StreamedModelProvider`，或选择下方的 `streamed` Provider。
 
-本次 Temporal 声明仅覆盖离线装配与原 Manifest 一致性；原真实 Service 的验收范围
-见下文，不授予新的高级组合、在途 Activity 故障或真实写效果资格。
+## 在 Profile 中启用模型增量
+
+在已有 `[[profiles]]` 的 TOML 配置中声明 Provider 和展示策略。
+
+```toml
+[profiles.providers.default]
+adapter = "streamed"
+
+[profiles.providers.default.config]
+chunk_chars = 128
+
+[profiles.providers.default.config.provider]
+adapter = "chat-completions"
+
+[profiles.providers.default.config.provider.config]
+model = "YOUR_MODEL"
+api_key_env = "OPENAI_API_KEY"
+
+[profiles.components.stream_updates]
+adapter = "bounded"
+
+[profiles.components.stream_updates.config]
+include_tool_arguments = true
+```
+
+JSON 使用相同的嵌套结构。在 `providers.default.config.provider` 中可以选择
+`openai-responses`、`anthropic-messages`、`anthropic-thinking` 或宿主已注册的
+流式 Provider。省略 `chunk_chars` 时使用 128。
+`include_tool_arguments` 可省略，此时只展示模型文本和显式工具进度。
+选择 `anthropic-thinking` 时同时启用[模型续接](model-continuation.md)。
+
+Local 使用如下异步入口。Temporal 使用 `TemporalProfileCatalog.from_file(path).default_profile`
+和 `await TemporalRuntimeBuilder().abuild(profile)`，再按 [Temporal 配置指南](temporal-profiles.md)
+装配 Worker。同步 `build` 和同步 CLI `--config` 在创建执行数据库前拒绝 `streamed`
+声明。只配置 `components.stream_updates` 时仍可使用同步入口。
+
+```python
+from relf_agent import Runtime, load_catalog
+
+async with await Runtime.afrom_profile(load_catalog("runtime.toml").default, "runs.sqlite") as runtime:
+    handle = await runtime.create_agent(spec).submit("业务请求", command_id="request-001")
+    await handle.wait()
+```
+
+异步装配在原事件循环上清理包装器持有的流迭代器。若清理失败，在同一实例重试
+`aclose()`，成功后才清理同一 Provider 工厂中更早登记的 owned 客户端。底层 Provider
+及其客户端的所有权沿用原工厂登记。恢复原 Run 时使用原 Profile 和原游标。
+
+## 观察模型工具参数
+
+Chat Completions、OpenAI Responses 和 Anthropic Messages 的 SSE 均可显式展示工具参数。
+在 `StreamedModelProvider` 外使用原展示策略，并设置
+`StreamUpdatePolicy(include_tool_arguments=True)`。TOML 在
+`[profiles.components.stream_updates.config]` 中设置 `include_tool_arguments = true`。
+直接使用原生 Provider 时，也可通过 `provider.stream(messages, tools, tool_call_deltas=True)`
+取得 `ModelToolCallDelta`。
+
+`AgentRun.stream_updates()` 将原始片段投影为 `model_tool_call_delta`。用
+`(action_id, attempt_id, data["index"])` 合并一个调用的片段。`data["arguments"]`、
+`data["call_id"]` 和 `data["name"]` 都是字符串片段，空字符串代表本事件没有该字段的更新。
+同一尝试的文本、工具参数和 `gap` 按原游标展现。断线后可以从最后一个游标续读。
+
+Anthropic 使用原 `tool_use` 内容块的 `index`，前面的文本或思考块可能让首个工具
+索引大于零。工具名和调用 ID 来自块起始事件，参数片段来自 `input_json_delta`。
+没有参数片段的空工具输入在块结束时显示为 `{}`。普通 Messages 和自适应思考模式
+都支持此展示。思考内容与签名沿原续接响应保存，展示流仅包含文本和工具参数。
+[Claude Messages 流事件](https://platform.claude.com/docs/en/build-with-claude/streaming)
+
+启用后，原始参数片段会按原 Run 的访问范围和保留周期保存在 SQLite 事件或 Temporal History。
+这些事件的 `authoritative` 为 `False`，可能属于后续被截断或拒绝的调用。只有引擎采纳完整响应后才产生工具 Action。
+文本和参数共享显示额度，超限发出 `gap` 后继续接收并校验完整响应。工具自身报告的运行进度沿用 `tool_delta`。
+[验收记录](../architecture/reviews/2026-12-02-model-tool-call-stream.md)
 
 ## 异步工具显式报告
 
@@ -125,7 +193,7 @@ async def lookup(order_id: str):
 
 工具注册、参数校验、授权、审批、效果类别和核验方式仍须按[工具 SDK](sdk-model-tools.md)配置。`emit_tool_delta` 只在框架持有的原异步工具 Attempt 内报告；无上下文、已结束的上下文或展示停用时返回 False。False 不是业务失败／未发送证明，不能据此重执行业务操作。
 
-首批不截获同步工具、CLI、MCP 或 Coding Runner 的任意 stdout，也不自动公开模型 reasoning 或未完成的工具参数。同步工具仍提供原派发／回执事实；异步工具也需要显式调用。进度由工具作者提供，声称“已写入”不能替代原效果回执。
+同步工具、CLI、MCP 或 Coding Runner 沿用原派发和回执事件。工具作者可通过异步进度端口提供展示数据。MCP HTTP 与 stdio 也可选择转发[标准 MCP 进度](mcp-http.md#展示-mcp-原调用进度)。模型 reasoning 沿各自适配器的协议处理。工具参数展示由上面的显式策略控制，业务效果以原回执为准。
 
 ## 类型、限额与取消
 
@@ -151,6 +219,9 @@ async def lookup(order_id: str):
 
 ## 重连、恢复与关闭失败
 
+远端客户端也可通过[服务的 HTTP SSE 入口](http-events.md#follow-a-run-with-server-sent-events)
+使用原 Run 的持久事件游标续读。模型和工具增量以原 `agent_update` 事件传输。
+
 ```python
 from relf_agent import EventCursor
 
@@ -167,7 +238,88 @@ async with aclosing(handle.stream_updates(
 
 包装器自动关闭它创建并消费的迭代器，底层 Provider／客户端仍借用。EOF 后普通关闭失败不抹去已完成 ModelResponse；`pending_stream_closes` 保留数量，`retry_stream_closes()` 显式重试这些迭代器，不关闭底层 Provider。清理未完成时拒绝新的 dispatch；活动流尚未排空时拒绝清理重试，不取消业务流。真正取消源调用仍传播 CancelledError，并保留失败清理责任。日志仅给固定关闭错误码；自定义迭代器须支持幂等关闭。直接调用 wrapper.stream 时，返回迭代器由调用方管理。
 
+通过 Profile 启用时由装配调用包装器的 `aclose()`。直接在 SDK 构造包装器时，
+持有者也可调用 `aclose()` 清理迭代器并结束包装器的生命周期，失败后可重试。
+
 取消恰好发生在迭代器的 `aclose()` 等待期间时，也会传播取消并保留清理句柄。应先按原 Runtime 的关闭／排空规则处理活动调用，再显式重试 `retry_stream_closes()`；成功后重复清理不再调用旧迭代器。后续维护的反例与验证见[观察边界记录](../architecture/reviews/2026-10-29-stream-observation-boundaries.md)。
+
+## 观察运行树
+
+`AgentRun.stream_tree_updates()` 从同一个入口读取根 Run 和已登记子 Run 的事件。每条
+`RunTreeUpdate.path` 从根 Run ID 开始，以产出该事件的 Run ID 结束。Local 并行图中
+由父 Run 统一记账的节点事件通过 `row.event.workflow_node` 标明节点。模型和工具
+增量沿用本页的启用方式及权威标记。
+
+```python
+from contextlib import aclosing
+from relf_agent import RunTreeCursor
+
+checkpoint = load_checkpoint()  # 首次为 None；重连时从持久介质读取 JSON 对象
+after = RunTreeCursor.from_dict(checkpoint) if checkpoint is not None else None
+
+async with aclosing(handle.stream_tree_updates(after=after)) as updates:
+    async for row in updates:
+        render(row.path, row.event.workflow_node, row.event.kind, row.event.data)
+        save_checkpoint(row.cursor.to_dict())
+```
+
+重连时先在固定 Scope 和原执行资源上 attach 原 RunRef。游标记录各 Run 已交付的序号
+以及父事件位置，载入子来源前复查原父事件。需要同步落库时，应用可把
+`(row.event.cursor.run_id, row.event.cursor.after)` 作为展示去重键，把消费结果与
+游标一并持久化。每个 Run 使用原顺序，跨 Run 轮询读取。
+
+`follow=False` 读取目前已提交的数据；默认追踪直到已发现的树终止并重新检查事件。
+`max_events` 可分页，`max_runs` 默认且最多为 128（含根），最多八层子 Run。
+达到拓扑限额时保留最后交付的游标。每个观察者只有一个消费者。取消读取或关闭观察者
+只影响读取，业务控制继续走原 `AgentRun` 命令。
+
+### 读取静态图和动态 DAG 的节点事件
+
+`AgentStreamEvent.workflow_nodes` 包含当前事件已确认的节点变化。用在
+`stream_updates()` 或 `stream_tree_updates()` 上。运行树中的 `path`
+定位产出事件的图 Run，实现父图和成员图分别展示。
+
+```python
+async with aclosing(handle.stream_tree_updates(after=after)) as updates:
+    async for row in updates:
+        for node in row.event.workflow_nodes:
+            render_node(row.path, node.plan_revision, node.node_id, node.state)
+        save_checkpoint(row.cursor.to_dict())
+```
+
+- `scheduled` 表示执行权威已经调度节点。若有 `child_run_id`，该 ID 可能仍处于启动意图阶段。调度事件可附带原 `call_id`，动态 DAG 也带 `plan_revision`。
+- `completed` 表示父图已采纳结果。已确认失败的备用或成功数门槛分支显示 `failed`，被条件跳过的节点显示 `skipped`。旧日志仅在原事件提供节点身份时恢复该视图。
+- 视图沿用原事件游标和 `kind`。一个原事件可能包含多条节点变化。全部处理成功后保存游标。
+- 当前图可用 [workflow_progress()](static-workflows.md#重连后查看图节点进度) 重新读取。审批、人工输入和取消继续沿原控制接口操作。
+
+### 在需要人工处理时暂停观察
+
+`stop_on_control=True` 在原树出现待回复问题、待审批操作或待核验工具效果时，
+先排空当时可读取的已提交事件，再结束这次迭代。用 `updates.control` 读取
+原 `ControlWaitResult`，用 `updates.cursor` 续读。两次读取之间的并发操作仍由
+原命令回执确认。
+
+```python
+async with aclosing(handle.stream_tree_updates(after=after, stop_on_control=True)) as updates:
+    async for row in updates:
+        render(row.path, row.event.kind, row.event.data)
+        save_checkpoint(row.cursor.to_dict())
+
+if updates.control is not None:
+    show_controls(updates.control.controls)
+```
+
+有界观察达到 `max_events` 时保留最后一行游标。`terminal` 表示已确认树终结并
+排空。`stop_on_control` 只结束观察。处理或取消业务 Run 使用原所有者的命令。
+处理后带上最后已消费的游标重开观察。退出迭代前应完成该行的消费及游标保存。
+
+远端可用 [A2A 树分页与持续读取](http-events.md#follow-a-managed-run-tree)
+观察同一权威已登记的子 Run。保持服务的固定 locator 并从最后消费的行续读。
+跨服务交接的 Run 在其原服务观察。可对照以下官方能力。[LangGraph 子图输出](https://docs.langchain.com/oss/python/langgraph/streaming#subgraph-outputs) · [AutoGen Teams](https://microsoft.github.io/autogen/stable/user-guide/agentchat-user-guide/tutorial/teams.html) · [OpenAI Agents SDK 流式事件](https://openai.github.io/openai-agents-python/streaming/)
+
+本地验收覆盖嵌套 Team 的重连、并行图节点归属、原审批回执和单次写入、
+伪造子位置拒绝、观察取消，以及真实 Temporal 父子 History 回放。
+验证使用 macOS ARM64、Temporal Server 1.32.0 和 SDK 1.37.0。
 
 ## Temporal
 

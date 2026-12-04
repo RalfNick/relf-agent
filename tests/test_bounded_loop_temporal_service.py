@@ -251,6 +251,11 @@ def test_actual_temporal_loop_retains_three_adopted_rounds_and_replays_history(t
             )
             assert Ledger(tmp_path).rows() == before
             await assert_three_original_rounds(engine, handle.run_id, tmp_path)
+            prior = [await engine.plan_checkpoint(handle.run_id, revision) for revision in (0, 1)]
+            assert all(
+                view.source == "replan" and "iteration" in view.result_digests for view in prior
+            )
+            assert (await engine.plan_checkpoint(handle.run_id)).progress.plan_revision == 2
             await replay_all(engine, owned, tmp_path)
 
     asyncio.run(asyncio.wait_for(exercise(), 120))

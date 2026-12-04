@@ -5,6 +5,7 @@ import shlex
 
 from .binding_manifests import all_step_manifests, step_manifest
 from .engine import TERMINAL
+from .parent_completion_inspection import inspect_parent_completion
 from .types import RunDiagnostics, RunSnapshot, digest
 from .workflow_runtime import workflow_details
 
@@ -19,7 +20,7 @@ def command_hint(db, factory, command, *arguments, config=None):
 
 
 def inspection(run, budget, db, factory=None, *, config=None):
-    return diagnostics_inspection(
+    report = diagnostics_inspection(
         RunDiagnostics(
             RunSnapshot.from_record(run),
             run["manifest"],
@@ -31,6 +32,12 @@ def inspection(run, budget, db, factory=None, *, config=None):
         factory,
         config=config,
     )
+    completion = inspect_parent_completion(
+        run["id"], run["revision"], run["definition"], run.get("parent_completion_stages", {})
+    )
+    if completion is not None:
+        report["parent_completion"] = completion.to_dict()
+    return report
 
 
 def diagnostics_inspection(details, db, factory=None, *, config=None):
@@ -97,6 +104,22 @@ def diagnostics_inspection(details, db, factory=None, *, config=None):
             "effect": effect(action),
             "effect_key": action["effect_key"],
             "digest": action["digest"],
+            "reconcile_command": (
+                command_hint(
+                    db,
+                    configured_factory,
+                    "reconcile",
+                    snapshot.run_id,
+                    action["id"],
+                    "--result-file",
+                    "VERIFIED_RESULT.json",
+                    "--command-id",
+                    "reconcile:" + action["id"],
+                    config=config,
+                )
+                if action["status"] == "outcome_unknown"
+                else None
+            ),
         }
         for action in snapshot.actions
         if action["kind"] == "tool"
@@ -168,6 +191,15 @@ def render_inspection(report):
         lines.append("Set YOUR_MODULE:create_engine to the original trusted runtime factory.")
     if report["error"]:
         lines.append("Error: " + json.dumps(report["error"], ensure_ascii=False))
+    if completion := report.get("parent_completion"):
+        policy = json.dumps(completion["policy"], ensure_ascii=False)
+        lines.append(f"Parent completion policy {policy}")
+        for stage in completion["revisions"]:
+            status = stage["decision"] or stage["phase"]
+            lines.append(f"  Revision {stage['revision']} · {status}")
+            if stage["verifier_run_id"] is not None:
+                run_id = json.dumps(stage["verifier_run_id"], ensure_ascii=False)
+                lines.append(f"  Verifier Run {run_id}")
     if report.get("workflow") is not None:
         for node_id, node in report["workflow"].get("nodes", {}).items():
             lines.append(f"Node: {node_id} ({node['state']})")
@@ -219,10 +251,18 @@ def render_inspection(report):
                 f"Unconfirmed write: {item['action_id']} / {item['tool']} ({item['effect']})",
                 "Arguments: " + json.dumps(item["arguments"], ensure_ascii=False),
                 f"Effect key: {item['effect_key']}",
-                "Check the business receipt; use the original reconciler or SDK reconcile() with verified evidence.",
-                "A running handler may still own this operation. Do not submit a replacement Run.",
+                "Check the original business receipt against this effect key.",
             ]
         )
+        if item.get("reconcile_command"):
+            lines.extend(
+                [
+                    "Save the verified result in VERIFIED_RESULT.json, then record it:",
+                    "  " + item["reconcile_command"],
+                ]
+            )
+        else:
+            lines.append("A running handler may still own this operation.")
     for item in report["recorded_evidence"]:
         lines.extend(
             [

@@ -2,12 +2,14 @@
 
 import copy
 import json
-from dataclasses import asdict
 
 from .binding_definitions import AgentDefinition
 from .binding_runtime import artifact_free_context, unwrap_definition
 from .decisions import final_output
 from .errors import CompletionRejected, DefinitionMismatch, ValidationError
+from .parent_completion import business_member_path
+from .parent_completion_sources import check_rejected, rejected_calls, rejected_nodes
+from .tool_output_policy import tool_result_for_parent
 from .types import canonical, digest, submission_request
 
 CLOSED = {"succeeded", "failed", "cancelled", "cancelling"}
@@ -49,7 +51,7 @@ def stage_release(engine, stage):
     agent = stage.agent
     if isinstance(agent, AgentDefinition):
         definition = unwrap_definition(agent.to_dict())
-        components, _ = engine._bindings.resolve(asdict(agent.spec), agent.bindings)
+        components, _ = engine._bindings.resolve(agent.spec.to_dict(), agent.bindings)
         context = components.context
         if not artifact_free_context(context):
             raise ValidationError("Verification Agent requires an actually pure Context")
@@ -85,13 +87,49 @@ def registration(engine, definition):
     policy = selected(engine, definition)
     if policy is None:
         return None
-    from .parent_completion_protocol import policy_registration
+    from .parent_completion_protocol import executor_release, policy_registration
 
     value = policy_registration(policy)
     value["effective_agent_release"] = (
         None if policy.model_stage is None else stage_release(engine, policy.model_stage)
     )
+    if policy.executor_stage is not None:
+        from .local_workflow_nodes import _registry
+        from .workflow import StaticWorkflowCompiler
+
+        workflow = policy.executor_stage.workflow
+        (node,) = workflow.nodes
+        registered = _registry(engine).get(node.executor)
+        release = executor_release(policy, registered.manifest)
+        release["definition"]["steps"] = []
+        release["plan"] = StaticWorkflowCompiler().compile(workflow).to_dict()
+        value["effective_executor_release"] = release
     return value
+
+
+def check_executor_child(child, release):
+    from .workflow_executors import alias_name
+
+    registration = release["executor_registration"]
+    alias = alias_name(registration["spec"]["name"])
+    if child.get("plan") != release["plan"] or child["manifest"].get("workflow", {}).get(
+        "node_executors", {}
+    ).get("registrations") != {alias: registration}:
+        raise DefinitionMismatch("The original parent executor verification plan changed")
+    if child["state"] == "succeeded":
+        actions = child["actions"]
+        if (
+            len(actions) != 1
+            or actions[0].get("kind") != "tool"
+            or actions[0].get("tool") != alias
+            or actions[0].get("status") != "completed"
+            or not actions[0].get("receipt")
+            or "result" not in actions[0]
+            or digest(actions[0]["result"]) != digest(child["result"])
+        ):
+            raise DefinitionMismatch(
+                "Parent executor verification lost its original Action receipt"
+            )
 
 
 def validate_journal(engine, run):
@@ -141,11 +179,11 @@ def _validate_record(engine, run, key, value, policy, expected):
     gate = value["gate_verdict"]
     if gate is not None:
         validate_verdict(request, ParentCompletionVerdict.from_dict(gate))
-    model = gate is not None and gate["status"] == "accept" and policy.model_stage is not None
+    managed = gate is not None and gate["status"] == "accept" and policy.managed_stage is not None
     if value["prepared_input"] is None:
         if value["prepared_input_digest"] is not None:
             raise DefinitionMismatch("Parent verification input digest lacks its source")
-    elif not model or digest(value["prepared_input"]) != value["prepared_input_digest"]:
+    elif not managed or digest(value["prepared_input"]) != value["prepared_input_digest"]:
         raise DefinitionMismatch("Parent verification input changed")
     links = [value[name] for name in ("child_key", "child_run_id", "child_release_digest")]
     linked = all(item is not None for item in links)
@@ -153,7 +191,7 @@ def _validate_record(engine, run, key, value, policy, expected):
         raise DefinitionMismatch("Incomplete parent verification child identity")
     if linked:
         if (
-            not model
+            not managed
             or value["prepared_input"] is None
             or value["child_key"] != key + ".verifier.verdict"
         ):
@@ -162,6 +200,7 @@ def _validate_record(engine, run, key, value, policy, expected):
             (c for c in run["orchestration"]["children"] if c["id"] == value["child_key"]), None
         )
         child = engine._authorized(value["child_run_id"])
+        release = expected.get("effective_executor_release") or expected["effective_agent_release"]
         if (
             call is None
             or role(call) != "verifier"
@@ -176,9 +215,11 @@ def _validate_record(engine, run, key, value, policy, expected):
             or child["scope"] != run["scope"]
             or child["input"] != value["prepared_input"]
             or child["release_digest"] != value["child_release_digest"]
-            or child["definition"] != expected["effective_agent_release"]["definition"]
+            or child["definition"] != release["definition"]
         ):
             raise DefinitionMismatch("The original parent verification child changed")
+        if "effective_executor_release" in expected:
+            check_executor_child(child, release)
     received, adopted = value["received_proposal"], value["adopted_verdict"]
     if status == "prepared" and (linked or received is not None or adopted is not None):
         raise DefinitionMismatch("Prepared completion contains later stage evidence")
@@ -199,17 +240,17 @@ def _validate_record(engine, run, key, value, policy, expected):
     ):
         raise DefinitionMismatch("Retired completion lost its original received proposal")
     if status in {"proposal_received", "adopted"}:
-        if gate is None or received is None or model != linked:
+        if gate is None or received is None or managed != linked:
             raise DefinitionMismatch("Completion proposal lacks its original source")
         if linked and (
             child["state"] != "succeeded" or not call["settled"] or received != child["result"]
         ):
             raise DefinitionMismatch("Completion proposal differs from original settled child")
-        if not model and received != gate:
+        if not managed and received != gate:
             raise DefinitionMismatch("Pure completion proposal differs from original gate")
     if status == "adopted":
         validate_verdict(request, ParentCompletionVerdict.from_dict(adopted))
-        if not model and adopted != gate:
+        if not managed and adopted != gate:
             raise DefinitionMismatch("Adopted pure verdict differs from its original gate")
     elif adopted is not None:
         raise DefinitionMismatch("Unadopted completion contains an adopted verdict")
@@ -291,11 +332,12 @@ def _slot(run, actions, value, path):
             or "input_pending_id" in action
         ):
             continue
+        result = tool_result_for_parent(action)
         before = actions.index(action) < actions.index(final)
         consumed = before and any(
             m.get("role") == "tool"
             and m.get("tool_call_id") == action.get("call_id")
-            and m.get("content") == canonical(action["result"])
+            and m.get("content") == canonical(result)
             for m in final.get("snapshot", [])[offset + 1 :]
         )
         receipts.append(
@@ -306,7 +348,7 @@ def _slot(run, actions, value, path):
                 "action_id": action["id"],
                 "tool": action["tool"],
                 "arguments": copy.deepcopy(action["arguments"]),
-                "result": copy.deepcopy(action["result"]),
+                "result": copy.deepcopy(result),
                 "receipt": copy.deepcopy(action["receipt"]),
                 "effect_key": action["effect_key"],
                 "consumed_by": ["model:" + digest([run["id"], final["id"]])] if consumed else [],
@@ -315,10 +357,16 @@ def _slot(run, actions, value, path):
     return witness, receipts, final
 
 
-def evidence(engine, owner, policy):
+def evidence(engine, owner, policy, *, frozen_runs=()):
     children, receipts, seen = [], [], set()
+    qualification = owner["definition"]["kind"] == "team" and "max_steps" in owner["definition"]
 
-    def visit(parent, call, path, revision):
+    def path_for(parent, call):
+        return business_member_path(
+            parent["definition"], call["member"], call["id"], qualify_visits=qualification
+        )
+
+    def visit(parent, call, path, revision, rejected=None):
         if len(children) >= policy.max_evidence_children or len(seen) >= 256:
             raise ValidationError("Parent completion child evidence exceeds its bound")
         child = engine._authorized(call["run_id"])
@@ -333,13 +381,19 @@ def evidence(engine, owner, policy):
             raise DefinitionMismatch("Business child evidence lost its original ownership")
         engine._check_release(child)
         if (
-            child["state"] != "succeeded"
+            (child["state"] != "succeeded" and not (rejected and child["state"] == "failed"))
             or engine.store.budget(child["id"])["held"]
             or engine._operation_active(child["id"])
             or child["id"] in engine._active
             or not call.get("settled")
         ):
             raise ValidationError("Business child evidence is not completed and quiescent")
+        if rejected is not None:
+            check_rejected(rejected, child["state"], child.get("result"), child.get("error"))
+            # A predecessor may have frozen an already-successful Run before
+            # its graph output was excluded. Resume that exact source.
+            if child["state"] != "succeeded" or child["id"] not in frozen_runs:
+                return
         kind = child["definition"]["kind"]
         models = []
         final = None
@@ -360,9 +414,14 @@ def evidence(engine, owner, policy):
                 receipts.extend(tools)
                 incoming = final_output(result["response"]["output"], step["output_schema"])
         elif kind == "graph":
+            rejected = rejected_nodes(child["plan"], child["workflow"]["nodes"])
             for index, node in enumerate(child["plan"]["nodes"]):
                 state = child["workflow"]["nodes"][node["id"]]
                 if state["state"] == "skipped":
+                    continue
+                if node["id"] in rejected:
+                    error = state.get("execution", {}).get("error")
+                    check_rejected(node, state["state"], None, error)
                     continue
                 if state["state"] != "completed":
                     raise ValidationError("Graph business evidence is unfinished")
@@ -391,7 +450,7 @@ def evidence(engine, owner, policy):
                                     "action_id": action["id"],
                                     "tool": action["tool"],
                                     "arguments": copy.deepcopy(action["arguments"]),
-                                    "result": copy.deepcopy(action["result"]),
+                                    "result": copy.deepcopy(tool_result_for_parent(action)),
                                     "receipt": copy.deepcopy(action["receipt"]),
                                     "effect_key": action["effect_key"],
                                     "consumed_by": [],
@@ -422,27 +481,46 @@ def evidence(engine, owner, policy):
         if len(receipts) > policy.max_receipts:
             raise ValidationError("Parent completion tool evidence exceeds its bound")
         if kind in {"team", "dynamic"}:
-            for nested in _business_calls(child):
-                visit(child, nested, path + [nested["member"]], revision)
+            calls = _business_calls(child)
+            rejected = rejected_calls(child["orchestration"].get("dag"), calls)
+            for nested in calls:
+                visit(
+                    child,
+                    nested,
+                    path + path_for(child, nested),
+                    revision,
+                    rejected.get(nested["id"]),
+                )
 
-    for call in _business_calls(owner):
+    calls = _business_calls(owner)
+    rejected = rejected_calls(owner["orchestration"].get("dag"), calls)
+    for call in calls:
         visit(
             owner,
             call,
-            [call["member"]],
+            path_for(owner, call),
             call.get("planning_revision", owner["orchestration"]["revision"]),
+            rejected.get(call["id"]),
         )
     return children, receipts
 
 
-def _source(engine, run, policy, candidate):
+def _source(engine, run, policy, candidate, *, frozen_runs=()):
     from .parent_completion import ParentCompletionRequest
 
     state, definition = run["orchestration"], run["definition"]
-    children, receipts = evidence(engine, run, policy)
+    children, receipts = evidence(engine, run, policy, frozen_runs=frozen_runs)
     from .local_user_input import answered_lineage
 
     clarifications = answered_lineage(engine, run)
+    if definition["kind"] == "team":
+        limit = (
+            definition["max_steps"] + int(policy.managed_stage is not None)
+            if "max_steps" in definition
+            else len(definition["members"]) + 1
+        )
+    else:
+        limit = definition["max_steps"]
     return ParentCompletionRequest(
         parent_id=run["id"],
         parent_kind=definition["kind"],
@@ -458,12 +536,7 @@ def _source(engine, run, policy, candidate):
         children=children,
         receipts=receipts,
         constraints={
-            "remaining_steps": (
-                definition["max_steps"]
-                if definition["kind"] == "dynamic"
-                else len(definition["members"]) + 1
-            )
-            - len(state["children"]),
+            "remaining_steps": limit - len(state["children"]),
             "remaining_revisions": definition.get("max_revisions", 1) - state["revision"] - 1
             if definition["kind"] == "dynamic"
             else 0,
@@ -488,7 +561,13 @@ def _save(engine, run_id, record, event):
 def _check_source(engine, run, record, policy):
     if run["orchestration"].get("completion_candidate") != record["source"]["candidate"]:
         raise DefinitionMismatch("Parent completion candidate intent changed")
-    current = _source(engine, run, policy, record["source"]["candidate"]).to_dict()
+    current = _source(
+        engine,
+        run,
+        policy,
+        record["source"]["candidate"],
+        frozen_runs={child["run_id"] for child in record["source"]["children"]},
+    ).to_dict()
     current["constraints"] = record["source"]["constraints"]
     prior = {c["id"]: c for c in record["source"]["children"]}
     for child in current["children"]:
@@ -545,7 +624,7 @@ async def complete(orchestration, run_id, candidate):
         _save(engine, run_id, record, "parent_completion_gate_recorded")
     if record["status"] in {"prepared", "child_pending"}:
         verdict = record["gate_verdict"]
-        if verdict["status"] == "accept" and policy.model_stage is not None:
+        if verdict["status"] == "accept" and policy.managed_stage is not None:
             if record["prepared_input"] is None:
                 record["prepared_input"] = prepare_stage_input(policy, request)
                 record["prepared_input_digest"] = digest(record["prepared_input"])
@@ -596,9 +675,16 @@ async def complete(orchestration, run_id, candidate):
             ):
                 with engine.store.transaction():
                     run = engine._authorized(run_id)
-                    run["state"] = "outcome_unknown"
+                    run["state"] = (
+                        "waiting_approval"
+                        if child["state"] == "waiting_approval"
+                        else "outcome_unknown"
+                    )
                     engine._commit(run, "parent_verification_waiting")
                 return False
+            release = record["policy_registration"].get("effective_executor_release")
+            if release is not None:
+                check_executor_child(child, release)
             record["received_proposal"] = copy.deepcopy(child["result"])
             record["status"] = "proposal_received"
             _save(engine, run_id, record, "parent_verification_proposal_received")
@@ -611,7 +697,7 @@ async def complete(orchestration, run_id, candidate):
         _check_source(engine, engine._authorized(run_id), record, policy)
         verdict = (
             interpret_stage_output(policy, request, record["received_proposal"]).to_dict()
-            if record["gate_verdict"]["status"] == "accept" and policy.model_stage is not None
+            if record["gate_verdict"]["status"] == "accept" and policy.managed_stage is not None
             else record["received_proposal"]
         )
         record.update(status="adopted", adopted_verdict=copy.deepcopy(verdict))

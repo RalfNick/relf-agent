@@ -9,9 +9,13 @@ from .decisions import final_output
 from .errors import AuthorizationDenied, DefinitionMismatch, NotFound, ValidationError
 from .managed_context import ManagedContextPipeline
 from .memory import memory_call
-from .model_evidence import settlement_usage, snapshot_model_response, validate_received_response
+from .model_evidence import (
+    receive_managed_model_response,
+    settlement_usage,
+    validate_managed_model_response,
+)
 from .temporal_state import TERMINAL, detached
-from .types import ModelResponse, Scope, canonical, digest
+from .types import Scope, canonical, digest
 
 ACTIVITY = "ralf.temporal.managed-context.v1"
 ADMISSION_UPDATE = "admit_context_dispatch"
@@ -346,21 +350,11 @@ async def execute(runtime, request, *, dispatch_guard=None):
             ):
                 raise DefinitionMismatch("Executing summary provider changed before dispatch")
             dispatched = True
-            response = await asyncio.wait_for(
-                complete(model_request.messages, model_request.tools), context.timeout
+            received = await receive_managed_model_response(
+                asyncio.wait_for(
+                    complete(model_request.messages, model_request.tools), context.timeout
+                )
             )
-            if isinstance(response, ModelResponse):
-                received = snapshot_model_response(response)
-            else:
-                from .model_evidence import _close_lazy
-
-                _close_lazy(response)
-                received = {
-                    "output": None,
-                    "tool_calls": [],
-                    "usage": None,
-                    "invalid_fields": ["response"],
-                }
             # Return received evidence even when release validation after await rejects it.
             try:
                 _check(runtime, request, context)
@@ -386,7 +380,7 @@ async def execute(runtime, request, *, dispatch_guard=None):
                 elif request.get("summary_response", {}).get("ok"):
                     received = request["summary_response"]["received_response"]
                     try:
-                        validate_received_response(received)
+                        validate_managed_model_response(received)
                         if received["tool_calls"]:
                             raise ValidationError("Context summary cannot propose tools")
                         from .context_preparation import _schema

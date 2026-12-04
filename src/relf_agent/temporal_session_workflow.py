@@ -20,6 +20,16 @@ with workflow.unsafe.imports_passed_through():
         temporal_parent_completion_state,
         temporal_session_identity,  # noqa: F401 -- preload pure Session addressing
     )
+    from . import temporal_session_checkpoint_fork as session_fork
+    from .errors import ValidationError
+    from .team_handoff import HandoffSchemaError
+    from .temporal_absolute_deadlines import PUBLIC_TURN_UPDATE, public_start_request_field
+    from .temporal_absolute_deadlines import TURN_COMMAND as DEADLINE_TURN_COMMAND
+    from .temporal_absolute_deadlines import TURN_UPDATE as DEADLINE_TURN_UPDATE
+    from .temporal_absolute_deadlines import public_workflow as public_deadline_workflow
+    from .temporal_absolute_deadlines import registered as deadline_registered
+    from .temporal_absolute_deadlines import workflow_name as deadline_workflow_name
+    from .temporal_graph_fork import ACTIVITY as CHECKPOINT_ACTIVITY
     from .temporal_parent_state import PARENT_WORKFLOW_NAME
     from .temporal_session_deployment_dto import ORIGIN_FIELDS, decode_control_body
     from .temporal_session_deployment_state import START_SELECTOR_FIELDS, selected
@@ -28,9 +38,13 @@ with workflow.unsafe.imports_passed_through():
         SESSION_ACTIVITY,
         SESSION_WORKFLOW,
         TemporalSessionState,
+        validate_binding,
         workflow_id,
     )
     from .temporal_state import WORKFLOW_NAME
+    from .vision import VISION_TURN_COMMAND
+
+    DEADLINE_WORKER_SDK_READY = deadline_registered({})
 
 
 @workflow.defn(name=SESSION_WORKFLOW)
@@ -65,9 +79,48 @@ class TemporalSessionWorkflow:
                 non_retryable=True,
             )
         self.wake_revision = 0
+        self.checkpoint_fork = accepted.get(session_fork.MARKER)
+        self.checkpoint_command = accepted.get("checkpoint_command")
+        self.checkpoint_receipt = self.checkpoint_error = None
+
+    async def _install_checkpoint(self):
+        marker = self.checkpoint_fork
+        try:
+            session_fork.validate_marker(marker)
+            if (
+                workflow.info().workflow_type != session_fork.COORDINATOR_WORKFLOW
+                or not session_fork.supported(self.state.binding["manifest"])
+            ):
+                raise ValidationError("Session fork requires its original History publication")
+            timeout = timedelta(seconds=self.state.binding["activity_timeout"])
+            source = await workflow.execute_activity(
+                CHECKPOINT_ACTIVITY,
+                {
+                    "scope": self.state.scope,
+                    "namespace_id": self.state.namespace_id,
+                    "manifest": self.state.binding["manifest"],
+                    "checkpoint_command": self.checkpoint_command,
+                    session_fork.MARKER: marker,
+                },
+                start_to_close_timeout=timeout,
+                retry_policy=RetryPolicy(maximum_attempts=2),
+                activity_id="original-session-checkpoint",
+            )
+            if type(source) is dict:
+                self.checkpoint_error = source["code"]
+                return
+            self.checkpoint_receipt = session_fork.install(
+                self, session_fork.decode_capsule(source), info=workflow.info()
+            )
+        except Exception as exc:
+            self.checkpoint_error = getattr(exc, "code", "definition_mismatch")
 
     async def _control(self, mode, intent):
         activity_intent = intent
+        if session_fork.MARKER in intent:
+            activity_intent = {
+                key: value for key, value in intent.items() if key != session_fork.MARKER
+            }
         if mode == "observe" and workflow.patched("ralf-session-observe-input-v1"):
             # Observation reads the original Run. Only registration needs its full request.
             activity_intent = {
@@ -198,12 +251,29 @@ class TemporalSessionWorkflow:
                             "session_origin": origin,
                         },
                     }
+                    checkpoint = self.state.active.get(session_fork.MARKER)
+                    child_type = (
+                        session_fork.CHILD_WORKFLOW
+                        if checkpoint is not None
+                        else public_deadline_workflow(accepted["request"], accepted["manifest"])
+                        or (
+                            PARENT_WORKFLOW_NAME
+                            if accepted["request"]["definition"]["kind"]
+                            in {"graph", "team", "dynamic"}
+                            else WORKFLOW_NAME
+                        )
+                    )
+                    if checkpoint is not None:
+                        accepted[session_fork.MARKER] = checkpoint
+                        accepted["namespace_id"] = self.state.namespace_id
+                    request_field = public_start_request_field(
+                        accepted["request"], accepted["manifest"]
+                    )
+                    if request_field != "request":
+                        accepted[request_field] = accepted.pop("request")
                     try:
                         await workflow.start_child_workflow(
-                            PARENT_WORKFLOW_NAME
-                            if intent["submission"]["request"]["definition"]["kind"]
-                            in {"graph", "team", "dynamic"}
-                            else WORKFLOW_NAME,
+                            child_type,
                             accepted,
                             id=intent["run_id"],
                             task_queue=intent["submission"]["task_queue"],
@@ -241,6 +311,8 @@ class TemporalSessionWorkflow:
 
     @workflow.run
     async def run(self, accepted: dict):
+        if self.checkpoint_fork is not None:
+            await self._install_checkpoint()
         while True:
             if self.state.deployment_context is not None:
                 observed = await self._deployment_step()
@@ -252,9 +324,14 @@ class TemporalSessionWorkflow:
                 if not intent["started"]:
                     registered = await self._control("register", intent)
                     if registered["ok"]:
+                        checkpoint = intent.get(session_fork.MARKER)
                         try:
                             await workflow.start_child_workflow(
-                                PARENT_WORKFLOW_NAME
+                                session_fork.CHILD_WORKFLOW
+                                if checkpoint is not None
+                                else deadline_workflow_name(intent["request"]["definition"]["kind"])
+                                if "deadline_at" in intent["request"]
+                                else PARENT_WORKFLOW_NAME
                                 if intent["request"]["definition"]["kind"]
                                 in {"graph", "team", "dynamic"}
                                 else WORKFLOW_NAME,
@@ -264,6 +341,14 @@ class TemporalSessionWorkflow:
                                     "request": intent["request"],
                                     "manifest": intent["manifest"],
                                     "activity_timeout": intent["activity_timeout"],
+                                    **(
+                                        {
+                                            session_fork.MARKER: checkpoint,
+                                            "namespace_id": self.state.namespace_id,
+                                        }
+                                        if checkpoint is not None
+                                        else {}
+                                    ),
                                 },
                                 id=intent["run_id"],
                                 task_queue=intent["task_queue"],
@@ -292,8 +377,54 @@ class TemporalSessionWorkflow:
 
     @workflow.update(name="command")
     async def command(self, request: dict) -> dict:
+        return self._apply_command(request, vision=False)
+
+    @workflow.update(name=VISION_TURN_COMMAND)
+    async def submit_vision(self, request: dict) -> dict:
+        return self._apply_command(request, vision=True)
+
+    @workflow.update(name=DEADLINE_TURN_COMMAND)
+    async def submit_deadline(self, request: dict) -> dict:
+        return self._apply_command(request, vision=False, deadline=True)
+
+    @workflow.update(name=DEADLINE_TURN_UPDATE)
+    async def submit_deadline_v2(self, request: dict) -> dict:
+        return self._apply_command(request, vision=False, deadline=True, composite_deadline=True)
+
+    @workflow.update(name=PUBLIC_TURN_UPDATE)
+    async def submit_deployment_deadline(self, request: dict) -> dict:
+        return self._apply_command(request, vision=False, deployment_deadline=True)
+
+    @submit_deployment_deadline.validator
+    def validate_submit_deployment_deadline(self, request: dict) -> None:
+        if not DEADLINE_WORKER_SDK_READY or self.state.deployment_context is None:
+            raise ApplicationError(
+                "Turn deadline requires its registered public Session Worker",
+                type="validation_error",
+                non_retryable=True,
+            )
+
+    def _apply_command(
+        self,
+        request: dict,
+        *,
+        vision: bool,
+        deadline: bool = False,
+        composite_deadline: bool = False,
+        deployment_deadline: bool = False,
+    ) -> dict:
         try:
-            receipt = self.state.command(request)
+            if self.checkpoint_fork is not None and self.checkpoint_receipt is None:
+                raise ValidationError("Session checkpoint is awaiting source evidence")
+            if vision != (type(request) is dict and request.get("kind") == VISION_TURN_COMMAND):
+                raise ValidationError("Image Turn requires its registered Update")
+            if deadline != (type(request) is dict and request.get("kind") == DEADLINE_TURN_COMMAND):
+                raise ValidationError("Deadline Turn requires its registered Update")
+            receipt = self.state.command(
+                request,
+                composite_deadline=composite_deadline,
+                deployment_deadline=deployment_deadline,
+            )
             self.wake_revision += 1
             return receipt
         except Exception as exc:
@@ -303,12 +434,41 @@ class TemporalSessionWorkflow:
                 non_retryable=True,
             ) from None
 
+    @workflow.update(name="checkpoint_fork_receipt")
+    async def checkpoint_fork_receipt(self, request: dict) -> dict:
+        from .types import digest
+
+        if (
+            request.get("scope") != self.state.scope
+            or self.checkpoint_fork is None
+            or request.get("command_id") != self.checkpoint_command
+            or request.get("payload_digest") != digest(self.checkpoint_fork["intent"])
+        ):
+            raise ApplicationError(
+                "Session branch requires the original unused destination",
+                type="idempotency_conflict",
+                non_retryable=True,
+            )
+        await workflow.wait_condition(
+            lambda: self.checkpoint_receipt is not None or self.checkpoint_error is not None
+        )
+        if self.checkpoint_error is not None:
+            raise ApplicationError(
+                "Original Session checkpoint could not be accepted",
+                type=self.checkpoint_error,
+                non_retryable=True,
+            )
+        run_id = self.checkpoint_receipt["outcome"]["turn"]["run"]["run_id"]
+        if self.state.deployment_context is None:
+            await workflow.wait_condition(lambda: run_id in self.state.started_runs)
+        return self.checkpoint_receipt
+
     @command.validator
     def validate_command(self, request: dict) -> None:
         if (
             self.state.deployment_context is None
             and type(request) is dict
-            and request.get("kind") == "submit"
+            and request.get("kind") in ("submit", VISION_TURN_COMMAND, DEADLINE_TURN_COMMAND)
             and request.get("scope") == self.state.scope
             and type(request.get("command_id")) is str
             and request["command_id"] not in self.state.identities
@@ -319,6 +479,49 @@ class TemporalSessionWorkflow:
                 type="session_history_admission_capacity",
                 non_retryable=True,
             )
+        # Only the validator sees new Updates exclusively. The accepted handler
+        # also runs during replay and must retain the original binding behavior.
+        if (
+            self.state.deployment_context is None
+            and type(request) is dict
+            and request.get("kind") == "rebind"
+            and request.get("scope") == self.state.scope
+            and type(request.get("command_id")) is str
+            and request["command_id"] not in self.state.identities
+            and type(request.get("expected_binding_revision")) is int
+            and request["expected_binding_revision"] == self.state.binding_revision
+            and self.state.active is None
+            and request.get("session_ref") == self.state.ref.to_dict()
+        ):
+            try:
+                binding = request["binding"]
+                if binding["request"]["definition"]["kind"] in {"team", "dynamic"}:
+                    validate_binding(binding, self.state.scope, fresh_handoffs=True)
+            except HandoffSchemaError as exc:
+                raise ApplicationError(
+                    str(exc), type="session_handoff_schema", non_retryable=True
+                ) from None
+            except Exception:
+                # Other binding errors retain their original handler semantics.
+                pass
+
+    @submit_vision.validator
+    def validate_submit_vision(self, request: dict) -> None:
+        self.validate_command(request)
+
+    @submit_deadline.validator
+    def validate_submit_deadline(self, request: dict) -> None:
+        if not DEADLINE_WORKER_SDK_READY or self.state.deployment_context is not None:
+            raise ApplicationError(
+                "Absolute deadline requires its registered scoped Session Worker",
+                type="validation_error",
+                non_retryable=True,
+            )
+        self.validate_command(request)
+
+    @submit_deadline_v2.validator
+    def validate_submit_deadline_v2(self, request: dict) -> None:
+        self.validate_submit_deadline(request)
 
     @workflow.update(name="start_receipt")
     async def start_receipt(self, request: dict) -> dict:
@@ -416,6 +619,14 @@ class TemporalSessionWorkflow:
             return {"error": "authorization_denied"}
         try:
             kind = request["kind"]
+            if kind == "session_checkpoint_turn":
+                return session_fork.settled_turn(self.state, request, workflow.info())
+            if kind == "session_command_receipt":
+                if set(request) != {"kind", "scope", "command_id", "request_digest"}:
+                    raise ValidationError("Invalid Session command receipt selector")
+                return self.state.observe_command_receipt(
+                    request["command_id"], request["request_digest"]
+                )
             if kind.startswith("deployment_session_"):
                 selector = {key: value for key, value in request.items() if key != "kind"}
                 if kind == "deployment_session_binding":
@@ -449,3 +660,16 @@ class TemporalSessionWorkflow:
             return {"error": "validation_error"}
         except Exception as exc:
             return {"error": getattr(exc, "code", "validation_error")}
+
+
+@workflow.defn(name=session_fork.COORDINATOR_WORKFLOW)
+class TemporalSessionCheckpointCoordinator(TemporalSessionWorkflow):
+    @workflow.init
+    def __init__(self, accepted: dict):
+        super().__init__(accepted)
+        if self.checkpoint_fork is None:
+            raise ValidationError("Session branch coordinator requires its original checkpoint")
+
+    @workflow.run
+    async def run(self, accepted: dict):
+        await super().run(accepted)

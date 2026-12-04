@@ -10,7 +10,16 @@ from relf_agent.storage import SQLiteStore
 from .helpers import ScriptedProvider
 
 
-def make_app(tmp_path, responses=(), *, wakeup=None, inbox_factory=None, max_response_bytes=262144):
+def make_app(
+    tmp_path,
+    responses=(),
+    *,
+    wakeup=None,
+    inbox_factory=None,
+    max_response_bytes=262144,
+    url="http://test/rpc",
+    **options,
+):
     from relf_agent.a2a import A2AApplication
     from relf_agent.handoff import SQLiteInbox
 
@@ -31,9 +40,10 @@ def make_app(tmp_path, responses=(), *, wakeup=None, inbox_factory=None, max_res
         spec=AgentSpec("agent", "Answer"),
         inbox=inbox,
         authenticate=auth,
-        url="http://test/rpc",
+        url=url,
         wakeup=wakeup,
         max_response_bytes=max_response_bytes,
+        **options,
     )
     return app, runtime, inbox
 

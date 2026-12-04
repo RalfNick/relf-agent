@@ -12,6 +12,9 @@ from jsonschema.exceptions import SchemaError
 
 from .errors import ValidationError
 
+RUN_TERMINAL_STATES = frozenset({"succeeded", "failed", "cancelled"})
+RUN_INTERACTION_CLOSED_STATES = RUN_TERMINAL_STATES | {"cancelling"}
+
 
 def canonical(value: Any) -> str:
     try:
@@ -57,6 +60,8 @@ class AgentSpec:
     max_context_chars: int = 32000
     model_credits: int = 1
     output_schema: dict | bool | None = None
+    input_schema: dict | bool | None = None
+    max_argument_corrections: int = 0
 
     def __post_init__(self):
         for label in ("name", "instructions", "provider", "version"):
@@ -65,6 +70,11 @@ class AgentSpec:
             raise ValidationError("Agent decision limit must be a positive integer")
         if type(self.max_context_chars) is not int or self.max_context_chars < 256:
             raise ValidationError("Context limit must be an integer of at least 256 characters")
+        if (
+            type(self.max_argument_corrections) is not int
+            or not 0 <= self.max_argument_corrections <= 3
+        ):
+            raise ValidationError("Agent argument correction limit must be an integer from 0 to 3")
         if not isinstance(self.tools, (tuple, list)):
             raise ValidationError("Agent tools must be a list or tuple of tool names")
         for name in self.tools:
@@ -80,6 +90,20 @@ class AgentSpec:
             except SchemaError as exc:
                 raise ValidationError("Invalid Agent output Schema") from exc
             object.__setattr__(self, "output_schema", copy.deepcopy(self.output_schema))
+        if self.input_schema is not None:
+            from .schema_validation import copy_input_schema
+
+            object.__setattr__(
+                self, "input_schema", copy_input_schema(self.input_schema, label="Agent input")
+            )
+
+    def to_dict(self):
+        value = asdict(self)
+        if self.input_schema is None:
+            del value["input_schema"]
+        if self.max_argument_corrections == 0:
+            del value["max_argument_corrections"]
+        return value
 
 
 @dataclass(frozen=True)
@@ -103,6 +127,7 @@ class WorkflowSpec:
 def submission_request(spec, input, *, budget=32, session_id=None):
     """Caller-controlled identity shared by native acceptance and read-only replay."""
     from .orchestration_types import DynamicWorkflowSpec, TeamSpec
+    from .vision import VisionInput, validate_image_definition
     from .workflow import GraphWorkflowSpec
 
     if session_id is not None:
@@ -118,25 +143,34 @@ def submission_request(spec, input, *, budget=32, session_id=None):
             "kind": "agent",
             "name": spec.name,
             "version": spec.version,
-            "steps": [asdict(spec)],
+            "steps": [spec.to_dict()],
         }
     elif isinstance(spec, WorkflowSpec):
         definition = {
             "kind": "sequence",
             "name": spec.name,
             "version": spec.version,
-            "steps": [asdict(step) for step in spec.steps],
+            "steps": [step.to_dict() for step in spec.steps],
         }
     else:
         raise ValidationError(
             "Submit an Agent, Workflow, Graph, Team or DynamicWorkflow specification"
         )
+    vision_images = None
+    if type(input) is VisionInput:
+        if session_id is not None:
+            raise ValidationError("Image submission requires a root Run without a Session")
+        validate_image_definition(definition)
+        vision_images = [image.to_dict() for image in input.images]
+        input = input.text
     payload = {
         "definition": definition,
         "input": copy.deepcopy(input),
         "budget": budget,
         "session_id": session_id,
     }
+    if vision_images is not None:
+        payload["vision_images"] = vision_images
     canonical(payload)
     return payload
 
@@ -200,6 +234,7 @@ class RunSnapshot:
 
     @classmethod
     def from_record(cls, run):
+        accepts_interaction = run["state"] not in RUN_INTERACTION_CLOSED_STATES
         pending = tuple(
             {
                 "action_id": action["id"],
@@ -208,7 +243,7 @@ class RunSnapshot:
                 "arguments": action["arguments"],
             }
             for action in run["actions"]
-            if action["status"] == "waiting_approval"
+            if accepts_interaction and action["status"] == "waiting_approval"
         )
         for action in run["actions"]:
             if "file_approval" not in action.get("delegated_execution", {}):
@@ -247,7 +282,7 @@ class RunSnapshot:
                     ):
                         raise ValidationError("Input request differs from its original Run owner")
                     seen.add(key)
-                    if record["state"] == "pending":
+                    if accepts_interaction and record["state"] == "pending":
                         inputs.append({"kind": "input", **request})
             pending += tuple(inputs)
         return cls(

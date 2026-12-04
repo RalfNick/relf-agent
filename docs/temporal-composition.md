@@ -66,8 +66,9 @@ async def example(address):
 Static Graph supports Agent nodes, dependency bindings, conditions and bounded
 parallelism. A direct Graph Tool/Transform node is refused; place business tools
 inside a managed Agent. Team and Dynamic members may contain Agent/sequence/Graph/
-Team/Dynamic trees up to the declared limits. Shared Sessions, arbitrary loops,
-streaming dataflow and catalog hot routing are unsupported by this backend.
+Team/Dynamic trees up to the declared limits. Scoped [Temporal History Sessions](temporal-sessions.md)
+support registered composite Turns. Explicitly registered async executor nodes
+use the [managed node protocol](temporal-managed-nodes.md).
 
 Defaults are `sequential`/`router`/`supervisor` TeamStrategy,
 `rule`/`model`/`dag-rule`/`dag-model` Planner and `complete` PlanVerifier. Inject
@@ -96,6 +97,21 @@ scoped child evidence; terminal state alone does not release the cap. Release
 requires actual quiescence, confirmed remote stop and no unknown/acknowledgement/
 reconciliation hold. Parent budgets expose an uncertain child cap as unknown;
 this is an escrow hold, not a claim about monetary usage.
+
+### Share Tool capacity across child Runs
+
+Set `TemporalExecutionPolicy(max_parallel_read_tools=2)` and mark the async
+read-only tools with `relf_parallel_safe`. A scoped Team or dynamic DAG can use
+this policy for its Agent and sequence members, including Session Turns.
+Parent concurrency controls how many child Runs can execute. Each Worker shares
+its original Tool owner capacity across active child Runs, including explicit
+managed async nodes when they use the same owner.
+
+A child that receives proof that its handler never started waits within its
+original Activity window. It keeps the original Attempt and reservation.
+Parallel read results are adopted in model call order. During parent cancellation,
+inspect the children's closure evidence and the root's quiescence before treating
+escrow or the Session lane as released. [Tool capacity configuration](temporal-execution.md#temporal-agent-同轮并发读取)
 
 Approvals and reconciliations apply to the actual leaf Run. Parent pending entries
 include `run_id`, Action and digest. A parent query contains its last adopted

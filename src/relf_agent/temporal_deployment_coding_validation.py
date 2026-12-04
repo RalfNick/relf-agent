@@ -483,7 +483,7 @@ class CodingValidation:
                     else expected_parent["parent_execution_epoch"],
                     "workflow_type": WORKFLOW_NAME
                     if proof["request"]["definition"]["kind"] in {"agent", "sequence"}
-                    else self._parent_type(),
+                    else self._parent_type(proof["request"]),
                 }
                 self._description(description, desc)
                 nodes.append(
@@ -629,10 +629,15 @@ class CodingValidation:
             self._snapshot = detached(snapshot)
 
     @staticmethod
-    def _parent_type():
+    def _parent_type(request):
+        from .temporal_deployment_checkpoint_fork import MARKER, PUBLIC_WORKFLOW
         from .temporal_parent_state import PARENT_WORKFLOW_NAME
+        from .temporal_session_checkpoint_fork import CHILD_WORKFLOW
+        from .temporal_session_checkpoint_fork import MARKER as SESSION_MARKER
 
-        return PARENT_WORKFLOW_NAME
+        if SESSION_MARKER in request:
+            return CHILD_WORKFLOW
+        return PUBLIC_WORKFLOW if MARKER in request else PARENT_WORKFLOW_NAME
 
     def _description(self, value, expected):
         from temporalio.client import WorkflowExecutionStatus

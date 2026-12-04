@@ -9,6 +9,11 @@ from .errors import ValidationError
 from .types import RunSnapshot, Scope
 
 
+def _validate_authority_locator(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", value):
+        raise ValidationError("RunRef requires a non-secret opaque authority locator")
+
+
 @dataclass(frozen=True)
 class RunRef:
     authority_locator: str
@@ -22,10 +27,7 @@ class RunRef:
         Scope(self.workspace, self.principal)
         if type(self.schema_version) is not int or self.schema_version != 1:
             raise ValidationError("RunRef requires schema_version=1")
-        if not isinstance(self.authority_locator, str) or not re.fullmatch(
-            r"[A-Za-z0-9_.-]{1,128}", self.authority_locator
-        ):
-            raise ValidationError("RunRef requires a non-secret opaque authority locator")
+        _validate_authority_locator(self.authority_locator)
         if not isinstance(self.run_id, str) or not self.run_id.strip() or len(self.run_id) > 1024:
             raise ValidationError("RunRef requires a bounded Run ID")
         if not isinstance(self.release_digest, str) or not re.fullmatch(
@@ -41,6 +43,28 @@ class RunRef:
         if not isinstance(value, dict) or set(value) != set(cls.__dataclass_fields__):
             raise ValidationError("RunRef requires exact locator fields")
         return cls(**value)
+
+
+@dataclass(frozen=True)
+class RunFailure:
+    """One terminal fact observed through its original Run reference."""
+
+    ref: RunRef
+    path: tuple[str, ...]
+    state: str
+    code: str | None
+    call_id: str | None
+    member: str | None
+    rejected_action_ids: tuple[str, ...]
+    node_id: str | None = None
+    stage: str | None = None
+
+    def to_dict(self):
+        value = asdict(self)
+        if self.node_id is None:
+            value.pop("node_id")
+            value.pop("stage")
+        return value
 
 
 @dataclass(frozen=True)
@@ -62,3 +86,20 @@ class WaitResult:
         if type(self.observed_at) not in {int, float} or not math.isfinite(self.observed_at):
             raise ValidationError("Observation time must be finite")
         object.__setattr__(self, "snapshot", copy.deepcopy(self.snapshot))
+
+
+@dataclass(frozen=True)
+class ControlWaitResult(WaitResult):
+    """One observation of the original actionable control owners or Run state."""
+
+    controls: tuple[dict, ...]
+
+    def __post_init__(self):
+        super().__post_init__()
+        if (
+            not isinstance(self.controls, tuple)
+            or any(not isinstance(control, dict) for control in self.controls)
+            or bool(self.controls) != (self.wait_reason == "control_available")
+        ):
+            raise ValidationError("ControlWaitResult requires controls when available")
+        object.__setattr__(self, "controls", copy.deepcopy(self.controls))

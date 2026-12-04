@@ -34,7 +34,7 @@ async def until(operation, predicate):
 
 
 class Peers:
-    def __init__(self, root, client, queue, release, approval):
+    def __init__(self, root, client, queue, release, approval, *, array=False):
         self.root, self.client, self.queue, self.release, self.approval = (
             root,
             client,
@@ -42,6 +42,7 @@ class Peers:
             release,
             approval,
         )
+        self.array = array
         self.processes = []
 
     async def start(self, label):
@@ -65,6 +66,8 @@ class Peers:
         ]
         if self.approval:
             args.append("--approval")
+        if self.array:
+            args.append("--array")
         with (self.root / (label + ".log")).open("w") as output:
             process = await asyncio.create_subprocess_exec(
                 *args,
@@ -121,7 +124,7 @@ class Peers:
 
 
 @asynccontextmanager
-async def system(root, *, approval=False):
+async def system(root, *, approval=False, array=False):
     from temporalio.client import Client, WorkflowExecutionStatus
     from temporalio.service import RPCError, RPCStatusCode
 
@@ -129,7 +132,7 @@ async def system(root, *, approval=False):
         os.environ["RALF_TEST_TEMPORAL_ADDRESS"],
         namespace=os.environ.get("RALF_TEST_TEMPORAL_NAMESPACE", "default"),
     )
-    runtime = temporal_runtime(root, approval=approval)
+    runtime = temporal_runtime(root, approval=approval, array=array)
     queue = "fan-out-" + uuid.uuid4().hex
     engine = TemporalEngine(
         client,
@@ -139,7 +142,7 @@ async def system(root, *, approval=False):
         activity_timeout=10,
         drive_timeout=30,
     )
-    peers = Peers(root, client, queue, runtime.orchestration_release, approval)
+    peers = Peers(root, client, queue, runtime.orchestration_release, approval, array=array)
     owned, failure = set(), None
     try:
         await peers.start("initial")
@@ -211,9 +214,10 @@ def test_actual_temporal_batch_uses_original_children_and_stable_result(tmp_path
     asyncio.run(asyncio.wait_for(exercise(), 120))
 
 
-def test_actual_temporal_approval_restart_preserves_plan_and_original_commands(tmp_path):
+@pytest.mark.parametrize("array", [False, True], ids=["object", "array"])
+def test_actual_temporal_approval_restart_preserves_plan_and_original_commands(tmp_path, array):
     async def exercise():
-        async with system(tmp_path, approval=True) as (engine, peers, owned):
+        async with system(tmp_path, approval=True, array=array) as (engine, peers, owned):
             handle = await engine.submit(definition(), [3, 1, 2], command_id="same", budget=4)
             owned.add(handle.run_id)
             waiting = await until(
@@ -253,6 +257,8 @@ def test_actual_temporal_approval_restart_preserves_plan_and_original_commands(t
                 lambda: engine.status(handle.run_id), lambda s: s.state in {"succeeded", "failed"}
             )
             assert done.state == "succeeded" and done.result["total"] == 14, done
+            if array:
+                assert done.result == {"values": [9, 1, 4], "total": 14}
             assert all(p["action_id"] in commands for p in before)
             ledger = Ledger(tmp_path)
             assert len(ledger.rows("plan")) == 1

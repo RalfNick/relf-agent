@@ -17,12 +17,25 @@ from .types import Scope, canonical
 _OPERATIONS = frozenset(
     {
         "message/send",
+        "message/stream",
         "tasks/get",
+        "tasks/list",
         "tasks/cancel",
+        "tasks/resubscribe",
         "tasks/events",
+        "tasks/streamEvents",
+        "tasks/treeEvents",
         "tasks/approve",
         "tasks/reconcile",
         "tasks/resume",
+        "tasks/pendingControls",
+        "tasks/interaction",
+        "tasks/parentCompletion",
+        "tasks/failureTrace",
+        "tasks/workflowProgress",
+        "tasks/nodeCheckpoint",
+        "tasks/planRevision",
+        "tasks/patchPlan",
         "unsupported",
     }
 )

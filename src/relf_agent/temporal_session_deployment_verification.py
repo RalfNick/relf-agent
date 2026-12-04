@@ -8,8 +8,9 @@ from weakref import WeakKeyDictionary
 
 from .errors import DefinitionMismatch
 from .task_controls import _binding
+from .temporal_session_checkpoint_fork import COORDINATOR_WORKFLOW, MARKER, coordinator_type
 from .temporal_session_deployment_dto import validate_intent, validate_origin
-from .temporal_session_state import SESSION_ACTIVITY, SESSION_WORKFLOW
+from .temporal_session_state import SESSION_ACTIVITY
 from .temporal_state import detached
 from .types import canonical, digest
 
@@ -180,7 +181,7 @@ class SessionControlValidation:
             description.id != i["coordinator_id"]
             or description.run_id != i["coordinator_execution_epoch"]
             or description.namespace != i["namespace"]["name"]
-            or description.workflow_type != SESSION_WORKFLOW
+            or not coordinator_type(description.workflow_type)
             or description.parent_id is not None
             or description.parent_run_id is not None
             or getattr(description.raw_info, "first_run_id", None)
@@ -201,7 +202,7 @@ class SessionControlValidation:
         start = first.workflow_execution_started_event_attributes
         epoch = self.intent["coordinator_execution_epoch"]
         if (
-            start.workflow_type.name != SESSION_WORKFLOW
+            start.workflow_type.name != description.workflow_type
             or start.task_queue.name != description.task_queue
             or start.original_execution_run_id != epoch
             or start.first_execution_run_id != epoch
@@ -216,6 +217,12 @@ class SessionControlValidation:
             _reject()
         accepted, i = accepted[0], self.intent
         key = i["session_ref"]["key"]
+        marker = i["submission"]["request"].get(MARKER)
+        if marker is not None and (
+            accepted.get(MARKER) != marker
+            or accepted.get("checkpoint_command") != i["session_command_id"]
+        ):
+            _reject()
         if (
             accepted.get("scope") != i["scope"]
             or accepted.get("namespace_id") != i["namespace"]["id"]
@@ -686,14 +693,10 @@ async def _verify_receipt(runtime, client, value, *, info):
     if type(prepared) is not dict or set(prepared) != {"session_submission", "receipt"}:
         _reject()
     submission = prepared["session_submission"]
-    if type(submission) is not dict or set(submission) != {
-        "version",
-        "session_key",
-        "payload",
-        "logical_payload",
-        "binding",
-    }:
+    fields = {"version", "session_key", "payload", "logical_payload", "binding"}
+    if type(submission) is not dict or set(submission) not in (fields, fields | {MARKER}):
         _reject()
+    marker = submission.get(MARKER)
     binding = submission["binding"]
     key = SessionKey.from_dict(submission["session_key"])
     identity = workflow_id(key)
@@ -764,7 +767,7 @@ async def _verify_receipt(runtime, client, value, *, info):
     if (
         description.id != identity
         or description.namespace != namespace["name"]
-        or description.workflow_type != SESSION_WORKFLOW
+        or not coordinator_type(description.workflow_type)
         or type(epoch) is not str
         or not epoch
         or description.raw_info.first_run_id != epoch
@@ -785,7 +788,7 @@ async def _verify_receipt(runtime, client, value, *, info):
     if (
         start.original_execution_run_id != epoch
         or start.first_execution_run_id != epoch
-        or start.workflow_type.name != SESSION_WORKFLOW
+        or start.workflow_type.name != description.workflow_type
         or start.task_queue.name != description.task_queue
         or start.continued_execution_run_id
         or start.parent_workflow_execution.workflow_id
@@ -797,6 +800,12 @@ async def _verify_receipt(runtime, client, value, *, info):
     if len(accepted) != 1 or type(accepted[0]) is not dict:
         _reject()
     original = accepted[0]
+    if marker is not None and (
+        description.workflow_type != COORDINATOR_WORKFLOW
+        or original.get(MARKER) != marker
+        or original.get("checkpoint_command") != submission["payload"]["command_id"]
+    ):
+        _reject()
     if (
         original.get("scope") != value["scope"]
         or original.get("namespace_id") != namespace["id"]
@@ -858,13 +867,13 @@ async def _verify_receipt(runtime, client, value, *, info):
 
 
 async def _read_session_node(
-    runtime, client, policy, scope, run_id, epoch, *, expected_identity=None
+    runtime, client, policy, scope, run_id, epoch, *, expected_identity=None, required=True
 ):
     """Read a correlated node proposal; no independent Session SDK authority."""
     from . import temporal_deployment_execution as execution
 
     value, description = await execution._read_admission(
-        runtime, client, policy, scope, run_id, epoch, required=True
+        runtime, client, policy, scope, run_id, epoch, required=required
     )
     response, identity = await execution._start_record(client, policy, value)
     if identity is None or (
@@ -873,6 +882,23 @@ async def _read_session_node(
         _reject()
     await execution._start_record_binding(client, value, description, response)
     return detached(value), detached(identity)
+
+
+def uses_grouped_reads(manifest):
+    from .temporal_node_protocol import SESSION_PROTOCOL
+
+    protocol = manifest.get("deployment_admission_protocol")
+    return (
+        type(protocol) is dict
+        and type(protocol.get("version")) is int
+        and protocol["version"] == 4
+        and (
+            manifest.get("binding_protocol") in (22, 23)
+            and "coding_execution_protocol" in manifest
+            or type(manifest.get(SESSION_PROTOCOL)) is int
+            and manifest[SESSION_PROTOCOL] == 1
+        )
+    )
 
 
 class _SessionTreeReading:
@@ -893,11 +919,7 @@ class _SessionTreeReading:
         manifest = i["submission"]["manifest"]
         protocol = manifest.get("deployment_admission_protocol", {})
         if (
-            type(protocol) is not dict
-            or type(protocol.get("version")) is not int
-            or protocol["version"] != 4
-            or manifest.get("binding_protocol") not in (22, 23)
-            or "coding_execution_protocol" not in manifest
+            not uses_grouped_reads(manifest)
             or protocol.get("policy") != policy
             or proof["run_id"] != i["run_id"]
             or proof["scope"] != i["scope"]
@@ -999,7 +1021,7 @@ class _SessionTreeReading:
         ):
             _reject()
 
-    async def _tree(self, proof, seen):
+    async def _tree(self, proof, seen, *, descendants=None):
         from . import temporal_deployment_release as release
 
         self._check()
@@ -1031,8 +1053,16 @@ class _SessionTreeReading:
             ):
                 _reject()
             await self._ancestry(child)
-            certificate = await self._tree(child, seen)
+            certificate = await self._tree(child, seen, descendants=descendants)
             children.append(release._child_entry(call, certificate))
+            if descendants is not None:
+                observation = await self._client.get_workflow_handle(
+                    child["run_id"], run_id=epoch
+                ).query("view", {"kind": "session_proof", "scope": self._proof["scope"]})
+                self._check()
+                if type(observation) is not dict or observation.get("request") != child["request"]:
+                    _reject()
+                descendants.append(detached(observation))
         certificate = closure["seal"]
         if certificate is None:
             _reject()
@@ -1046,8 +1076,9 @@ class _SessionTreeReading:
         self._check()
         return detached(certificate)
 
-    async def read(self):
-        certificate = await self._tree(self._proof, set())
+    async def read(self, *, publication=False):
+        descendants = [] if publication else None
+        certificate = await self._tree(self._proof, set(), descendants=descendants)
         self._check()
         verified = await self._validation.validate()
         self._check()
@@ -1055,6 +1086,8 @@ class _SessionTreeReading:
             _reject()
         self._resources[0].validate_release(self._proof["manifest"])
         self._check()
+        if publication:
+            return certificate, descendants
         return certificate
 
     async def read_descendants(self):
@@ -1097,6 +1130,11 @@ async def _read_session_tree(validation, readonly, policy, proof):
     return await _SessionTreeReading(validation, readonly, policy, proof).read()
 
 
+async def _read_session_publication(validation, readonly, policy, proof):
+    """Collect completion facts from the sealed tree before one independent SDK exit."""
+    return await _SessionTreeReading(validation, readonly, policy, proof).read(publication=True)
+
+
 async def _read_session_descendants(validation, readonly, policy, proof):
     """Return fresh descendant proposals only after independent Session facts."""
     return await _SessionTreeReading(validation, readonly, policy, proof).read_descendants()
@@ -1131,6 +1169,7 @@ def source_bindings():
             release._closure,
             release._certificate,
             release._child_entry,
+            uses_grouped_reads,
             _SessionTreeReading,
             _SessionTreeReading.__init__,
             _SessionTreeReading._check,
@@ -1140,6 +1179,7 @@ def source_bindings():
             _SessionTreeReading.read,
             _SessionTreeReading.read_descendants,
             _read_session_tree,
+            _read_session_publication,
             _read_session_descendants,
             _read_session_node,
             dto.encode_control_body,

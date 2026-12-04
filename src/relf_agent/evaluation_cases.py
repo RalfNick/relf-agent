@@ -561,8 +561,14 @@ CASES_SCHEMA = {
         "expectation": {
             "type": "object",
             "additionalProperties": False,
+            "dependentSchemas": {"items": {"maxProperties": 1}},
             "properties": {
                 "literal": {},
+                "items": {
+                    "type": "array",
+                    "maxItems": 256,
+                    "items": {"$ref": "#/$defs/expectation"},
+                },
                 "source_member": {"type": "string"},
                 "source": {"const": "input"},
                 "path": {"type": "array", "maxItems": 32, "items": {"type": ["string", "integer"]}},
@@ -571,6 +577,7 @@ CASES_SCHEMA = {
             },
             "oneOf": [
                 {"required": ["literal"]},
+                {"required": ["items"]},
                 {"required": ["source_member", "path"]},
                 {"required": ["source", "path"]},
             ],

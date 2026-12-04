@@ -13,12 +13,14 @@ from typing import TYPE_CHECKING
 
 from jsonschema import Draft202012Validator
 
+from .approval_feedback import MODEL_FEEDBACK, rejection_message
 from .context import ContextAssembler
 from .decisions import final_output, validate_call_ids, validate_decision
 from .errors import (
     AuthorizationDenied,
     CoordinatorBusy,
     DefinitionMismatch,
+    NodeInputError,
     RalfError,
     ValidationError,
 )
@@ -32,7 +34,9 @@ from .model_continuation import (
     validate_continuation,
 )
 from .model_evidence import (
+    ModelOutputSchemaMismatch,
     settlement_usage,
+    snapshot_model_rejection,
     snapshot_model_response,
     validate_model_usage,
     validate_received_response,
@@ -46,6 +50,8 @@ from .ports import (
     is_sync_callable,
     validate_component_identity,
 )
+from .runtime_metrics import metrics_option
+from .telemetry import invocation_span, tracing_option
 from .tools import (
     ThreadExecutionTracker,
     ToolSpec,
@@ -66,6 +72,8 @@ from .types import (
     runtime_profile_identity,
     submission_request,
 )
+from .workflow import image_recipients, is_parallel_plan
+from .workflow_fork import USE_SOURCE_INPUT
 from .workflow_runtime import StaticWorkflowRuntime, agent_step, is_graph, workflow_details
 
 TERMINAL = {"succeeded", "failed", "cancelled"}
@@ -114,6 +122,8 @@ class LocalEngine:
         admission_policy=None,
         stream_updates=None,
         workflow_executors=None,
+        telemetry=None,
+        metrics=None,
     ):
         # Python 3.12's Protocol isinstance check ignores proxy __getattr__.
         # Validate the declared public operations so delegating adapters work too.
@@ -128,6 +138,8 @@ class LocalEngine:
 
         policy_identity(stream_updates)
         self.stream_updates = stream_updates
+        self._telemetry = tracing_option(telemetry)
+        self._metrics = metrics_option(metrics)
         from .governance import LocalExecutionPolicy
         from .local_deadlines import registration as deadline_registration
 
@@ -485,10 +497,7 @@ class LocalEngine:
             return
         with self.store.transaction():
             run = _original_run(self, run_id)
-            if (
-                run.get("plan", {}).get("schema_version") == 3
-                and run["workflow"].get("quiescent") is False
-            ):
+            if is_parallel_plan(run.get("plan")) and run["workflow"].get("quiescent") is False:
                 run["workflow"]["quiescent"] = True
                 self._commit(run, "workflow_quiesced")
         self._quiescing_runs.discard(run_id)
@@ -535,6 +544,129 @@ class LocalEngine:
     def status(self, run_id):
         return RunSnapshot.from_record(self._authorized(run_id))
 
+    def task_session_open(self, definition, session_id, *, command_id):
+        from .task_sessions import local_authority
+
+        return local_authority(self).open(definition, session_id, command_id=command_id)
+
+    def task_session_submit(self, ref, input, *, command_id, budget):
+        from .task_sessions import local_authority
+
+        return local_authority(self).submit(ref, input, command_id=command_id, budget=budget)
+
+    def task_session_turn(self, run_id):
+        from .task_sessions import turn_projection
+
+        run = self._authorized(run_id)
+        turn = run.get("session_turn")
+        return (
+            None
+            if turn is None
+            else turn_projection(turn["session"], turn["turn_seq"], run["input"])
+        )
+
+    def _task_command_receipt(self, kind, command_id, request):
+        self._ensure_open()
+        read = getattr(self.store, "command_receipt", None)
+        if read is None:
+            return None
+        if not is_sync_callable(read):
+            raise ValidationError("Local command receipt lookup must finish synchronously")
+        return read(self.scope, command_id, kind, request)
+
+    def task_submission_receipt(self, definition, input, *, command_id, budget):
+        return self._task_command_receipt(
+            "submit", command_id, submission_request(definition, input, budget=budget)
+        )
+
+    def _task_submission_evidence_ports(self):
+        self._ensure_open()
+        authority = getattr(self.store, "command_receipt_authority", None)
+        read = getattr(self.store, "command_receipt_by_digest", None)
+        if authority is None or read is None:
+            return None, None
+        if not is_sync_callable(authority) or not is_sync_callable(read):
+            raise ValidationError("Local submission evidence must finish synchronously")
+        return authority, read
+
+    def task_submission_binding(self, definition, input, *, budget):
+        authority, _ = self._task_submission_evidence_ports()
+        if authority is None:
+            return None
+        request = submission_request(definition, input, budget=budget)
+        return {
+            "authority": authority(self.scope),
+            "fingerprint": digest({"kind": "submit", "payload": request}),
+        }
+
+    def task_submission_receipt_by_binding(self, command_id, binding):
+        from .submission_evidence import submission_binding
+
+        binding = submission_binding(binding)
+        authority, read = self._task_submission_evidence_ports()
+        if authority is None or authority(self.scope) != binding["authority"]:
+            return None
+        return read(self.scope, command_id, binding["fingerprint"])
+
+    def task_session_open_receipt(self, definition, session_id, *, command_id):
+        request = submission_request(definition, None)["definition"]
+        return self._task_command_receipt(
+            "session_open", command_id, {"definition": request, "session_id": session_id}
+        )
+
+    def task_session_submit_receipt(self, ref, input, *, command_id, budget):
+        from .vision import turn_input_fields
+
+        payload = {"session_ref": ref.to_dict(), **turn_input_fields(input), "budget": budget}
+        return self._task_command_receipt("session_submit", command_id, payload)
+
+    def task_messages(self, run_id, *, limit, max_bytes):
+        from .local_user_input import validate_journal
+        from .task_message_history import NO_RESULT, original_message, project
+
+        run = self._authorized(run_id)
+        wire = original_message(run["input"])
+        if wire is None:
+            return []
+        validate_journal(self, run)
+        records = sorted(
+            run.get("input_requests", {}).values(),
+            key=lambda record: record["request"]["ordinal"],
+        )
+        return project(
+            run_id,
+            wire,
+            records,
+            limit=limit,
+            max_bytes=max_bytes,
+            result=run["result"] if run["state"] == "succeeded" else NO_RESULT,
+        )
+
+    def page_root_runs(self, query):
+        from .run_listing import RootRunListingUnsupported
+
+        self._ensure_open()
+        reader = getattr(self.store, "page_root_runs", None)
+        if reader is None:
+            raise RootRunListingUnsupported("Original store has no scoped Run listing")
+        if not is_sync_callable(reader):
+            raise ValidationError("Local Run listing must finish synchronously")
+        return reader(self.scope, query)
+
+    def timing(self, run_id):
+        from .run_timing import TIMING_KEY, timing_view
+
+        run = self._authorized(run_id)
+        return timing_view(run_id, run["state"], run.get(TIMING_KEY))
+
+    def root_capacity(self):
+        from .local_admission import _holders, policy_identity
+        from .run_timing import capacity_view
+
+        self._ensure_open()
+        policy = policy_identity(self)
+        return None if policy is None else capacity_view(len(_holders(self)), policy)
+
     @staticmethod
     def _component_identity(component, methods, synchronous, label):
         return validate_component_identity(component, methods, synchronous=synchronous, label=label)
@@ -555,6 +687,17 @@ class LocalEngine:
         with self.store.transaction():
             run = self._authorized(run_id)
             workflow = workflow_details(run, self.store)
+            if run["state"] in {"failed", "cancelled"}:
+                from .local_admission import run_tree, tree_quiescent
+
+                members = run_tree(self, run_id)
+                workflow = {
+                    **(workflow or {}),
+                    "quiescent": (
+                        tree_quiescent(self, members)
+                        and not any(self.store.budget(key)["held"] for key in members)
+                    ),
+                }
             if "local_deadlines" in run:
                 workflow = {
                     **(workflow or {}),
@@ -575,6 +718,77 @@ class LocalEngine:
                 workflow,
             )
 
+    def workflow_progress(self, run_id, *, release_digest=None):
+        """Read current graph metadata from the original transaction."""
+        from .workflow_progress import workflow_progress
+
+        with self.store.transaction():
+            run = self._authorized(run_id)
+            if release_digest is not None and run["release_digest"] != release_digest:
+                raise DefinitionMismatch("RunRef differs from the original Local release")
+            flow = (
+                {**run["workflow"], "plan": run["plan"]}
+                if is_graph(run)
+                else run.get("orchestration", {})
+            )
+
+            def read_child(call):
+                child = self._authorized(call["run_id"])
+                if child.get("parent_id") != run_id or child.get("call_id") != call["id"]:
+                    raise DefinitionMismatch("Graph node lacks its original child ownership")
+                return {
+                    "run_id": child["id"],
+                    "state": child["state"],
+                    "pending": RunSnapshot.from_record(child).pending
+                    if child["state"] == "running"
+                    else (),
+                }
+
+            return workflow_progress(
+                run_id, run["state"], run["revision"], flow or {}, read_child=read_child
+            )
+
+    def plan_revision(self, run_id, revision=None, *, release_digest=None):
+        """Observe a retained, adopted DAG revision from the original Run."""
+        from .workflow_plan_revision import local_revision, validate_revision
+
+        validate_revision(revision)
+        with self.store.transaction():
+            run = self._authorized(run_id)
+            if release_digest is not None and run["release_digest"] != release_digest:
+                raise DefinitionMismatch("RunRef differs from the original Local release")
+            return local_revision(run, revision)
+
+    def plan_checkpoint(self, run_id, revision=None, *, release_digest=None):
+        """Read original DAG state and result identities for one revision."""
+        from .workflow_checkpoint import inspect_checkpoint
+        from .workflow_plan_revision import validate_revision
+
+        validate_revision(revision)
+        with self.store.transaction():
+            run = self._authorized(run_id)
+            if release_digest is not None and run["release_digest"] != release_digest:
+                raise DefinitionMismatch("RunRef differs from the original Local release")
+            return inspect_checkpoint(
+                run_id,
+                run["state"],
+                run["revision"],
+                run.get("orchestration", {}),
+                run.get("plan_checkpoints", {}),
+                revision,
+            )
+
+    def node_checkpoint(self, run_id, node_id, *, plan_revision=None, release_digest=None):
+        """Observe the retained commit that adopted the requested graph node."""
+        from .workflow_node_checkpoint import read_local_node_checkpoint, validate_location
+
+        validate_location(node_id, plan_revision)
+        with self.store.transaction():
+            run = self._authorized(run_id)
+            if release_digest is not None and run["release_digest"] != release_digest:
+                raise DefinitionMismatch("RunRef differs from the original Local release")
+            return read_local_node_checkpoint(run_id, run, node_id, plan_revision)
+
     def parent_run_id(self, run_id):
         """Read the durable managed-call owner without resolving a new release."""
         with self.store.transaction():
@@ -589,6 +803,15 @@ class LocalEngine:
             ):
                 raise DefinitionMismatch("Managed child has no original parent ownership")
             return parent_id
+
+    def parent_completion(self, run_id):
+        """Inspect original parent verification metadata without driving the Run."""
+        from .parent_completion_inspection import inspect_parent_completion
+
+        run = self._authorized(run_id)
+        return inspect_parent_completion(
+            run_id, run["revision"], run["definition"], run.get("parent_completion_stages", {})
+        )
 
     def memory_stages(self, run_id):
         """Scope-authorized immutable copy of auxiliary memory evidence, no I/O."""
@@ -707,6 +930,12 @@ class LocalEngine:
                 self.tool_executor, ("execute", "reconcile"), False, "Executor"
             ),
         }
+        from .specialist_approval import validate_specialist_review
+
+        for step in steps:
+            validate_specialist_review(
+                step["name"], step["tools"], providers[step["provider"]], manifest["tools"]
+            )
         if self.stream_updates is not None:
             from .stream_updates import policy_identity
 
@@ -901,6 +1130,7 @@ class LocalEngine:
         session_id=None,
         deadline_at=None,
         _parent_call=None,
+        _expected_release_digest=None,
     ):
         self._ensure_open()
         payload = submission_request(spec, input, budget=budget, session_id=session_id)
@@ -913,6 +1143,18 @@ class LocalEngine:
             from .binding_runtime import unwrap_definition
 
             definition = unwrap_definition(definition)
+        if _expected_release_digest is not None:
+            if (
+                definition["kind"] != "dynamic"
+                or session_id is not None
+                or _parent_call is not None
+            ):
+                raise ValidationError("Release-pinned submission requires a stateless root DAG")
+            payload["expected_release_digest"] = _expected_release_digest
+        return self._submit_payload(payload, command_id, _parent_call)
+
+    def _submit_payload(self, payload, command_id, _parent_call):
+        self._ensure_open()
         if _parent_call is not None:
             if not isinstance(_parent_call, dict) or set(_parent_call) not in (
                 {"parent_id", "call_id", "reservation"},
@@ -931,22 +1173,87 @@ class LocalEngine:
         canonical(payload)
 
         def apply():
+            if self._telemetry is not None and self._telemetry.propagate_runs:
+                with self._telemetry._attempt("local", "submit", run_id=run_id):
+                    return self._accept_submission(run_id, payload, _parent_call)
             return self._accept_submission(run_id, payload, _parent_call)
 
         receipt = self.store.command(self.scope, command_id, "submit", payload, run_id, apply)
         return RunHandle(receipt.run_id, receipt)
 
-    def _accept_submission(self, run_id, payload, _parent_call=None):
+    def fork_from_checkpoint(
+        self,
+        source_run_id,
+        node_id,
+        *,
+        command_id,
+        input=USE_SOURCE_INPUT,
+        budget=32,
+        release_digest=None,
+        plan_revision=None,
+        session_id=None,
+    ):
+        from .workflow_fork import fork_request, prepare
+
+        self._ensure_open()
+        request = fork_request(
+            source_run_id,
+            node_id,
+            input=input,
+            budget=budget,
+            release_digest=release_digest,
+            plan_revision=plan_revision,
+            session_id=session_id,
+        )
+        run_id = uuid.uuid4().hex
+
+        def apply():
+            source = self._authorized(source_run_id)
+            if ("session_turn" in source) != (session_id is not None):
+                raise ValidationError("Supply a fresh Session ID only when forking a Session Turn")
+            if source["definition"]["kind"] == "dynamic":
+                from .local_dag_fork import prepare as prepare_dag
+
+                fork = prepare_dag(self, source, node_id, release_digest, plan_revision)
+            else:
+                if plan_revision is not None:
+                    raise ValidationError("Static graph forks do not take a plan revision")
+                fork = prepare(self, source, node_id, release_digest)
+            payload = {
+                "definition": {
+                    key: value for key, value in source["definition"].items() if key != "steps"
+                },
+                "input": request["input"] if "input" in request else source["input"],
+                "budget": budget,
+                "session_id": None,
+            }
+            if session_id is not None:
+                from .local_session_checkpoint_fork import accept
+
+                return accept(self, source, fork, session_id, payload, run_id, command_id)
+            return self._accept_submission(run_id, payload, graph_fork=fork)
+
+        receipt = self.store.command(self.scope, command_id, "fork_graph", request, run_id, apply)
+        return RunHandle(receipt.run_id, receipt)
+
+    def _accept_submission(self, run_id, payload, _parent_call=None, *, graph_fork=None):
         definition = payload["definition"]
         if definition["kind"] in {"bound_agent", "bound_definition"}:
             from .binding_runtime import unwrap_definition
 
             definition = unwrap_definition(definition)
+        from .schema_validation import validate_workflow_input
+
+        validate_workflow_input(definition, payload["input"])
         from .local_delegated_coding import validate_definition
 
         validate_definition(self, definition, _parent_call)
         budget, session_id = payload["budget"], payload["session_id"]
         if definition["kind"] in {"team", "dynamic"}:
+            if _parent_call is None:
+                from .team_handoff import validate_local_handoff_tree
+
+                validate_local_handoff_tree(definition, self._orchestration.teams)
             return self._orchestration.accept(
                 run_id,
                 definition,
@@ -955,10 +1262,15 @@ class LocalEngine:
                 session_id,
                 _parent_call,
                 deadline_at=payload.get("deadline_at"),
+                expected_release_digest=payload.get("expected_release_digest"),
+                vision_images=payload.get("vision_images"),
+                graph_fork=graph_fork,
             )
         bound = "binding_definition" in definition
         graph = definition["kind"] == "graph"
-        plan = self._workflow.compile(definition) if graph else None
+        plan = graph_fork.plan if graph_fork is not None else None
+        if graph and plan is None:
+            plan = self._workflow.compile(definition)
         manifest = (
             self._bindings.manifest(definition, plan=plan)
             if bound
@@ -966,6 +1278,22 @@ class LocalEngine:
             if graph
             else self._manifest(definition["steps"])
         )
+        if graph and "node_executors" in manifest["workflow"]:
+            from .workflow_state_reducer import validate_reducer_nodes
+
+            validate_reducer_nodes(plan, manifest["tools"])
+        if "vision_images" in payload:
+            if definition["kind"] == "sequence":
+                manifest["workflow_vision_protocol"] = 1
+            elif graph:
+                declared = definition.get("binding_definition", {}).get("definition", definition)
+                recipients = image_recipients(declared)
+                if _parent_call is not None or not recipients:
+                    raise ValidationError("Image Graph Workflow requires a root Run and recipients")
+                if image_recipients(plan) != recipients:
+                    raise ValidationError("The Workflow compiler modified the image recipients")
+                manifest["graph_vision_protocol"] = 1
+        parent = None
         if _parent_call is not None:
             parent = self._authorized(_parent_call["parent_id"])
             if (
@@ -976,6 +1304,15 @@ class LocalEngine:
                 raise ValidationError("A managed child requires an active orchestration parent")
             self._check_parent_limits(parent, _parent_call, manifest)
             manifest["parent_call"] = copy.deepcopy(_parent_call)
+        if definition["kind"] == "sequence":
+            from .local_parallel_reads import SEQUENCE_PROTOCOL, publish_sequence
+
+            publish_sequence(
+                self,
+                manifest,
+                definition,
+                selected=parent is None or SEQUENCE_PROTOCOL in parent["manifest"],
+            )
         messages = [] if graph else self._initial_messages(definition["steps"][0], payload["input"])
         if (
             bound
@@ -1022,7 +1359,7 @@ class LocalEngine:
                 "steps": [node["agent"] for node in plan["nodes"] if node["agent"] is not None],
             }
         session_ids = [session_id or run_id]
-        parallel = graph and plan["schema_version"] == 3
+        parallel = graph and is_parallel_plan(plan)
         if parallel:
             session_ids += [f"{session_ids[0]}:node:{n['id']}" for n in plan["nodes"]]
         from .session_resources import admit_sessions
@@ -1049,6 +1386,7 @@ class LocalEngine:
             "manifest": manifest,
             "release_digest": digest({"definition": execution_definition, "manifest": manifest}),
             "input": payload["input"],
+            **({"vision_images": payload["vision_images"]} if "vision_images" in payload else {}),
             "result": None,
             "error": None,
             "node": None if graph else 0,
@@ -1080,10 +1418,23 @@ class LocalEngine:
         from .local_admission import accept as accept_admission
 
         accept_admission(self, data)
-        self.store.insert_run(data)
+        if graph_fork is not None:
+            from .workflow_fork import adopt
+
+            adopt(data, graph_fork)
+        self._insert_run(data)
         self.store.create_budget(run_id, budget)
         self.store.emit(run_id, "run_submitted", {"release_digest": data["release_digest"]})
+        if graph_fork is not None:
+            self.store.emit(run_id, "graph_fork_adopted", data["workflow"]["fork"])
         return {"state_revision": 0}
+
+    def _insert_run(self, data):
+        if self._telemetry is not None and self._telemetry.propagate_runs:
+            traceparent = self._telemetry._traceparent()
+            if traceparent is not None:
+                data["trace_parent"] = traceparent
+        self.store.insert_run(data)
 
     @staticmethod
     def _initial_messages(step, input):
@@ -1117,12 +1468,32 @@ class LocalEngine:
                 or action["digest"] != target_digest
             ):
                 raise ValidationError("Approval does not match the pending operation")
-            action["approved"] = approved
-            action["status"] = "ready" if approved else "failed"
-            run["state"] = "running" if approved else "failed"
-            if not approved:
+            feedback = (
+                not approved
+                and self._step_manifest(run, action["node"])
+                .get("tools", {})
+                .get(action["tool"], {})
+                .get("approval_rejection")
+                == MODEL_FEEDBACK
+                and (not is_graph(run) or run["plan"]["nodes"][action["node"]]["agent"] is not None)
+            )
+            if feedback:
+                messages = run["messages"]
+                if is_parallel_plan(run.get("plan")):
+                    node_id = run["plan"]["nodes"][action["node"]]["id"]
+                    messages = run["workflow"]["nodes"][node_id]["execution"]["messages"]
+                messages.append(rejection_message(action))
+                from .local_session_model_history import record_native_message
+
+                record_native_message(self, run, action, messages=messages)
+                run["state"], run["error"] = "running", None
+            else:
+                action["approved"] = approved
+                action["status"] = "ready" if approved else "failed"
+                run["state"] = "running" if approved else "failed"
+            if not approved and not feedback:
                 run["error"] = {"code": "approval_rejected"}
-                if run.get("plan", {}).get("schema_version") == 3:
+                if is_parallel_plan(run.get("plan")):
                     from .workflow_parallel import close_nodes
 
                     close_nodes(run, action["node"])
@@ -1190,14 +1561,14 @@ class LocalEngine:
             run["state"] = "cancelling" if active else "cancelled"
             from .local_user_input import retire
 
-            retire(run)
+            retire(self, run)
             if run.get("orchestration") is not None:
                 self._orchestration.cancel_children(run)
             if is_graph(run):
                 for node in run["workflow"]["nodes"].values():
                     if node["state"] not in {"completed", "skipped", "failed", "cancelled"}:
                         node["state"] = "cancelled"
-                if run.get("plan", {}).get("schema_version") == 3:
+                if is_parallel_plan(run.get("plan")):
                     from .workflow_parallel import close_nodes
 
                     close_nodes(run)
@@ -1224,7 +1595,7 @@ class LocalEngine:
     def reconcile(self, run_id, action_id, result, *, command_id):
         """Local owner's explicit confirmation of an already-completed external effect."""
         run = self._authorized(run_id)
-        if run.get("plan", {}).get("schema_version") == 3:
+        if is_parallel_plan(run.get("plan")):
             from .workflow_parallel import ParallelWorkflowRuntime
 
             return ParallelWorkflowRuntime(self).reconcile(run_id, action_id, result, command_id)
@@ -1235,6 +1606,16 @@ class LocalEngine:
             action = next((a for a in run["actions"] if a["id"] == action_id), None)
             if action is None or action["kind"] != "tool" or action["status"] != "outcome_unknown":
                 raise ValidationError("No unknown tool effect to reconcile")
+            from .local_parallel_reads import parallelism, pending_tools
+
+            if parallelism(run) > 1:
+                if self._operation_active(run_id):
+                    raise CoordinatorBusy("Wait for active tool calls before confirming an effect")
+                first = next(pending_tools(run), None)
+                if first is None or first["id"] != action_id:
+                    raise ValidationError(
+                        "Resolve the earlier tool call before confirming this effect"
+                    )
             if "delegated_execution" in action:
                 self._check_release(run)
             if "delegated_execution" in action and (
@@ -1305,7 +1686,7 @@ class LocalEngine:
             validate_journal(self, run)
         from .context_preparation import validate_journal
 
-        parallel = run.get("plan", {}).get("schema_version") == 3
+        parallel = is_parallel_plan(run.get("plan"))
         journal_run = {**run, "actions": []} if parallel else run
         validate_journal(self, journal_run)
         from .context_artifacts import validate_journal as validate_artifacts
@@ -1331,6 +1712,17 @@ class LocalEngine:
             if is_graph(run)
             else self._manifest(run["definition"]["steps"])
         )
+        if "vision_images" in run:
+            from .vision import MEMBER_VISION_PROTOCOLS
+
+            kind = run["definition"]["kind"]
+            if kind == "sequence":
+                manifest["workflow_vision_protocol"] = 1
+            elif is_graph(run):
+                manifest["graph_vision_protocol"] = 1
+            elif kind in MEMBER_VISION_PROTOCOLS:
+                manifest[MEMBER_VISION_PROTOCOLS[kind]] = 1
+        parent = None
         if run.get("parent_call") is not None:
             binding = run["parent_call"]
             parent = self._authorized(
@@ -1353,9 +1745,24 @@ class LocalEngine:
         from .local_deadlines import publish
 
         publish(self, manifest, run)
+        from .local_parallel_reads import SEQUENCE_PROTOCOL, publish_sequence
+
+        publish_sequence(
+            self,
+            manifest,
+            run["definition"],
+            selected=SEQUENCE_PROTOCOL in (run if parent is None else parent)["manifest"],
+        )
         from .local_admission import publish as publish_admission
 
         publish_admission(self, manifest, run)
+        from .workflow_fork import publish as publish_fork
+
+        publish_fork(run, manifest)
+        if run.get("orchestration") is not None:
+            from .local_dag_fork import publish as publish_dag_fork
+
+            publish_dag_fork(run, manifest)
         if digest(manifest) != digest(run["manifest"]):
             raise DefinitionMismatch(
                 "Pinned tool, provider or memory backend differs from this Run"
@@ -1367,6 +1774,7 @@ class LocalEngine:
         if not has_agent_limits(parent["manifest"]) and not has_agent_limits(manifest):
             return
         member = binding.get("limits_member")
+        verification = parent["manifest"]["orchestration"].get("parent_completion", {})
         if (
             member not in parent["definition"]["members"]
             and not (
@@ -1376,21 +1784,21 @@ class LocalEngine:
             and not (
                 member == "@verifier"
                 and parent["manifest"].get("parent_completion_protocol") == 1
-                and parent["manifest"]["orchestration"]["parent_completion"][
-                    "effective_agent_release"
-                ]
-                is not None
+                and verification.get("stage_registration") is not None
             )
         ):
             raise DefinitionMismatch("Child limits require the original declared member")
         source = (
             parent["manifest"]["orchestration"].get("members", {}).get(member, parent["manifest"])
         )
-        if member == "@verifier":
-            source = parent["manifest"]["orchestration"]["parent_completion"][
-                "effective_agent_release"
-            ]["manifest"]
+        if member == "@verifier" and verification.get("effective_agent_release") is not None:
+            source = verification["effective_agent_release"]["manifest"]
         validate_inherited_limits(manifest, source)
+
+    def _capture_graph_checkpoint(self, run, rows):
+        from .workflow_node_checkpoint import capture_static_local
+
+        capture_static_local(run, rows)
 
     def _commit(self, run, kind, data=None):
         if kind == "run_succeeded" and self._checkpoint_deadline(run["id"]):
@@ -1409,6 +1817,18 @@ class LocalEngine:
             from .local_session_model_history import publish_native_history
 
             publish_native_history(self, run)
+        if kind == "plan_replanning":
+            from .workflow_checkpoint import archive_local
+
+            archive_local(run, "replan")
+        if kind in {"dag_nodes_completed", "dag_nodes_skipped"}:
+            from .workflow_node_checkpoint import capture_local
+
+            capture_local(run, data)
+        if kind == "workflow_node_completed" and data and "node_id" in data and is_graph(run):
+            from .workflow_events import node_transition
+
+            self._capture_graph_checkpoint(run, [node_transition(data["node_id"], "completed")])
         self.store.save_run(run)
         self.store.emit(run["id"], kind, data)
         from .local_admission import try_release
@@ -1428,7 +1848,7 @@ class LocalEngine:
                 changed = True
         return changed
 
-    def _fail(self, run_id, code):
+    def _fail(self, run_id, code, *, node_input=None):
         self._checkpoint_deadline(run_id)
         with self.store.transaction():
             run = self._authorized(run_id)
@@ -1438,6 +1858,7 @@ class LocalEngine:
                     if code != cause:
                         self.store.emit(run_id, "late_execution_error", {"code": code})
                     code = cause
+                    node_input = None
                 from .local_delegated_coding import request_cancel, stops_settled
 
                 if not stops_settled(self, run):
@@ -1451,11 +1872,14 @@ class LocalEngine:
                     run["state"] = "cancelled" if run["state"] == "cancelling" else "failed"
                 from .local_user_input import retire
 
-                retire(run)
-                run["error"] = {"code": code}
+                retire(self, run)
+                run["error"] = {
+                    "code": code,
+                    **({"node_input": node_input} if node_input is not None else {}),
+                }
                 if run.get("orchestration") is not None:
                     self._orchestration.cancel_children(run)
-                if run.get("plan", {}).get("schema_version") == 3:
+                if is_parallel_plan(run.get("plan")):
                     from .workflow_parallel import close_nodes
 
                     close_nodes(run)
@@ -1463,7 +1887,7 @@ class LocalEngine:
                     run["workflow"]["nodes"][run["workflow"]["current"]]["state"] = (
                         "failed" if run["state"] == "failed" else "cancelled"
                     )
-                self._commit(run, "run_failed", {"code": code})
+                self._commit(run, "run_failed", run["error"])
 
     async def drive(self, run_id):
         self._ensure_open()
@@ -1473,6 +1897,11 @@ class LocalEngine:
         self._drive_users[run_id] = self._drive_users.get(run_id, 0) + 1
         try:
             async with lock:
+                if self._telemetry is not None and self._telemetry.propagate_runs:
+                    run = self._authorized(run_id)
+                    parent = self._telemetry._extract_parent(run.get("trace_parent"))
+                    with self._telemetry._attempt("local", "drive", run_id=run_id, parent=parent):
+                        return await self._drive_locked(run_id)
                 return await self._drive_locked(run_id)
         finally:
             users = self._drive_users[run_id] - 1
@@ -1529,7 +1958,7 @@ class LocalEngine:
 
                 await self._guarded(run_id, recover_terminal_context(self, run_id))
                 run = self._authorized(run_id)
-            if run.get("plan", {}).get("schema_version") != 3 and (
+            if not is_parallel_plan(run.get("plan")) and (
                 "memory_stages" in run or any("memory_stage" in a for a in run["actions"])
             ):
                 from .managed_memory_stage import recover_terminal_memory
@@ -1553,7 +1982,7 @@ class LocalEngine:
                 if self._normalize_abandoned(run):
                     self._commit(run, "abandoned_attempts_unknown")
             self._adopt_received_evidence(run_id)
-            if run.get("plan", {}).get("schema_version") == 3:
+            if is_parallel_plan(run.get("plan")):
                 from .composite_context import recover_terminal_frames
 
                 await recover_terminal_frames(self, run_id)
@@ -1571,7 +2000,7 @@ class LocalEngine:
                 self._normalize_abandoned(run)
                 if run["state"] != "cancelling":
                     run["state"] = "running"
-                if run.get("plan", {}).get("schema_version") == 3:
+                if is_parallel_plan(run.get("plan")):
                     run["workflow"]["quiescent"] = False
                     self._quiescing_runs.add(run_id)
                 self._commit(run, "run_resumed")
@@ -1586,12 +2015,14 @@ class LocalEngine:
                 await self._guarded(run_id, self._orchestration.drive(run_id))
                 await self._settle_deadline_completion(run_id)
                 return self.status(run_id)
-            if run.get("plan", {}).get("schema_version") == 3:
+            if is_parallel_plan(run.get("plan")):
                 from .workflow_parallel import ParallelWorkflowRuntime
 
                 await self._guarded(run_id, ParallelWorkflowRuntime(self).drive(run_id))
                 await self._settle_deadline_completion(run_id)
                 return self.status(run_id)
+            from .local_parallel_reads import dispatch, pending_tools
+
             while True:
                 self._checkpoint_deadline(run_id)
                 run = self._authorized(run_id)
@@ -1630,18 +2061,9 @@ class LocalEngine:
                                 continue
                             break
                         continue
-                pending = next(
-                    (
-                        a
-                        for a in run["actions"]
-                        if a["node"] == run["node"]
-                        and a["kind"] == "tool"
-                        and a["status"] != "completed"
-                    ),
-                    None,
-                )
+                pending = next(pending_tools(run), None)
                 if pending:
-                    if not await self._guarded(run_id, self._tool(run_id, pending["id"])):
+                    if not await self._guarded(run_id, dispatch(self, run, pending)):
                         if self._authorized(run_id)["state"] == "cancelling":
                             continue
                         break
@@ -1652,12 +2074,13 @@ class LocalEngine:
                             for a in reversed(run["actions"])
                             if a["node"] == run["node"]
                             and a["kind"] == "model"
-                            and a["status"] == "completed"
+                            and (a["status"] == "completed" or "argument_feedback" in a)
                         ),
                         None,
                     )
                     if (
                         adopted
+                        and adopted["status"] == "completed"
                         and not adopted["response"]["tool_calls"]
                         and adopted.get("completion_verification", {})
                         .get("verdict", {})
@@ -1678,7 +2101,11 @@ class LocalEngine:
                             break
             return self.status(run_id)
         except RalfError as exc:
-            self._fail(run_id, exc.code)
+            self._fail(
+                run_id,
+                exc.code,
+                node_input=exc.evidence if isinstance(exc, NodeInputError) else None,
+            )
             return self.status(run_id)
         finally:
             self._active.discard(run_id)
@@ -1817,6 +2244,10 @@ class LocalEngine:
             if is_graph(run):
                 self._workflow.complete(run, result)
                 return
+            if run["node"] + 1 < len(run["definition"]["steps"]):
+                from .schema_validation import validate_agent_input
+
+                validate_agent_input(run["definition"]["steps"][run["node"] + 1], result)
             run["node"] += 1
             if run["node"] == len(run["definition"]["steps"]):
                 run["state"] = "succeeded"
@@ -1828,13 +2259,25 @@ class LocalEngine:
                 self._commit(run, "workflow_node_completed", {"node": run["node"] - 1})
 
     def _prepare_model_request(self, run, step, messages, context_manifest):
+        from .tool_selection import prepare_with_task, recent_committed_tool, uses_followups
+
         components = self._components(run)
         harness = components.harness
         spec = AgentSpec(**copy.deepcopy(step))
         descriptions = self.tools.descriptions(step["tools"])
+        recent_tool = None
+        if uses_followups(self._step_manifest(run)["harness"]):
+            recent_tool = recent_committed_tool(run["actions"], run["messages"], run["node"])
         try:
             prepared = self._component_result(
-                harness.prepare(spec, copy.deepcopy(messages), copy.deepcopy(descriptions)),
+                prepare_with_task(
+                    harness,
+                    spec,
+                    copy.deepcopy(messages),
+                    copy.deepcopy(descriptions),
+                    history=run["messages"],
+                    recent_tool=recent_tool,
+                ),
                 ModelRequest,
                 "Harness.prepare",
             )
@@ -1933,6 +2376,41 @@ class LocalEngine:
                 },
             )
 
+    def _record_tool_argument_feedback(self, run_id, action_id, invalid):
+        from .local_session_model_history import record_native_message
+        from .tool_argument_feedback import feedback_message
+
+        self._checkpoint_deadline(run_id)
+        with self.store.transaction():
+            run = self._authorized(run_id)
+            action = next(item for item in run["actions"] if item["id"] == action_id)
+            if action["status"] != "response_received":
+                return
+            if run["state"] in TERMINAL or run["state"] == "cancelling":
+                action.update(
+                    status="completed",
+                    response=copy.deepcopy(action["received_response"]),
+                    decision_skipped=True,
+                )
+                self._commit(
+                    run,
+                    "decision_adopted",
+                    {"action_id": action_id, "proposed_actions": [], "decision_skipped": True},
+                )
+                return
+            self._check_release(run)
+            node = action["node"]
+            spec = AgentSpec(**self._agent_step(run, node))
+            message = feedback_message(run["actions"], node, run["decisions"], spec, invalid)
+            action.update(
+                status="rejected",
+                decision_error={"code": "validation_error"},
+                argument_feedback=invalid,
+            )
+            run["messages"].append(message)
+            record_native_message(self, run, action)
+            self._commit(run, "tool_argument_feedback", {"action_id": action_id, "tools": invalid})
+
     def _adopt_model_response(self, run_id, action_id):
         self._checkpoint_deadline(run_id)
         run = self._authorized(run_id)
@@ -1951,12 +2429,17 @@ class LocalEngine:
             harness = self._components(run, action["node"]).harness
             try:
                 validate_received_response(encoded)
+                if encoded.get("rejection") == ModelOutputSchemaMismatch.reason:
+                    raise ModelOutputSchemaMismatch(encoded["usage"])
                 response = decode_received_response(encoded)
                 proposed = self._component_result(
                     harness.propose(AgentSpec(**copy.deepcopy(step)), response),
                     DecisionProposal,
                     "Harness.propose",
                 )
+                from .specialist_approval import validate_specialist_proposal
+
+                validate_specialist_proposal(step["name"], run["messages"], proposed)
                 continuation = validate_continuation(
                     received,
                     proposed,
@@ -1966,6 +2449,26 @@ class LocalEngine:
                     enabled=self.model_continuation,
                 )
                 validate_model_usage(encoded["usage"])
+                from .tool_selection import tool_calls_were_offered
+
+                if not tool_calls_were_offered(
+                    self._step_manifest(run)["harness"],
+                    action.get("request", {}).get("tools"),
+                    (call.name for call in proposed.tool_calls),
+                ):
+                    raise AuthorizationDenied("Tool was not offered to the original model request")
+                from .tool_argument_feedback import invalid_tool_arguments
+
+                if step.get("max_argument_corrections"):
+                    invalid = invalid_tool_arguments(
+                        AgentSpec(**step),
+                        proposed,
+                        self._step_manifest(run)["tools"],
+                        action["request"]["tools"],
+                    )
+                    if invalid:
+                        self._record_tool_argument_feedback(run_id, action_id, invalid)
+                        return True
                 effective_calls = []
                 for call in proposed.tool_calls:
                     if call.name not in step["tools"]:
@@ -2112,7 +2615,7 @@ class LocalEngine:
         }
 
     def _adopt_received_evidence(self, run_id):
-        if self._authorized(run_id).get("plan", {}).get("schema_version") == 3:
+        if is_parallel_plan(self._authorized(run_id).get("plan")):
             from .workflow_parallel import ParallelWorkflowRuntime
 
             ParallelWorkflowRuntime(self).adopt(run_id)
@@ -2357,6 +2860,7 @@ class LocalEngine:
                 if item["node"] == run["node"]
                 and item["kind"] == "model"
                 and item["status"] != "completed"
+                and "argument_feedback" not in item
             ),
             None,
         )
@@ -2407,6 +2911,23 @@ class LocalEngine:
             ):
                 action["memory_references"] = facts
         provider = components.provider
+        if "vision_images" in run and (
+            run["plan"]["nodes"][run["node"]].get("include_images") is True
+            if is_graph(run)
+            else run["node"] == 0
+        ):
+            from .vision import prepare_vision_messages, vision_prompt
+
+            image_digest = digest(run["vision_images"])
+            if existing and action["request"].get("vision_images_digest") != image_digest:
+                raise DefinitionMismatch("The original model image input changed")
+            action["request"]["vision_images_digest"] = image_digest
+            messages = prepare_vision_messages(
+                provider, messages, vision_prompt(run["input"]), run["vision_images"]
+            )
+        from .specialist_approval import validate_specialist_request
+
+        validate_specialist_request(step["name"], run["messages"], messages)
         self._preflight_provider_request(run_id, provider, step["provider"], messages, descriptions)
         await self._validate_model_references(run_id, knowledge, action, memory)
         attempt_id = f"{action['id']}:{len(action['attempts']) + 1}"
@@ -2440,12 +2961,41 @@ class LocalEngine:
             complete = provider.complete
             dispatch_started = True
             from .local_stream_updates import reporting
+            from .model_retry import model_retry_admission
 
-            with reporting(self, run_id, action["id"], attempt_id, "model"):
-                response = await complete(copy.deepcopy(messages), copy.deepcopy(descriptions))
-                if not isinstance(response, ModelResponse):
-                    raise ValidationError("Model provider must return ModelResponse")
-                encoded = snapshot_model_response(response)
+            async def admit_retry():
+                from .node_coding_projection import original_engine
+
+                self._checkpoint_deadline(run_id)
+                state = original_engine(self)._authorized(run_id)["state"]
+                if state in TERMINAL or state == "cancelling":
+                    raise ValidationError("Original Run closed before model retry")
+
+            with (
+                reporting(self, run_id, action["id"], attempt_id, "model"),
+                model_retry_admission(admit_retry),
+            ):
+                try:
+                    with invocation_span(
+                        self._telemetry,
+                        "local",
+                        "model",
+                        run_id,
+                        action["id"],
+                        attempt_id,
+                        metrics=self._metrics,
+                    ):
+                        response = await complete(
+                            copy.deepcopy(messages), copy.deepcopy(descriptions)
+                        )
+                except ModelOutputSchemaMismatch as exc:
+                    encoded = snapshot_model_rejection(exc)
+                else:
+                    if not isinstance(response, ModelResponse):
+                        raise ValidationError("Model provider must return ModelResponse")
+                    encoded = snapshot_model_response(response)
+                if self._metrics is not None:
+                    self._metrics._record_tokens("local", encoded["usage"])
                 self._record_model_response(run_id, action["id"], attempt_id, encoded)
         except Exception as exc:
             if not dispatch_started:
@@ -2677,8 +3227,21 @@ class LocalEngine:
                 self._step_manifest(run, action["node"])["tools"][action["tool"]]["cost"],
                 {"effect": "confirmed"},
             )
+        from .tool_output_policy import publish_tool_result
+
+        tool_manifest = self._step_manifest(run, action["node"])["tools"][action["tool"]]
+        public, blocked = publish_tool_result(action, tool_manifest, result)
+        if blocked:
+            if run["state"] not in TERMINAL and run["state"] != "cancelling":
+                run["state"], run["error"] = "failed", {"code": "guardrail_rejected"}
+                if is_graph(run):
+                    node = run["workflow"]["current"]
+                    if node is not None:
+                        run["workflow"]["nodes"][node]["state"] = "failed"
+                self.store.emit(run["id"], "run_failed", run["error"])
+            return True
         run["messages"].append(
-            {"role": "tool", "tool_call_id": action["call_id"], "content": canonical(result)}
+            {"role": "tool", "tool_call_id": action["call_id"], "content": canonical(public)}
         )
         from .local_session_model_history import record_native_message
 
@@ -2692,7 +3255,7 @@ class LocalEngine:
             None,
         )
 
-    async def _tool(self, run_id, action_id):
+    async def _tool(self, run_id, action_id, *, defer_adoption=False):
         self._checkpoint_deadline(run_id)
         run = self._authorized(run_id)
         if run["state"] in TERMINAL or run["state"] == "cancelling":
@@ -2750,7 +3313,14 @@ class LocalEngine:
             from .local_user_input import request_tool
 
             return request_tool(self, run_id, action_id, input_policy)
-        if tool.spec.requires_approval and not action["approved"]:
+        from .local_mcp_forms import continuation
+        from .mcp_form_checkpoint import MCPFormCheckpoint
+        from .tool_approval import requires_tool_approval
+        from .tool_sources import execute_mcp_form, mcp_form_config
+
+        manifest = self._step_manifest(run)["tools"][action["tool"]]
+        managed_forms = mcp_form_config(manifest["config"]) is not None
+        if requires_tool_approval(manifest, action):
             with self.store.transaction():
                 action["status"] = "waiting_approval"
                 run["state"] = "waiting_approval"
@@ -2780,12 +3350,20 @@ class LocalEngine:
             self.owner,
         )
         executor = execution_component(self, run, action)
-        manifest = self._step_manifest(run)["tools"][action["tool"]]
         if action["status"] == "outcome_unknown":
             try:
-                observation = await executor.reconcile(
-                    DispatchEnvelope(context, manifest, action["arguments"], action["digest"])
-                )
+                with invocation_span(
+                    self._telemetry,
+                    "local",
+                    "reconcile",
+                    run_id,
+                    action_id,
+                    context.attempt_id,
+                    metrics=self._metrics,
+                ):
+                    observation = await executor.reconcile(
+                        DispatchEnvelope(context, manifest, action["arguments"], action["digest"])
+                    )
             except RalfError:
                 raise
             except Exception:
@@ -2805,14 +3383,19 @@ class LocalEngine:
             current = next(a for a in self._authorized(run_id)["actions"] if a["id"] == action_id)
             if current["status"] == "completed":
                 return True
-            if tool.spec.effect not in {"read_only", "idempotent_write"}:
+            if managed_forms or tool.spec.effect not in {"read_only", "idempotent_write"}:
                 with self.store.transaction():
                     run = self._authorized(run_id)
                     if run["state"] not in TERMINAL and run["state"] != "cancelling":
                         run["state"] = "waiting_reconciliation"
                     self._commit(run, "effect_unknown", {"action_id": action_id})
                 return False
-        attempt_id = f"{action_id}:{len(action['attempts']) + 1}"
+        resume = continuation(self, run, action) if managed_forms else None
+        attempt_id = (
+            previous_attempt["id"]
+            if resume is not None
+            else f"{action_id}:{len(action['attempts']) + 1}"
+        )
         with self.store.transaction():
             run = self._authorized(run_id)
             if run["state"] == "cancelling" or run["state"] in TERMINAL:
@@ -2826,12 +3409,15 @@ class LocalEngine:
             if action["status"] == "receipt_received":
                 self._adopt_tool_observation(run_id, action_id)
                 return True
-            self.store.reserve(run_id, attempt_id, tool.spec.cost)
-            action["attempts"].append({"id": attempt_id, "status": "executing"})
+            if resume is None:
+                self.store.reserve(run_id, attempt_id, tool.spec.cost)
+                action["attempts"].append({"id": attempt_id, "status": "executing"})
+            else:
+                action["attempts"][-1]["status"] = "executing"
             action["status"] = "executing"
             self._commit(
                 run,
-                "tool_dispatch_intent",
+                "tool_dispatch_intent" if resume is None else "mcp_form_continuation_intent",
                 {
                     "action_id": action_id,
                     "attempt_id": attempt_id,
@@ -2842,7 +3428,7 @@ class LocalEngine:
         context = InvocationContext(
             self.scope, run_id, action_id, attempt_id, action["effect_key"], self.owner
         )
-        dispatch_started = False
+        dispatch_started = resume is not None
         try:
             envelope = DispatchEnvelope(context, manifest, action["arguments"], action["digest"])
             current = self._authorized(run_id)
@@ -2850,6 +3436,8 @@ class LocalEngine:
             self._checkpoint_deadline(run_id)
             current = self._authorized(run_id)
             if current["state"] in TERMINAL or current["state"] == "cancelling":
+                if resume is not None:
+                    raise ValidationError("Cancelled MCP continuation retains its prior effect")
                 self._record_not_dispatched(run_id, action_id, attempt_id, "cancelled")
                 return True
             execute = executor.execute
@@ -2857,7 +3445,26 @@ class LocalEngine:
             from .local_stream_updates import reporting
 
             with reporting(self, run_id, action_id, attempt_id, "tool"):
-                observation = await execute(envelope)
+                with invocation_span(
+                    self._telemetry,
+                    "local",
+                    "tool",
+                    run_id,
+                    action_id,
+                    attempt_id,
+                    metrics=self._metrics,
+                ):
+                    observation = (
+                        await execute_mcp_form(executor, envelope, *(resume or (None, None)))
+                        if managed_forms
+                        else await execute(envelope)
+                    )
+                if managed_forms and type(observation) is MCPFormCheckpoint:
+                    from .local_mcp_forms import adopt
+
+                    self._check_executor_release(self._authorized(run_id), executor, action)
+                    adopt(self, run_id, context, observation)
+                    return False
                 self._component_result(observation, EffectObservation, "ToolExecutor.execute")
                 self._record_tool_observation(
                     run_id,
@@ -2866,9 +3473,12 @@ class LocalEngine:
                     {"source": observation.source, "attempt_id": attempt_id},
                 )
             self._check_executor_release(self._authorized(run_id), executor, action)
-            self._adopt_tool_observation(run_id, action_id)
+            if not defer_adoption:
+                self._adopt_tool_observation(run_id, action_id)
             return True
-        except Exception as exc:
+        except (Exception, asyncio.CancelledError) as exc:
+            if isinstance(exc, asyncio.CancelledError) and not defer_adoption:
+                raise
             if not dispatch_started:
                 code = exc.code if isinstance(exc, RalfError) else "validation_error"
                 self._record_not_dispatched(run_id, action_id, attempt_id, code)
@@ -2895,7 +3505,7 @@ class LocalEngine:
                 action["status"] = "outcome_unknown"
                 action["attempts"][-1]["status"] = "unknown"
                 self.store.mark_unknown(attempt_id)
-                if run["state"] not in TERMINAL:
+                if not defer_adoption and run["state"] not in TERMINAL:
                     run["state"] = (
                         "cancelled" if run["state"] == "cancelling" else "waiting_reconciliation"
                     )

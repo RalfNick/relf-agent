@@ -17,12 +17,13 @@ from .errors import (
     AuthorizationDenied,
     CloseIncomplete,
     DefinitionMismatch,
+    NotFound,
     RalfError,
     ValidationError,
 )
 from .ports import _has_engine_close, close_engine, is_sync_callable, validate_engine
 from .storage import SQLiteStore
-from .types import RunSnapshot, Scope
+from .types import RunSnapshot, Scope, canonical
 
 
 def load_engine(db, factory_path=None, config_path=None):
@@ -84,6 +85,59 @@ def _closing_engine(engine):
             raise RuntimeBuildError(engine) from exc
 
 
+def _task_input(value, *, label="Task input"):
+    try:
+        return json.loads(value)
+    except (ValueError, RecursionError) as exc:
+        raise ValidationError(f"{label} must be valid JSON") from exc
+
+
+def _reconcile_result(args):
+    raw = args.result_json
+    if args.result_file is not None:
+        try:
+            raw = args.result_file.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            raise ValidationError("Cannot read effect receipt file as UTF-8") from exc
+    result = _task_input(raw, label="Effect receipt")
+    try:
+        canonical(result).encode("utf-8")
+    except (UnicodeError, RecursionError) as exc:
+        raise ValidationError("Effect receipt must be finite UTF-8 JSON") from exc
+    return result
+
+
+def _read_preview(args):
+    from .workflow_preview import preview_definition, preview_plan_revision
+
+    if args.factory is not None:
+        raise ValidationError("Preview accepts a catalog without loading a Python factory")
+    if args.run is not None:
+        from .runtime_router import SQLiteRunReader
+
+        if args.input_json is not None or args.config is not None:
+            raise ValidationError("Provide sample input and config only with --spec")
+        requested = (args.revision,) if args.compare is None else (args.revision, args.compare)
+        current, *original = SQLiteRunReader(args.db).plan_revisions(args.run, *requested)
+        if current is None:
+            raise NotFound("Run has no adopted DAG revision")
+        return preview_plan_revision(current, previous=original[0] if original else None)
+
+    from .runtime_builder import RuntimeBuilder
+    from .runtime_config import load_catalog, load_spec
+
+    if args.revision is not None or args.compare is not None:
+        raise ValidationError("Select revisions using --run")
+    options = {} if args.input_json is None else {"task_input": _task_input(args.input_json)}
+    result = preview_definition(load_spec(args.spec), **options)
+    if args.config is not None:
+        catalog = load_catalog(args.config)
+        result["profile"] = RuntimeBuilder(base_dir=catalog.base_dir).validate_profile(
+            catalog.default
+        )
+    return result
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="relf", description="Relf-Agent local runtime preview")
     parser.add_argument("--db", default=".ralf/runs.sqlite", help="Local execution database")
@@ -119,6 +173,29 @@ def main(argv=None):
     run.add_argument("--budget", type=int, default=32)
     run.add_argument("--session-id")
     run.add_argument("--submit-only", action="store_true")
+    preview = commands.add_parser(
+        "preview", help="Show a declaration or adopted DAG revision without executing work"
+    )
+    source = preview.add_mutually_exclusive_group(required=True)
+    source.add_argument("--spec", help="JSON/TOML Agent or Workflow declaration")
+    source.add_argument("--run", help="Local Run ID with an adopted dynamic DAG")
+    preview.add_argument("--revision", type=int, help="Adopted revision number, default latest")
+    preview.add_argument("--compare", type=int, help="Compare with another adopted revision")
+    preview.add_argument("--input-json", help="Optional sample task for input validation")
+    preview.add_argument("--mermaid", action="store_true", help="Print a Mermaid topology diagram")
+    checkpoint = commands.add_parser("checkpoint", help="Read a retained node checkpoint")
+    checkpoint.add_argument("run_id")
+    checkpoint.add_argument("node_id")
+    checkpoint.add_argument("--plan-revision", type=int, help="Adopted revision for a dynamic DAG")
+    fork = commands.add_parser("fork", help="Submit a new Run from a retained node checkpoint")
+    fork.add_argument("run_id")
+    fork.add_argument("node_id")
+    fork.add_argument("--command-id", required=True)
+    fork.add_argument("--input-json", help="New JSON input, defaulting to the source Run input")
+    fork.add_argument("--budget", type=int, default=32)
+    fork.add_argument("--plan-revision", type=int, help="Adopted revision for a dynamic DAG")
+    fork.add_argument("--source-release-digest", help="Original release digest from an SDK RunRef")
+    fork.add_argument("--session-id", help="Fresh Session ID when branching a Session Turn")
     for command in ("status", "inspect", "events", "coding-status", "resume", "cancel"):
         subparser = commands.add_parser(command)
         subparser.add_argument("run_id")
@@ -133,6 +210,17 @@ def main(argv=None):
     approve.add_argument("--digest", required=True)
     approve.add_argument("--command-id", required=True)
     approve.add_argument("--reject", action="store_true")
+    reconcile = commands.add_parser(
+        "reconcile", help="Record a verified receipt for an unknown effect"
+    )
+    reconcile.add_argument("run_id")
+    reconcile.add_argument("action_id")
+    reconcile.add_argument("--command-id", required=True)
+    receipt = reconcile.add_mutually_exclusive_group(required=True)
+    receipt.add_argument("--result-json", help="The confirmed tool result as JSON")
+    receipt.add_argument(
+        "--result-file", type=Path, help="Read the confirmed tool result from a UTF-8 JSON file"
+    )
     send_input = commands.add_parser("send-input", help="Answer an original pending input request")
     send_input.add_argument("run_id")
     send_input.add_argument("pending_id")
@@ -142,10 +230,25 @@ def main(argv=None):
     send_input.add_argument("--expected-state-revision", type=int)
     args = parser.parse_args(argv)
     try:
-        if args.command == "init":
+        if args.command == "preview":
+            from .workflow_preview import preview_mermaid, render_preview
+
+            result = _read_preview(args)
+            if args.mermaid or args.format == "text":
+                print(preview_mermaid(result) if args.mermaid else render_preview(result))
+                return 0
+        elif args.command == "init":
             from .starter import create_starter
 
             result = asdict(create_starter(args.directory, template=args.template))
+        elif args.command == "checkpoint":
+            from .runtime_router import SQLiteRunReader
+
+            result = (
+                SQLiteRunReader(args.db)
+                .node_checkpoint(args.run_id, args.node_id, plan_revision=args.plan_revision)
+                .to_dict()
+            )
         elif args.command in {"status", "inspect", "events", "coding-status"}:
             with SQLiteStore(args.db, readonly=True) as store:
                 # A read transaction keeps the summary and credit totals in one
@@ -175,8 +278,21 @@ def main(argv=None):
                 raise ValidationError(
                     "demo uses its offline profile; omit --factory/--config for this command"
                 )
-            if args.command == "run" and args.factory is None and args.config is None:
-                raise ValidationError("run requires an explicit --config or --factory")
+            if args.command == "run":
+                from .runtime_config import load_spec
+
+                if args.factory is None and args.config is None:
+                    raise ValidationError("run requires an explicit --config or --factory")
+                task_input = args.input if args.input_json is None else _task_input(args.input_json)
+                definition = load_spec(args.spec)
+            elif args.command == "fork":
+                if args.factory is None and args.config is None:
+                    raise ValidationError("fork requires an explicit --config or --factory")
+                fork_input = (
+                    {} if args.input_json is None else {"input": _task_input(args.input_json)}
+                )
+            elif args.command == "reconcile":
+                confirmed_result = _reconcile_result(args)
             with _closing_engine(load_engine(args.db, args.factory, args.config)) as engine:
                 if args.command == "demo":
                     handle = engine.submit(
@@ -186,18 +302,8 @@ def main(argv=None):
                     )
                     result = asdict(asyncio.run(engine.drive(handle.run_id)))
                 elif args.command == "run":
-                    from .runtime_config import load_spec
-
-                    try:
-                        task_input = (
-                            json.loads(args.input_json)
-                            if args.input_json is not None
-                            else args.input
-                        )
-                    except (ValueError, RecursionError) as exc:
-                        raise ValidationError("Task input must be valid JSON") from exc
                     handle = engine.submit(
-                        load_spec(args.spec),
+                        definition,
                         task_input,
                         command_id=args.command_id,
                         budget=args.budget,
@@ -207,6 +313,24 @@ def main(argv=None):
                         asdict(handle)
                         if args.submit_only
                         else asdict(asyncio.run(engine.drive(handle.run_id)))
+                    )
+                elif args.command == "fork":
+                    operation = getattr(engine, "fork_from_checkpoint", None)
+                    if not is_sync_callable(operation):
+                        raise ValidationError(
+                            "Original authority does not support checkpoint forks"
+                        )
+                    result = asdict(
+                        operation(
+                            args.run_id,
+                            args.node_id,
+                            command_id=args.command_id,
+                            budget=args.budget,
+                            release_digest=args.source_release_digest,
+                            plan_revision=args.plan_revision,
+                            session_id=args.session_id,
+                            **fork_input,
+                        )
                     )
                 elif args.command == "resume":
                     try:
@@ -226,6 +350,15 @@ def main(argv=None):
                             args.digest,
                             command_id=args.command_id,
                             approved=not args.reject,
+                        )
+                    )
+                elif args.command == "reconcile":
+                    result = asdict(
+                        engine.reconcile(
+                            args.run_id,
+                            args.action_id,
+                            confirmed_result,
+                            command_id=args.command_id,
                         )
                     )
                 elif args.command == "send-input":

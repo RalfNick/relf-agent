@@ -242,6 +242,8 @@ def tree_environment(monkeypatch, *, validation_class=None, nested_depth=1):
                         "request_digest": digest(state.request),
                         "manifest_digest": digest(state.manifest),
                     }
+                elif kind == "session_proof":
+                    result = {"request": state.request, "run_id": state.run_id}
                 else:
                     raise AssertionError(kind)
             if client.hook:
@@ -340,6 +342,53 @@ def test_closed_tree_keeps_run_registry_start_reads_and_one_final_raw_session_gr
                 "deployment_session_command": 1,
             }
         )
+        assert client.writes == []
+
+    asyncio.run(run())
+
+
+def test_publication_collects_descendants_in_the_original_sealed_tree_read(monkeypatch):
+    async def run():
+        validation, client, parent, certificate, readonly, policy, proof = await ready(
+            monkeypatch, nested_depth=2
+        )
+        assert (
+            await verification._read_session_tree(validation, readonly, policy, proof)
+            == certificate
+        )
+        tree_reads = client.reads.copy()
+        client.reads.clear()
+        client.events.clear()
+        actual, descendants = await verification._read_session_publication(
+            validation, readonly, policy, proof
+        )
+        descendants_by_id = {value["run_id"]: value["request"] for value in descendants}
+        expected = {
+            run_id: state.request
+            for run_id, state in client.states.items()
+            if run_id != parent.run_id
+        }
+        assert len(descendants) == len(expected) and descendants_by_id == expected
+        assert actual == certificate
+        assert client.reads == tree_reads + Counter(
+            {(run_id, "session_proof"): 1 for run_id in expected}
+        )
+        assert client.events.count("history") == 1 and client.writes == []
+
+    asyncio.run(run())
+
+
+def test_publication_rejects_a_changed_descendant_request_after_tree_read(monkeypatch):
+    async def run():
+        validation, client, _, _, readonly, policy, proof = await ready(monkeypatch)
+
+        def changed(run_id, kind, result):
+            if kind == "session_proof":
+                result["request"] = {**result["request"], "input": "another request"}
+
+        client.hook = changed
+        with pytest.raises(DefinitionMismatch):
+            await verification._read_session_publication(validation, readonly, policy, proof)
         assert client.writes == []
 
     asyncio.run(run())

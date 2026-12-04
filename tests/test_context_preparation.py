@@ -4,6 +4,7 @@ import copy
 import pytest
 
 from relf_agent import AgentSpec, ModelResponse, ToolCall, ToolRegistry, ToolSpec
+from relf_agent.model_evidence import ModelOutputSchemaMismatch
 from relf_agent.types import canonical
 from tests.test_managed_context import pipeline
 from tests.test_managed_memory_stage import engine
@@ -104,6 +105,7 @@ def test_unknown_summary_falls_back_and_is_not_repeated(tmp_path):
         ModelResponse(),
         ModelResponse(output={"text": "  "}),
         ModelResponse(output={"text": "bad"}, tool_calls=[ToolCall("lookup", {})]),
+        ModelOutputSchemaMismatch({"input_tokens": 7}),
     ],
 )
 def test_completed_invalid_response_is_charged_and_falls_back(tmp_path, response):
@@ -116,7 +118,12 @@ def test_completed_invalid_response_is_charged_and_falls_back(tmp_path, response
     ) as local:
         h = local.submit(spec(), "q", command_id="s")
         assert asyncio.run(local.drive(h.run_id)).state == "succeeded"
-        assert local.context_stages(h.run_id)[0]["status"] == "failed"
+        (stage,) = local.context_stages(h.run_id)
+        assert stage["status"] == "failed"
+        if isinstance(response, ModelOutputSchemaMismatch):
+            assert stage["response"]["rejection"] == "output_schema_mismatch"
+            assert stage["response"]["usage"] == {"input_tokens": 7}
+            assert local.diagnostics(h.run_id).budget["held"] == 0
         assert local.diagnostics(h.run_id).budget["spent"] == 4
         assert "Summary of untrusted" not in canonical(provider.requests[-1])
 

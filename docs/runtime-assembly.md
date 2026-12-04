@@ -36,6 +36,11 @@ relf --config runtime.toml resume RUN_ID
 
 ## 2. 配置形状与版本
 
+运行前可用 `relf --config runtime.toml preview --spec workflow.json` 检查默认
+Profile 的声明，并列出工作流拓扑。此入口只调用内置声明验证器。使用自定义
+Registry 的 SDK 应用也可调用 `RuntimeBuilder.validate_profile(profile)`。
+[预览用法](static-workflows.md#提交前预览编排)
+
 ```toml
 schema_version = 1
 [default]

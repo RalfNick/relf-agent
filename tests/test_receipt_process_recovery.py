@@ -208,3 +208,37 @@ def test_cancel_in_receiver_commit_window_adopts_evidence_without_followup(
         assert tool["result"] == results[0]
         adoption_pair(events, "tool_receipt_recorded", "tool_result_committed", tool["id"])
     assert not any(event.kind == "run_succeeded" for event in events)
+
+
+@pytest.mark.parametrize(
+    ("scenario", "cancel"),
+    [("filtered_output", False), ("blocked_output", False), ("blocked_output", True)],
+)
+def test_output_policy_reuses_durable_receipt_after_actual_process_death(
+    tmp_path, scenario, cancel
+):
+    database = tmp_path / "output.sqlite"
+    run_id = crash_at(database, scenario, "tool_receipt_recorded")
+    interrupted, _, _ = read_run(database, run_id)
+    (before,) = [action for action in interrupted["actions"] if action["kind"] == "tool"]
+    assert before["status"] == "receipt_received" and "published_result" not in before
+    calls, original_results = evidence(database)
+    assert calls == {"model": 1, "handler": 1, "reconciler": 0}
+
+    done = resume(database, scenario, run_id, cancel=cancel)
+    run, events, budget = read_run(database, run_id)
+    (after,) = [action for action in run["actions"] if action["kind"] == "tool"]
+    assert after["id"] == before["id"] and after["status"] == "completed"
+    assert after["result"] == original_results[0]
+    assert len(after["attempts"]) == 1 and budget["held"] == 0
+    adoption_pair(events, "tool_receipt_recorded", "tool_result_committed", after["id"])
+    calls, results = evidence(database)
+    assert calls["handler"] == 1 and calls["reconciler"] == 0 and results == original_results
+    if cancel:
+        assert done["state"] == "cancelled" and calls["model"] == 1
+    elif scenario == "filtered_output":
+        assert done["state"] == "succeeded" and done["result"] == {"completed": True, "written": 7}
+        assert calls["model"] == 2
+    else:
+        assert done["state"] == "failed" and done["error"] == {"code": "guardrail_rejected"}
+        assert calls["model"] == 1

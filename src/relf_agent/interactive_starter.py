@@ -191,27 +191,32 @@ from relf_agent.errors import RalfError
 from .runtime import ENVIRONMENTS, SPEC, TASK, create_engine
 
 
-async def _report(run, snapshot):
+def _report(run, snapshot, pending):
     return {
         "ref": run.ref.to_dict(),
         "state": snapshot.state,
         "result": snapshot.result,
         "error": snapshot.error,
-        "pending": await run.pending(),
+        "pending": list(pending),
     }
+
+
+async def _next_report(run):
+    progress = await run.wait_for_control()
+    return _report(run, progress.snapshot, progress.controls)
 
 
 async def _execute(args):
     async with Runtime(create_engine(args.db), owned=True) as runtime:
         if args.command == "start":
             run = await runtime.create_agent(SPEC).submit(TASK, command_id=args.command_id)
-            report = await _report(run, (await run.wait()).snapshot)
+            report = await _next_report(run)
             return {**report, "receipt": asdict(run.receipt)}
 
         ref = await runtime.areference(args.run_id)
         run = await runtime.aattach(ref)
         if args.command == "inspect":
-            return await _report(run, await run.status())
+            return _report(run, await run.status(), await run.pending())
         if args.command == "events":
             after = (
                 EventCursor.from_token(args.after_cursor) if args.after_cursor is not None else 0
@@ -230,7 +235,7 @@ async def _execute(args):
             return None
         if args.command == "resume":
             await run.resume()
-            return await _report(run, (await run.wait()).snapshot)
+            return await _next_report(run)
         if args.command == "reply":
             receipt = await run.send_input(
                 args.pending_id,

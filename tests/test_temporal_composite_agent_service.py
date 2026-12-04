@@ -5,9 +5,12 @@ import os
 import sqlite3
 import uuid
 
+import httpx
 import pytest
 
 import relf_agent as r
+from relf_agent.a2a import A2AApplication, A2AClient
+from relf_agent.handoff import SQLiteInbox
 from relf_agent.temporal import TemporalEngine, build_temporal_worker, replay_temporal_history
 from relf_agent.temporal_activities import TemporalRuntime
 
@@ -142,7 +145,8 @@ def test_actual_composite_facade_original_child_approval_reconnect_and_history(t
                 info = await changed.diagnostics(run_id)
                 todo.extend(c["run_id"] for c in info.workflow.get("children", []))
                 await replay_temporal_history(
-                    await client.get_workflow_handle(run_id).fetch_history()
+                    await client.get_workflow_handle(run_id).fetch_history(),
+                    namespace=client.namespace,
                 )
 
     asyncio.run(scenario())
@@ -172,6 +176,11 @@ def test_actual_root_cancel_propagates_and_releases_undispatched_approval_capaci
                 receipt = await run.cancel(command_id="stop")
                 assert await run.cancel(command_id="stop") == receipt
                 assert (await run.wait(wait_timeout=1)).snapshot.state == "cancelled"
+                assert await run.pending() == [] and not database.exists()
+                observed = await run.wait_for_control(wait_timeout=0)
+                assert observed.wait_reason == "state_reached" and observed.controls == ()
+                timing = await run.timing()
+                assert timing.state == "cancelled" and timing.elapsed_seconds is not None
                 deadline = asyncio.get_running_loop().time() + 20
                 while not (await run.diagnostics()).workflow["quiescent"]:
                     assert asyncio.get_running_loop().time() < deadline, (
@@ -180,8 +189,77 @@ def test_actual_root_cancel_propagates_and_releases_undispatched_approval_capaci
                     await asyncio.sleep(0.1)
                 assert await run.pending() == [] and not database.exists()
                 assert (await run.diagnostics()).budget["reserved"] == 0
+                assert await run.timing() == timing
                 await replay_temporal_history(
-                    await client.get_workflow_handle(run.ref.run_id).fetch_history()
+                    await client.get_workflow_handle(run.ref.run_id).fetch_history(),
+                    namespace=client.namespace,
                 )
+
+    asyncio.run(scenario())
+
+
+def test_actual_http_target_observation_keeps_temporal_owner_across_worker_change(tmp_path):
+    async def scenario():
+        from temporalio.client import Client
+
+        database = tmp_path / "calls.sqlite"
+        execution = resources(database)
+        client = await Client.connect(os.environ["RALF_TEST_TEMPORAL_ADDRESS"])
+        queue = "control-targets-" + uuid.uuid4().hex
+        scope = r.Scope("a2a-targets", queue)
+        engine = TemporalEngine(
+            client, task_queue=queue, release=execution.orchestration_release, scope=scope
+        )
+        inbox = SQLiteInbox(tmp_path / "inbox.sqlite")
+
+        async def authenticate(headers):
+            return scope
+
+        app = A2AApplication(
+            engine_for_scope=lambda _: engine,
+            spec=definition("nested"),
+            inbox=inbox,
+            authenticate=authenticate,
+            url="http://test/rpc",
+            enable_run_controls=True,
+            budget=64,
+        )
+        try:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app)) as http:
+                api = A2AClient("http://test/rpc", client=http)
+
+                async def wait_state(task_id, name):
+                    async with asyncio.timeout(30):
+                        while (await api.get_task(task_id))["metadata"]["ralf"]["state"] != name:  # noqa: ASYNC110
+                            await asyncio.sleep(0.025)
+
+                async with build_temporal_worker(client, task_queue=queue, runtime=execution):
+                    task_id = (await api.send_message("submit", "q"))["id"]
+                    await wait_state(task_id, "waiting_approval")
+                    before = await api.get_pending_controls(task_id)
+                    (item,) = before["controls"]
+                    (outer_child,) = (await engine.diagnostics(task_id)).workflow["children"]
+                    (leaf,) = (await engine.diagnostics(outer_child["run_id"])).workflow["children"]
+                    owner_id = item["ownerTaskId"]
+                    assert owner_id == leaf["run_id"] and item["kind"] == "approval"
+                    assert not database.exists()
+
+                async with build_temporal_worker(client, task_queue=queue, runtime=execution):
+                    assert await api.get_pending_controls(task_id) == before
+                    args = owner_id, item["actionId"], item["targetDigest"]
+                    receipt = await api.approve_task(*args, command_id="approve")
+                    assert receipt["receipt"]["run_id"] == owner_id
+                    await wait_state(task_id, "succeeded")
+                    assert await api.approve_task(*args, command_id="approve") == receipt
+                    assert (await api.get_pending_controls(task_id))["controls"] == []
+                    with sqlite3.connect(database) as effects:
+                        assert effects.execute("SELECT n FROM calls").fetchall() == [(1,)]
+                    for run_id in (task_id, outer_child["run_id"], owner_id):
+                        history = await client.get_workflow_handle(run_id).fetch_history()
+                        (tmp_path / f"{run_id}.json").write_text(history.to_json())
+                        await replay_temporal_history(history, namespace=client.namespace)
+        finally:
+            inbox.close()
+            await engine.aclose()
 
     asyncio.run(scenario())

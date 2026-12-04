@@ -7,6 +7,7 @@ import zlib
 
 from .errors import AuthorizationDenied, DefinitionMismatch, ValidationError
 from .session_types import SessionRef, integer
+from .temporal_absolute_deadlines import PUBLIC_MARKER
 from .temporal_deployment_admission import (
     _exact,
     _namespace,
@@ -229,6 +230,10 @@ _TURN_ADDITIONS = frozenset(
         "session_native_history",
         "session_data_binding",
         "session_lineage",
+        "session_checkpoint_fork",
+        "vision_images",
+        "deadline_at",
+        PUBLIC_MARKER,
     }
 )
 _PHASES = frozenset(
@@ -360,6 +365,19 @@ def _intent(value, deployment_id):
     credits(request["budget"])
     if len(canonical(request["input"])) > HISTORY_CHARS // 2:
         raise ValidationError("Session input exceeds its existing conversation allowance")
+    if "vision_images" in request:
+        from .vision import admit_turn_images
+
+        admit_turn_images(request, original["definition"], manifest=submission["manifest"])
+    if "deadline_at" in request or PUBLIC_MARKER in request:
+        from .temporal_absolute_deadlines import public_workflow
+
+        if public_workflow(request, submission["manifest"]) is None:
+            _reject()
+    if "session_checkpoint_fork" in request:
+        from .temporal_session_checkpoint_fork import validate_public_request
+
+        validate_public_request(request, submission["manifest"])
     validate_history(request, submission["manifest"], value["scope"])
     _same(
         request["session_turn"],

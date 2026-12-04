@@ -138,6 +138,16 @@ def begin_activity(state, payload):
             previous["allowed"] and not previous["stopped"] and state.deployment_seal is None,
         )
     check_unsealed(state)
+    from .temporal_absolute_deadlines import PUBLIC_MARKER
+
+    if PUBLIC_MARKER in state.request:
+        from .temporal_parent_state import SELECTION_ACTIVITY
+        from .temporal_state import MODEL_ACTIVITY
+
+        if payload["activity_name"] in {MODEL_ACTIVITY, SELECTION_ACTIVITY}:
+            state.expire_if_due()
+            if state.state in TERMINAL or state.state == "cancelling":
+                return _ack(payload, "allowed", False)
     if len(state.deployment_calls) >= CALL_CAPACITY:
         raise ValidationError("Original actual-call ledger capacity exhausted")
     if any(

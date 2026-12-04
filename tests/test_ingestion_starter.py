@@ -91,7 +91,8 @@ def test_standalone_ingest_query_receipt_replay_and_reopen(tmp_path):
 @pytest.mark.parametrize(
     "name,data",
     [
-        ("unsupported.xlsx", b"office"),
+        ("unsupported.xls", b"office"),
+        ("bad.xlsx", b"not a ZIP package"),
         ("bad.pdf", b"pdf"),
         ("bad.md", b"\xff"),
         ("large.txt", b"a" * (1024 * 1024 + 1)),
@@ -100,6 +101,7 @@ def test_standalone_ingest_query_receipt_replay_and_reopen(tmp_path):
     ],
     ids=[
         "unsupported",
+        "malformed-xlsx",
         "malformed-pdf",
         "invalid-utf8",
         "too-large",

@@ -13,7 +13,7 @@ import os
 import sqlite3
 import threading
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from dataclasses import asdict
 from datetime import timedelta
 
@@ -23,6 +23,8 @@ from relf_agent import (
     AgentSpec,
     ComponentRegistry,
     ModelResponse,
+    RunRef,
+    Runtime,
     Scope,
     TemporalProfile,
     TemporalRuntimeBuilder,
@@ -30,11 +32,13 @@ from relf_agent import (
     ToolExecutionOwner,
     ToolRegistry,
     ToolSpec,
+    build_temporal_worker,
+    replay_temporal_history,
 )
-from relf_agent.errors import CapacityExceeded, IdempotencyConflict
+from relf_agent.errors import CapacityExceeded, DefinitionMismatch, IdempotencyConflict
 from relf_agent.executors import EffectObservation
 from relf_agent.governance import DeploymentAdmissionPolicy
-from relf_agent.temporal import TemporalEngine, build_temporal_worker, replay_temporal_history
+from relf_agent.temporal import TemporalEngine
 from relf_agent.temporal_activities import TemporalRuntime
 from relf_agent.temporal_deployment_admission import registry_id, root_run_id
 from relf_agent.types import canonical, digest, submission_request
@@ -58,6 +62,272 @@ CASES = [
     "dynamic-dag",
     "nested-parent-sequence",
 ]
+
+
+@pytest.mark.parametrize(
+    "dynamic,registry_version",
+    [(False, 2), (True, 2), (True, 3), (True, 4)],
+    ids=["static-2", "dynamic-2", "dynamic-3", "dynamic-4"],
+)
+def test_public_checkpoint_fork_recovers_its_original_capacity_and_approval(
+    tmp_path, dynamic, registry_version, monkeypatch
+):
+    from relf_agent import temporal_deployment_checkpoint_fork as protocol
+    from relf_agent.temporal_parent_state import PARENT_WORKFLOW_NAME
+
+    from .test_dynamic_graph_state import StatePlanner, definition, proposal
+    from .test_graph_shared_state import (
+        FINAL,
+        MERGED,
+        START,
+        approve,
+        fixture,
+        integration_graph,
+        pause,
+    )
+
+    async def scenario():
+        calls, effects = [], []
+        providers, tools = fixture(calls, effects)
+        options = {
+            "providers": providers,
+            "tools": tools,
+            "planners": {"state-planner": StatePlanner()},
+        }
+        spec = definition() if dynamic else integration_graph()
+        location = {"plan_revision": 0} if dynamic else {}
+        async with public_system(tmp_path, options=options) as system:
+            system.engine._deployment_registry_protocol = registry_version
+            fault = SDKFaultClient(system.client, lose="release") if not dynamic else None
+            async with system.worker(client=fault), Runtime.from_temporal(system.engine) as host:
+                accepted = await system.submit(spec, {})
+                source = await host.aattach(await host.areference(accepted.run_id))
+                original = await pause(source, 20)
+                await _eventually(
+                    lambda: source.diagnostics(),
+                    lambda info: any(
+                        c["member"] == "right" and c["settled"] for c in info.workflow["children"]
+                    ),
+                )
+                if dynamic:
+                    await system.engine.patch_plan(
+                        source.ref.run_id,
+                        proposal(patched=True),
+                        expected_plan_revision=0,
+                        command_id="patch-before-fork",
+                    )
+                await approve(host, source, original, 20)
+                if fault is not None:
+                    await _eventually(lambda: asyncio.sleep(0, result=fault.dropped), bool)
+                    assert fault.dropped[0]["kind"] == "release"
+                await system.count(0)
+                system.targets.add(
+                    root_run_id(system.policy.deployment_id, asdict(system.scope), "fork")
+                )
+                branch = await source.fork_from_checkpoint("right", command_id="fork", **location)
+                registry = system.client.get_workflow_handle(system.engine.command_registry_id)
+                configuration = await registry.query(
+                    "view",
+                    {
+                        "kind": "deployment_configuration",
+                        "scope": asdict(system.scope),
+                        "admission_policy": system.policy.identity,
+                        "namespace": system.namespace,
+                    },
+                )
+                assert configuration["version"] == registry_version
+                item = await pause(branch, 20)
+                assert item["action_id"] != original["action_id"]
+                assert len(effects) == 1 and calls.count(("right", START)) == 1
+                await system.count(1)
+                with pytest.raises(CapacityExceeded):
+                    await system.submit(spec, {}, command_id="other-while-held")
+            async with system.worker(), Runtime.from_temporal(system.engine) as host:
+                source = await host.aattach(source.ref)
+
+                async def unavailable(*_):
+                    raise AssertionError(
+                        "An already accepted fork must not read the original source"
+                    )
+
+                with monkeypatch.context() as patch:
+                    patch.setattr(protocol, "prepare_request", unavailable)
+                    retry = await source.fork_from_checkpoint(
+                        "right", command_id="fork", **location
+                    )
+                    with pytest.raises(IdempotencyConflict):
+                        await source.fork_from_checkpoint(
+                            "right", command_id="fork", budget=33, **location
+                        )
+                assert retry.ref == branch.ref and retry.receipt == branch.receipt
+                assert await retry.pending() == [item]
+                owner = await host.aattach(RunRef.from_dict(item["ref"]))
+                await owner.approve(item["action_id"], item["digest"], command_id="fork-approve")
+                result = (await retry.wait(wait_timeout=20, terminal_only=True)).snapshot
+                assert result.state == "succeeded" and result.result == (
+                    MERGED if dynamic else FINAL
+                )
+                await system.count(0)
+                closure = await system.closure(retry.ref.run_id)
+                with pytest.raises(DefinitionMismatch):
+                    protocol.validate_actual_workflow(closure["deployment"], PARENT_WORKFLOW_NAME)
+                if dynamic:
+                    system.targets.add(
+                        root_run_id(
+                            system.policy.deployment_id, asdict(system.scope), "cancel-fork"
+                        )
+                    )
+                    cancelled = await source.fork_from_checkpoint(
+                        "right", command_id="cancel-fork", **location
+                    )
+                    await pause(cancelled, 20)
+                    await cancelled.cancel(command_id="cancel-only-branch")
+                    assert (
+                        await cancelled.wait(wait_timeout=20, terminal_only=True)
+                    ).snapshot.state == "cancelled"
+                    await system.count(0)
+                assert (await source.status()).result == FINAL
+                assert calls.count(("right", START)) == 1 and len(effects) == 2
+                history = await system.client.get_workflow_handle(branch.ref.run_id).fetch_history()
+                (tmp_path / "deployment-fork.json").write_text(history.to_json())
+                await replay_temporal_history(history, namespace=system.client.namespace)
+
+    asyncio.run(asyncio.wait_for(scenario(), 120))
+
+
+def test_public_fork_and_session_turn_share_registry_four_capacity(tmp_path):
+    from relf_agent.temporal_session_state import workflow_id
+
+    from .test_graph_shared_state import FINAL, START, approve, fixture, integration_graph, pause
+
+    class SessionProvider:
+        identity = {"kind": "mixed-registry-session", "version": "1"}
+
+        async def complete(self, messages, tools):
+            if not any(message["role"] == "tool" for message in messages):
+                return ModelResponse(tool_calls=(ToolCall("confirm", {}, "session-confirm"),))
+            return ModelResponse(output="session-finished")
+
+    async def confirm(arguments, context):
+        return {"confirmed": True}
+
+    async def scenario():
+        calls, effects = [], []
+        providers, tools = fixture(calls, effects)
+        async with public_system(
+            tmp_path, options={"providers": providers, "tools": tools}, roots=2
+        ) as system:
+            session_tools = ToolRegistry()
+            session_tools.register(
+                ToolSpec(
+                    "confirm",
+                    "Confirm the test request",
+                    {"type": "object"},
+                    effect="read_only",
+                    requires_approval=True,
+                ),
+                confirm,
+            )
+            components = ComponentRegistry()
+            components.register(
+                "provider", "held-session", lambda config, context: SessionProvider()
+            )
+            components.register("tools", "held-session", lambda config, context: session_tools)
+            profile = TemporalProfile(
+                "held-session",
+                "1",
+                {"default": {"adapter": "held-session"}},
+                {"tools": {"adapter": "held-session"}},
+                execution={"enable_sessions": True, "deployment_sessions": True},
+            )
+            owner = await TemporalRuntimeBuilder(components, base_dir=tmp_path).abuild(
+                profile,
+                scope=Scope(system.scope.workspace, system.scope.principal + "-session-peer"),
+                admission_policy=system.policy,
+            )
+            queue = system.queue + "-session"
+            client = system.client
+            engine = owner.create_engine(client, task_queue=queue, activity_timeout=10)
+            try:
+                await owner.start_worker(client, task_queue=queue)
+                async with Runtime.from_temporal(engine) as session_host, system.worker():
+                    session = await session_host.open_session(
+                        AgentSpec("peer", "Call confirm.", ("confirm",)),
+                        "shared",
+                        command_id="session-open",
+                    )
+                    system.targets.add(workflow_id(session.ref.key))
+                    turn = await session.submit("task", command_id="session-turn")
+                    system.targets.add(turn.ref.run_id)
+                    waiting = await turn.wait_for_control(wait_timeout=20)
+                    assert waiting.wait_reason == "control_available"
+                    (session_approval,) = waiting.controls
+                    assert session_approval["kind"] == "approval"
+                    await system.count(1)
+                    async with Runtime.from_temporal(system.engine) as host:
+                        graph = integration_graph()
+                        original = await system.submit(graph, {})
+                        source = await host.aattach(await host.areference(original.run_id))
+                        pending = await pause(source, 20)
+                        await _eventually(
+                            source.diagnostics,
+                            lambda info: any(
+                                c["member"] == "right" and c["settled"]
+                                for c in info.workflow["children"]
+                            ),
+                        )
+                        await approve(host, source, pending, 20)
+                        await system.count(1)
+                        system.targets.add(
+                            root_run_id(system.policy.deployment_id, asdict(system.scope), "fork")
+                        )
+                        branch = await source.fork_from_checkpoint("right", command_id="fork")
+                        item = await pause(branch, 20)
+                        await system.count(2)
+                        with pytest.raises(CapacityExceeded):
+                            await system.submit(graph, {}, command_id="blocked")
+                        assert (await session.status()).busy
+                        await turn.approve(
+                            session_approval["action_id"],
+                            session_approval["digest"],
+                            command_id="approve-session",
+                        )
+                        session_result = (
+                            await turn.wait(wait_timeout=30, terminal_only=True)
+                        ).snapshot
+                        assert session_result.state == "succeeded"
+                        assert session_result.result == "session-finished"
+                        await _eventually(session.status, lambda value: not value.busy)
+                        await system.count(1)
+                        assert await branch.pending() == [item]
+                        target = await host.aattach(RunRef.from_dict(item["ref"]))
+                        await target.approve(
+                            item["action_id"], item["digest"], command_id="approve-fork"
+                        )
+                        result = (await branch.wait(wait_timeout=20, terminal_only=True)).snapshot
+                        assert result.state == "succeeded" and result.result == FINAL
+                        await system.count(0)
+                        assert calls.count(("right", START)) == 1 and len(effects) == 2
+                        for name, run_id in (
+                            ("ordinary-fork", branch.ref.run_id),
+                            ("session-turn", turn.ref.run_id),
+                            ("registry-four", engine.command_registry_id),
+                        ):
+                            history = await client.get_workflow_handle(run_id).fetch_history()
+                            (tmp_path / f"{name}.json").write_text(history.to_json())
+                            await replay_temporal_history(history, namespace=client.namespace)
+            except BaseException as primary:
+                try:
+                    await owner.aclose(wait_timeout=30)
+                except BaseException as cleanup:
+                    raise BaseExceptionGroup(
+                        "Shared Registry failure and Session cleanup failure", [primary, cleanup]
+                    ) from None
+                raise
+            else:
+                await owner.aclose(wait_timeout=30)
+
+    asyncio.run(asyncio.wait_for(scenario(), 120))
 
 
 class SDKFaultClient:
@@ -146,9 +416,10 @@ class SQLiteEffectEvidence:
         self.path = str(path)
         self.block_ack = False
         self.ack_attempted = asyncio.Event()
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute(
-                "CREATE TABLE effects (scope TEXT, effect_key TEXT, identity TEXT, target TEXT, "
+                "CREATE TABLE IF NOT EXISTS effects "
+                "(scope TEXT, effect_key TEXT, identity TEXT, target TEXT, "
                 "state TEXT, result TEXT, source TEXT, adopted_digest TEXT, "
                 "run_id TEXT, action_id TEXT, "
                 "PRIMARY KEY(scope,effect_key))"
@@ -181,7 +452,7 @@ class SQLiteEffectEvidence:
 
     async def begin(self, envelope):
         scope, key, identity, target = self._key(envelope)
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             row = self._record(db, envelope)
             if row is not None:
@@ -210,7 +481,7 @@ class SQLiteEffectEvidence:
 
     async def received(self, envelope, observation):
         scope, key, _, _ = self._key(envelope)
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             assert self._record(db, envelope) is not None
             db.execute(
@@ -221,7 +492,7 @@ class SQLiteEffectEvidence:
             )
 
     async def observation(self, envelope):
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db:
             row = self._record(db, envelope)
         return (
             None if row is None or row[2] is None else EffectObservation(json.loads(row[2]), row[3])
@@ -232,7 +503,7 @@ class SQLiteEffectEvidence:
         if self.block_ack:
             raise ConnectionError("injected unavailable effect evidence ACK")
         scope, key, _, _ = self._key(envelope)
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             row = self._record(db, envelope)
             assert row is not None
@@ -494,10 +765,12 @@ class PublicSystem:
 
 
 @asynccontextmanager
-async def public_system(directory, *, hold=False, approval=False, options=None, profile=None):
+async def public_system(
+    directory, *, hold=False, approval=False, options=None, profile=None, roots=1
+):
     clients, namespace = await _clients()
     queue = "deployment-public-" + uuid.uuid4().hex
-    policy = DeploymentAdmissionPolicy(queue, max_active_root_runs=1)
+    policy = DeploymentAdmissionPolicy(queue, max_active_root_runs=roots)
     probe = BusinessProbe(hold=hold)
     assembly = None
     if profile is None:
@@ -1072,6 +1345,10 @@ def test_actual_clients_share_capacity_without_foreign_scope_locators(tmp_path):
                 and view["counts"]["held_root_runs_for_scope"] == 0
             )
             assert view["held_roots"] == [] and original.run_id not in canonical(view)
+            own_capacity = await system.engine.root_capacity()
+            foreign_capacity = await foreign[0].root_capacity()
+            assert own_capacity.held_root_runs == 1 and foreign_capacity.held_root_runs == 0
+            assert own_capacity.configured_limit == foreign_capacity.configured_limit == 1
             system.probe.release.set()
             await system.count(0)
             system.probe.release.clear()

@@ -347,6 +347,7 @@ async def evaluate_semantic_rag(
     prices=None,
     max_embedding_calls=128,
     model_continuation=False,
+    fusion=None,
 ):
     """Run the original ingestion/retrieval/Agent/scorer with explicit components.
 
@@ -367,6 +368,7 @@ async def evaluate_semantic_rag(
         prices=prices,
         max_embedding_calls=max_embedding_calls,
         model_continuation=model_continuation,
+        fusion=fusion,
     )
     absent = await evaluate_rag(None, **options)
     if provider is None:
@@ -416,6 +418,9 @@ def arguments(argv):
     parser.add_argument("--embedding-revision", default=REVISION)
     parser.add_argument("--max-embedding-calls", type=int, default=128)
     parser.add_argument(
+        "--fusion-json", help="Explicit RRF configuration matching a semantic Profile"
+    )
+    parser.add_argument(
         "--typed-answers",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -431,9 +436,11 @@ async def run(args):
     from .planning_evaluation_cli import _http_provider
     from .rag_evaluation import OfflineRAGProvider
     from .rag_evaluation_cases import load_rag_cases
+    from .rag_evaluation_cli import _fusion_json
 
     limits, prices = _configuration(args)
     cases = load_rag_cases(args.cases)
+    fusion = _fusion_json(getattr(args, "fusion_json", None))
     if type(args.embedding_revision) is not str or args.embedding_revision != REVISION:
         raise ValidationError("Select the pinned local semantic model revision")
     await evaluate_semantic_rag(
@@ -441,6 +448,7 @@ async def run(args):
         cases=cases,
         typed_answers=args.typed_answers,
         max_embedding_calls=args.max_embedding_calls,
+        fusion=fusion,
     )
     async with AsyncExitStack() as owned:
         provider = reason = None
@@ -462,6 +470,7 @@ async def run(args):
                 typed_answers=args.typed_answers,
                 prices=prices,
                 max_embedding_calls=args.max_embedding_calls,
+                fusion=fusion,
                 model_continuation=args.provider
                 in {"gemini-functions", "deepseek-thinking", "openai-responses-reasoning"},
             )

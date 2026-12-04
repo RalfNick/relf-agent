@@ -22,13 +22,17 @@ from .retrieval import (
     Chunk,
     Document,
     DocumentRecord,
+    KnowledgeDeletionReceipt,
     KnowledgeVersionConflict,
     RetrievalQuery,
     RetrievalResult,
     _bounded_result,
+    _check_deletion_capacity,
     _chunk_config,
+    _deletion_command,
     _expiry,
     _make_chunks,
+    _replay_deletion,
     _retrieved,
     _scope,
     _text,
@@ -62,6 +66,24 @@ _MEMORY_SCHEMA = (
 )
 
 _KNOWLEDGE_SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS ralf_knowledge_index_leases (
+        workspace TEXT NOT NULL, principal TEXT NOT NULL, namespace TEXT NOT NULL,
+        consumer TEXT NOT NULL, token TEXT NOT NULL, expires_at DOUBLE PRECISION NOT NULL,
+        PRIMARY KEY(workspace,principal,namespace,consumer))""",
+    """CREATE TABLE IF NOT EXISTS ralf_knowledge_index_checkpoints (
+        workspace TEXT NOT NULL, principal TEXT NOT NULL, namespace TEXT NOT NULL,
+        consumer TEXT NOT NULL, binding TEXT NOT NULL, sequence BIGINT NOT NULL,
+        PRIMARY KEY(workspace,principal,namespace,consumer))""",
+    """CREATE TABLE IF NOT EXISTS ralf_knowledge_changes (
+        workspace TEXT NOT NULL, principal TEXT NOT NULL, namespace TEXT NOT NULL,
+        sequence BIGINT NOT NULL, kind TEXT NOT NULL, command_id TEXT NOT NULL,
+        document_id TEXT NOT NULL, document_version BIGINT NOT NULL,
+        PRIMARY KEY(workspace,principal,namespace,sequence))""",
+    """CREATE TABLE IF NOT EXISTS ralf_knowledge_deletions (
+        workspace TEXT NOT NULL, principal TEXT NOT NULL, namespace TEXT NOT NULL,
+        command_id TEXT NOT NULL, document_id TEXT NOT NULL,
+        document_version BIGINT NOT NULL CHECK (document_version >= 1),
+        PRIMARY KEY (workspace,principal,namespace,command_id))""",
     """CREATE TABLE IF NOT EXISTS ralf_knowledge_documents (
         workspace TEXT NOT NULL, principal TEXT NOT NULL, namespace TEXT NOT NULL,
         document_id TEXT NOT NULL, version BIGINT NOT NULL CHECK (version >= 1),
@@ -585,6 +607,7 @@ class PostgresKnowledgeStore(_PostgresAdapter):
         _chunk_config(chunk_size, overlap)
         super().__init__(connection, backend_id=backend_id, owns_connection=owns_connection)
         self.chunk_size, self.overlap = chunk_size, overlap
+        self._bootstrap_schema_ready = False
 
     @classmethod
     async def connect(cls, dsn, *, backend_id, chunk_size=1000, overlap=100):
@@ -604,9 +627,29 @@ class PostgresKnowledgeStore(_PostgresAdapter):
             raise
 
     async def initialize(self):
+        from .knowledge_index_bootstrap import (
+            POSTGRES_BOOTSTRAP_ABORT_SCHEMA,
+            POSTGRES_BOOTSTRAP_SCHEMA,
+            POSTGRES_ROUTABLE_INDEX_SCHEMA,
+        )
+        from .knowledge_index_readers import POSTGRES_READER_SCHEMA
+        from .knowledge_index_retirement import POSTGRES_INDEX_RETIREMENTS_SCHEMA
+        from .knowledge_index_routing import POSTGRES_INDEX_ROUTES_SCHEMA
         from .postgres_ingestion import INGESTION_SCHEMA
 
-        await self._initialize([*_KNOWLEDGE_SCHEMA, INGESTION_SCHEMA])
+        await self._initialize(
+            [
+                *_KNOWLEDGE_SCHEMA,
+                INGESTION_SCHEMA,
+                POSTGRES_BOOTSTRAP_SCHEMA,
+                POSTGRES_BOOTSTRAP_ABORT_SCHEMA,
+                POSTGRES_ROUTABLE_INDEX_SCHEMA,
+                POSTGRES_INDEX_ROUTES_SCHEMA,
+                POSTGRES_INDEX_RETIREMENTS_SCHEMA,
+                *POSTGRES_READER_SCHEMA,
+            ]
+        )
+        self._bootstrap_schema_ready = True
 
     async def _remove_chunks(self, prefix, document_id):
         await self._execute(
@@ -628,6 +671,9 @@ class PostgresKnowledgeStore(_PostgresAdapter):
         _version(expected_version, "Expected document version")
         expires_at = _expiry(expires_at)
         async with self._transaction(("document", *prefix, document.document_id)):
+            from .knowledge_index_bootstrap import postgres_require_logged
+
+            await postgres_require_logged(self, prefix)
             return await self._write_document(prefix, document, expected_version, expires_at)
 
     async def ingestion_receipt(self, scope, namespace, command_id):
@@ -775,11 +821,143 @@ class PostgresKnowledgeStore(_PostgresAdapter):
         chunks = await self._read_chunks(scope, namespace, chunk_id, single=True)
         return chunks[0] if chunks else None
 
-    async def delete(self, scope, namespace, document_id, *, expected_version):
+    async def knowledge_index_lease(
+        self, scope, namespace, consumer, binding, *, operation, token, seconds=30, advance=None
+    ):
+        from .knowledge_index_checkpoint import postgres_lease
+
+        return await postgres_lease(
+            self, scope, namespace, consumer, binding, operation, token, seconds, advance
+        )
+
+    async def knowledge_index_checkpoint(
+        self, scope, namespace, consumer, binding, *, advance=None
+    ):
+        from .knowledge_index_checkpoint import postgres_checkpoint
+
+        return await postgres_checkpoint(self, scope, namespace, consumer, binding, advance)
+
+    async def knowledge_changes(self, scope, namespace, *, after=0, limit=32):
+        from .knowledge_changes import postgres_changes
+
+        return await postgres_changes(self, scope, namespace, after, limit)
+
+    async def compact_knowledge_changes(self, scope, namespace, *, through, limit=128):
+        """Remove a bounded prefix acknowledged by every registered index consumer."""
+        from .knowledge_change_retention import postgres_compact
+
+        return await postgres_compact(self, scope, namespace, through, limit)
+
+    async def knowledge_index_retirement(self, scope, namespace, consumer):
+        from .knowledge_index_retirement import postgres_index_retirement
+
+        return await postgres_index_retirement(self, scope, namespace, consumer)
+
+    async def retire_knowledge_index_route(
+        self, scope, namespace, route, *, consumer, binding, expected_revision, command_id
+    ):
+        from .knowledge_index_retirement import postgres_retire_index
+
+        return await postgres_retire_index(
+            self,
+            scope,
+            namespace,
+            route,
+            consumer=consumer,
+            binding=binding,
+            expected_revision=expected_revision,
+            command_id=command_id,
+        )
+
+    async def knowledge_index_reader(
+        self,
+        scope,
+        namespace,
+        route,
+        *,
+        operation,
+        reader=None,
+        token=None,
+        readers=None,
+        capabilities=None,
+        seconds=30,
+    ):
+        from .knowledge_index_readers import postgres_index_reader
+
+        return await postgres_index_reader(
+            self, scope, namespace, route, operation, reader, token, readers, capabilities, seconds
+        )
+
+    async def knowledge_index_route(self, scope, namespace, route):
+        from .knowledge_index_routing import postgres_index_route
+
+        return await postgres_index_route(self, scope, namespace, route)
+
+    async def promote_knowledge_index_route(
+        self, scope, namespace, route, *, consumer, binding, expected_revision, command_id
+    ):
+        from .knowledge_index_routing import postgres_promote_index_route
+
+        return await postgres_promote_index_route(
+            self,
+            scope,
+            namespace,
+            route,
+            consumer=consumer,
+            binding=binding,
+            expected_revision=expected_revision,
+            command_id=command_id,
+        )
+
+    async def knowledge_index_bootstrap(
+        self, scope, namespace, consumer, binding, *, operation, limit=32, token=None, page=None
+    ):
+        from .knowledge_index_bootstrap import postgres_bootstrap
+
+        return await postgres_bootstrap(
+            self, scope, namespace, consumer, binding, operation, limit, token, page
+        )
+
+    async def _find_deletion(self, prefix, command_id):
+        row = await self._execute(
+            "SELECT document_id,document_version FROM ralf_knowledge_deletions "
+            "WHERE workspace=%s AND principal=%s AND namespace=%s AND command_id=%s",
+            (*prefix, command_id),
+            fetch="one",
+        )
+        return None if row is None else KnowledgeDeletionReceipt(*row)
+
+    async def deletion_receipt(self, scope, namespace, command_id):
+        prefix = _scope(scope, namespace)
+        _deletion_command(command_id)
+        async with self._transaction():
+            return await self._find_deletion(prefix, command_id)
+
+    async def delete(self, scope, namespace, document_id, *, expected_version, command_id=None):
         prefix = _scope(scope, namespace)
         _text(document_id, "Document identity")
         _version(expected_version, "Expected document version")
+        if command_id is not None:
+            _deletion_command(command_id)
         async with self._transaction(("document", *prefix, document_id)):
+            if command_id is not None:
+                await self._execute(
+                    "SELECT pg_advisory_xact_lock(%s)", (_advisory_key(("deletion", *prefix)),)
+                )
+                previous = await self._find_deletion(prefix, command_id)
+                if previous is not None:
+                    return _replay_deletion(previous, document_id, expected_version)
+                (count,) = await self._execute(
+                    "SELECT COUNT(*) FROM ralf_knowledge_deletions "
+                    "WHERE workspace=%s AND principal=%s AND namespace=%s",
+                    prefix,
+                    fetch="one",
+                )
+                _check_deletion_capacity(count)
+            else:
+                from .knowledge_index_bootstrap import postgres_require_logged
+
+                await postgres_require_logged(self, prefix)
             row = await self._execute(
                 "SELECT version FROM ralf_knowledge_documents "
                 "WHERE workspace=%s AND principal=%s AND namespace=%s AND document_id=%s",
@@ -798,7 +976,16 @@ class PostgresKnowledgeStore(_PostgresAdapter):
                 (*prefix, document_id, actual + 1),
             )
             await self._remove_chunks(prefix, document_id)
-            return actual + 1
+            version = actual + 1
+            if command_id is not None:
+                await self._execute(
+                    "INSERT INTO ralf_knowledge_deletions VALUES (%s,%s,%s,%s,%s,%s)",
+                    (*prefix, command_id, document_id, version),
+                )
+                from .knowledge_changes import postgres_append
+
+                await postgres_append(self, prefix, "delete", command_id, document_id, version)
+            return version
 
     async def lexical(self, scope, namespace, query):
         prefix = _scope(scope, namespace)

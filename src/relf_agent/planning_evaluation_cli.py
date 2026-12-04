@@ -76,6 +76,7 @@ def _arguments(argv):
         choices=[
             "openai",
             "anthropic",
+            "anthropic-thinking",
             "gemini",
             "gemini-functions",
             "deepseek-thinking",
@@ -100,6 +101,9 @@ def _arguments(argv):
         help="Version 1 planning case JSON; default suite is frozen in the installed package",
     )
     parser.add_argument("--max-cases", type=int, default=20)
+    parser.add_argument(
+        "--array-bindings", action="store_true", help="Enable ordered arrays in model DAG proposals"
+    )
     parser.add_argument("--max-calls", type=int, default=20)
     parser.add_argument("--max-output-tokens", type=int, default=2048)
     parser.add_argument("--timeout", type=float, default=60, help="Seconds per request")
@@ -151,6 +155,16 @@ def _validate_reasoning_effort(args, *, provider=None):
         raise ValidationError(selection_error)
     if selected == "openai-responses-reasoning":
         return
+    if selected == "anthropic-thinking":
+        if set(options) - {"reasoning_effort"} or options.get("reasoning_effort") not in {
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+        }:
+            raise ValidationError("Claude thinking supports only low/medium/high/xhigh/max effort")
+        return
     if selected == "deepseek-thinking":
         if set(options) - {"reasoning_effort"} or options.get("reasoning_effort") not in {
             "low",
@@ -163,6 +177,7 @@ def _validate_reasoning_effort(args, *, provider=None):
 
 
 def _http_provider(args, limits):
+    from .anthropic_thinking import AnthropicThinkingProvider
     from .deepseek_thinking import DeepSeekThinkingProvider
     from .gemini_functions import GeminiFunctionProvider
     from .model_native import AnthropicProvider, GeminiProvider
@@ -176,6 +191,7 @@ def _http_provider(args, limits):
     default_key = {
         "openai": "OPENAI_API_KEY",
         "anthropic": "ANTHROPIC_API_KEY",
+        "anthropic-thinking": "ANTHROPIC_API_KEY",
         "gemini": "GEMINI_API_KEY",
         "gemini-functions": "GEMINI_API_KEY",
         "deepseek-thinking": "DEEPSEEK_API_KEY",
@@ -198,6 +214,7 @@ def _http_provider(args, limits):
     cls = {
         "openai": OpenAIChatProvider,
         "anthropic": AnthropicProvider,
+        "anthropic-thinking": AnthropicThinkingProvider,
         "gemini": GeminiProvider,
         "gemini-functions": GeminiFunctionProvider,
         "deepseek-thinking": DeepSeekThinkingProvider,
@@ -237,8 +254,14 @@ async def _run(args):
         prices=prices,
         evidence_dir=args.evidence_dir,
         offline=bool(args.fixture),
+        array_bindings=args.array_bindings,
         model_continuation=args.provider
-        in {"gemini-functions", "deepseek-thinking", "openai-responses-reasoning"},
+        in {
+            "gemini-functions",
+            "deepseek-thinking",
+            "openai-responses-reasoning",
+            "anthropic-thinking",
+        },
     )
     if reason:
         report["reason"] = reason

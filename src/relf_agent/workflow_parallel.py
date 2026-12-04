@@ -3,17 +3,15 @@
 import asyncio
 import copy
 
-from .errors import DefinitionMismatch, RalfError, ValidationError
+from .errors import DefinitionMismatch, NodeInputError, RalfError, ValidationError
 from .node_execution import NodeEngine, create_frame
 from .types import digest
 from .workflow import ExecutionPlan
+from .workflow_join import admitted_dependencies
+from .workflow_runtime import record_skipped_nodes
 from .workflow_scheduler import WorkflowBatch, validate_batch
 
 CLOSED = {"succeeded", "failed", "cancelled", "cancelling"}
-
-
-def is_parallel(run):
-    return run.get("plan", {}).get("schema_version") == 3
 
 
 def close_nodes(run, failed_index=None):
@@ -85,7 +83,8 @@ class ParallelWorkflowRuntime:
             if run["state"] == "cancelling":
                 terminal = run.get("delegated_failure", {}).get("terminal", "cancelled")
                 run["state"] = terminal
-                engine._commit(run, "run_" + terminal)
+                failure = run.get("error") or {}
+                engine._commit(run, "run_" + terminal, failure if "node_input" in failure else None)
         return True
 
     def _select(self, run, limit):
@@ -192,6 +191,14 @@ class ParallelWorkflowRuntime:
                         batch.result,
                     )
                     if batch.done:
+                        if run["plan"]["schema_version"] in (5, 6) and active:
+                            await asyncio.wait(active.values(), return_when=asyncio.FIRST_COMPLETED)
+                            continue
+                        if run["plan"]["schema_version"] in (
+                            5,
+                            6,
+                        ) and engine._threads.has_active_for(run_id):
+                            break
                         from .remote_composite_saves import save_result
 
                         if (
@@ -203,16 +210,20 @@ class ParallelWorkflowRuntime:
                         current = engine._authorized(run_id)
                         if current["state"] in CLOSED:
                             continue
-                        for node_id in batch.skipped:
-                            if current["workflow"]["nodes"][node_id]["state"] != "skipped":
-                                current["workflow"]["nodes"][node_id] = {"state": "skipped"}
-                                engine.store.emit(
-                                    run_id, "workflow_node_skipped", {"node_id": node_id}
-                                )
+                        skipped = record_skipped_nodes(engine.store, current, batch.skipped)
                         for selection in batch.selections:
-                            current["workflow"]["nodes"][selection.node_id] = {
+                            node = next(
+                                n for n in current["plan"]["nodes"] if n["id"] == selection.node_id
+                            )
+                            states = current["workflow"]["nodes"]
+                            states[selection.node_id] = {
                                 "state": "running",
                                 "input": copy.deepcopy(selection.input),
+                                **(
+                                    {"joined": admitted_dependencies(node, states)}
+                                    if "min_successes" in node
+                                    else {}
+                                ),
                                 "execution": create_frame(
                                     engine, current, selection.node_id, selection.input
                                 ),
@@ -227,6 +238,7 @@ class ParallelWorkflowRuntime:
                                 None,
                             )
                         if batch.skipped or batch.selections or batch.done:
+                            engine._capture_graph_checkpoint(current, skipped)
                             engine._commit(
                                 current,
                                 "run_succeeded" if batch.done else "workflow_batch_selected",
@@ -262,6 +274,7 @@ class ParallelWorkflowRuntime:
         except RalfError as exc:
             from .binding_manifests import all_step_manifests
 
+            node_input = exc.evidence if isinstance(exc, NodeInputError) else None
             run = engine._authorized(run_id)
             coding = any(
                 m.get("delegated_coding_tools") for m in all_step_manifests(run["manifest"])
@@ -277,12 +290,18 @@ class ParallelWorkflowRuntime:
                         "terminal": "cancelled" if run["state"] == "cancelling" else "failed",
                     }
                     request_cancel(run, {"command": "failure", "code": exc.code})
-                    retire(run)
-                    run["state"], run["error"] = "cancelling", {"code": exc.code}
+                    retire(engine, run)
+                    run["state"], run["error"] = (
+                        "cancelling",
+                        {
+                            "code": exc.code,
+                            **({"node_input": node_input} if node_input is not None else {}),
+                        },
+                    )
                     close_nodes(run)
                     engine._commit(run, "run_cancelling")
             else:
-                engine._fail(run_id, exc.code)
+                engine._fail(run_id, exc.code, node_input=node_input)
             await self._drain(active)
             if engine._authorized(run_id)["state"] == "cancelling":
                 await self._settle_closed(run_id)

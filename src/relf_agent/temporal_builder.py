@@ -206,14 +206,32 @@ class TemporalRuntimeBuilder:
             )
         return profile, scope, data_path, prepared_providers, prepared_components, prepared_bindings
 
-    async def abuild(self, profile, *, data_path=None, scope=None, admission_policy=None):
+    async def abuild(
+        self,
+        profile,
+        *,
+        data_path=None,
+        scope=None,
+        admission_policy=None,
+        telemetry=None,
+        metrics=None,
+    ):
+        from .runtime_metrics import metrics_option
+        from .telemetry import tracing_option
+
+        tracing_option(telemetry)
+        metrics_option(metrics)
         return await self._construct_profile(
             self._prepare(
                 profile, data_path=data_path, scope=scope, admission_policy=admission_policy
-            )
+            ),
+            telemetry=telemetry,
+            metrics=metrics,
         )
 
-    async def _construct_profile(self, prepared, *, resource_owner=None):
+    async def _construct_profile(
+        self, prepared, *, resource_owner=None, telemetry=None, metrics=None
+    ):
         profile, scope, data_path, prepared_providers, prepared_components, prepared_bindings = (
             prepared
         )
@@ -323,6 +341,8 @@ class TemporalRuntimeBuilder:
                 providers=providers,
                 tools=context.tools,
                 runtime_profile=profile.identity,
+                telemetry=telemetry,
+                metrics=metrics,
                 **options,
                 **execution,
             )
@@ -342,9 +362,22 @@ class TemporalRuntimeBuilder:
                 raise
             raise RuntimeBuildError(cleanup) from exc
 
-    async def abuild_catalog(self, catalog, *, data_path=None, scope=None, admission_policy=None):
+    async def abuild_catalog(
+        self,
+        catalog,
+        *,
+        data_path=None,
+        scope=None,
+        admission_policy=None,
+        telemetry=None,
+        metrics=None,
+    ):
+        from .runtime_metrics import metrics_option
+        from .telemetry import tracing_option
         from .temporal_profile_host import CatalogConstructionCleanup, TemporalProfileHost
 
+        tracing_option(telemetry)
+        metrics_option(metrics)
         if not isinstance(catalog, TemporalProfileCatalog):
             raise ValidationError("Build an explicit TemporalProfileCatalog")
         profiles = catalog.profiles
@@ -368,7 +401,9 @@ class TemporalRuntimeBuilder:
         cleanup = CatalogConstructionCleanup(root, handles)
         try:
             for value in prepared:
-                assembly = await builder._construct_profile(value, resource_owner=root)
+                assembly = await builder._construct_profile(
+                    value, resource_owner=root, telemetry=telemetry, metrics=metrics
+                )
                 assemblies.append(assembly)
                 handles.append(assembly._construction)
             return TemporalProfileHost(assemblies, root, handles, selected, scope)

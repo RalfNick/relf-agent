@@ -1,6 +1,7 @@
 """Semantic SSE fragments must agree with the complete authoritative response."""
 
-from .model_protocol import json_object
+from .model_protocol import ModelToolCallDelta, json_object
+from .responses_codec import parse_response
 
 
 def _index(value):
@@ -16,8 +17,8 @@ def _id(value):
 
 
 class ResponsesStream:
-    def __init__(self, parse):
-        self.parse = parse
+    def __init__(self, validate_output):
+        self.validate_output = validate_output
         self.completed = None
         self.sequence = -1
         self.response_id = None
@@ -25,6 +26,7 @@ class ResponsesStream:
         self.items_added, self.items_done = {}, {}
         self.parts_added, self.parts_done = {}, {}
         self.text_done, self.arguments_done = {}, {}
+        self.tool_call_deltas = False
 
     def feed(self, event, data):
         value = json_object(data)
@@ -41,7 +43,7 @@ class ResponsesStream:
                 raise ValueError("Stream response identity changed")
             self.response_id = identity
             if kind == "response.completed":
-                parsed = self.parse(snapshot)
+                parsed = parse_response(snapshot)
                 self._agree(snapshot)
                 self.completed = parsed
             return []
@@ -53,6 +55,13 @@ class ResponsesStream:
             _id(item["id"])
             target = self.items_done if kind.endswith("done") else self.items_added
             self._record(target, index, item)
+            if (
+                self.tool_call_deltas
+                and kind == "response.output_item.added"
+                and item["type"] == "function_call"
+                and all(type(item.get(key)) is str and item[key] for key in ("call_id", "name"))
+            ):
+                return [ModelToolCallDelta(index=index, call_id=item["call_id"], name=item["name"])]
             return []
         item_id = _id(value["item_id"])
         if kind in {
@@ -66,7 +75,10 @@ class ResponsesStream:
                     raise ValueError("Invalid completed arguments")
                 self._record(self.arguments_done, key, arguments)
             else:
-                self._delta(self.arguments, self.arguments_done, key, value["delta"])
+                delta = value["delta"]
+                self._delta(self.arguments, self.arguments_done, key, delta)
+                if self.tool_call_deltas and delta:
+                    return [ModelToolCallDelta(index=index, arguments=delta)]
             return []
         content_index = _index(value["content_index"])
         key = (index, content_index, item_id)
@@ -135,4 +147,4 @@ class ResponsesStream:
     def finish(self):
         if self.completed is None:
             raise ValueError("No completed Responses snapshot")
-        return self.completed
+        return self.validate_output(self.completed)

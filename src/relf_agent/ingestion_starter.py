@@ -3,10 +3,32 @@
 _INGEST_MAIN = r"""
 def main(argv=None):
     from pathlib import Path
-    from relf_agent import DocxDocumentParser, HtmlDocumentParser, PdfDocumentParser, IngestionCoordinator, SourceDocument
+    from relf_agent import (
+        CsvDocumentParser,
+        CsvRowChunker,
+        DocxDocumentParser,
+        HtmlDocumentParser,
+        IngestionCoordinator,
+        PdfDocumentParser,
+        SourceDocument,
+        XlsxDocumentParser,
+        XlsxRowChunker,
+    )
     from relf_agent.errors import ValidationError
 
-    parser = argparse.ArgumentParser(description="Ingest your text/Markdown/HTML, DOCX or text PDF, then query stored evidence offline.")
+    formats = {
+        ".txt": ("text/plain", None),
+        ".md": ("text/markdown", None),
+        ".markdown": ("text/markdown", None),
+        ".htm": ("text/html", HtmlDocumentParser),
+        ".html": ("text/html", HtmlDocumentParser),
+        ".docx": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", DocxDocumentParser),
+        ".pdf": ("application/pdf", PdfDocumentParser),
+        ".csv": ("text/csv", CsvDocumentParser),
+        ".xlsx": ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", XlsxDocumentParser),
+    }
+    row_chunkers = {".csv": CsvRowChunker, ".xlsx": XlsxRowChunker}
+    parser = argparse.ArgumentParser(description="Ingest a document or spreadsheet, then query stored evidence offline.")
     parser.add_argument("--db", default=".ralf/runs.sqlite")
     sub = parser.add_subparsers(dest="command", required=True)
     ingest = sub.add_parser("ingest")
@@ -22,23 +44,30 @@ def main(argv=None):
     try:
         if args.command == "ingest":
             path = Path(args.file).expanduser().resolve()
-            if path.suffix.lower() not in {".txt", ".md", ".markdown", ".html", ".htm", ".docx", ".pdf"}:
-                raise ValidationError("Use a .txt, .md, .markdown, .html, .htm, .docx or .pdf source")
+            extension = path.suffix.lower()
+            if extension not in formats:
+                raise ValidationError("Choose a supported source file: " + ", ".join(formats))
+            media_type, parser_type = formats[extension]
             try:
                 with path.open("rb") as file:
                     data = file.read(1024 * 1024 + 1)
             except OSError as exc:
                 raise ValidationError("Cannot read the selected source file") from exc
-            source = SourceDocument(args.document_id, data,
-                media_type=("application/pdf" if path.suffix.lower() == ".pdf" else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                    if path.suffix.lower() == ".docx" else "text/html" if path.suffix.lower() in {".html", ".htm"}
-                    else "text/plain" if path.suffix.lower() == ".txt" else "text/markdown"),
-                source_uri=path.as_uri())
+            source = SourceDocument(args.document_id, data, media_type=media_type, source_uri=path.as_uri())
             database = str(Path(args.db).expanduser().resolve()) + ".knowledge.sqlite"
+            chunker_type = row_chunkers.get(extension)
             with SQLiteKnowledgeStore(database) as store:
-                receipt = asyncio.run(IngestionCoordinator(store, parser=(PdfDocumentParser() if path.suffix.lower() == ".pdf" else DocxDocumentParser() if path.suffix.lower() == ".docx"
-                    else HtmlDocumentParser() if source.media_type == "text/html" else None)).ingest(Scope(), "runbooks", source,
-                    command_id=args.command_id, expected_version=args.expected_version))
+                coordinator = IngestionCoordinator(
+                    store,
+                    parser=parser_type() if parser_type is not None else None,
+                    chunker=chunker_type() if chunker_type is not None else None,
+                )
+                receipt = asyncio.run(
+                    coordinator.ingest(
+                        Scope(), "runbooks", source,
+                        command_id=args.command_id, expected_version=args.expected_version,
+                    )
+                )
                 print(json.dumps(receipt.to_dict(), ensure_ascii=False, allow_nan=False))
         else:
             with create_engine(args.db) as engine:
@@ -73,7 +102,7 @@ def ingestion_files(rag_runtime, rag_files):
         "README.md": """# My document Agent
 
 Install relf-agent and run from this application directory. The default corpus
-is empty. Explicitly select your own UTF-8 text/Markdown/HTML, DOCX or text PDF file (maximum 1MiB):
+is empty. Select your own UTF-8 text/Markdown/HTML/CSV, DOCX, text PDF or XLSX file (maximum 1MiB):
 
 ```sh
 python -m agent_app ingest /absolute/path/runbook.md --document-id runbook --command-id ingest-first --expected-version 0
@@ -94,8 +123,15 @@ this dependency. Strict unencrypted PDF text is extracted in page order; no OCR,
 layout rendering, script/attachment execution or URL fetching. Empty/no-text,
 encrypted, malformed and over-limit sources are rejected. Parsing caps pages,
 primary content bytes and output; these are not host CPU/memory isolation.
-The character Chunker follows the store
-settings, and SQLite atomically saves document/chunks/lexical terms and the
+CSV uses the first row as the header and one evidence chunk per data row.
+Each excerpt contains the one-based data row and its column values as JSON.
+Quoted commas and line breaks are supported. Formulas stay literal text.
+XLSX requires `relf-agent[xlsx]`. Visible tabular worksheets use row 1 for named
+columns. Results retain the sheet name and actual Excel row number. Formula cells
+use saved values, including blank when Excel did not save a result. Worksheet
+visibility is respected. Cell, row and column display formatting is ignored.
+Other formats use character chunks configured by the store. SQLite atomically
+saves document/chunks/lexical terms and the
 knowledge_committed receipt. Repeating identical ingestion returns the original
 receipt, including after later edits/deletion. To update, use a NEW command ID
 and the current expected document version; content changes under an old command

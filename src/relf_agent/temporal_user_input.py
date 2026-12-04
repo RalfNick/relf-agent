@@ -14,15 +14,28 @@ from .user_input import (
 
 
 def registration(runtime):
-    tools = {}
+    tools, nodes = {}, []
     for name, tool in runtime.tools._tools.items():
         policy = input_tool_policy(tool)
         if policy is not None:
             tools[name] = policy.to_dict()
+            if (
+                runtime._workflow_tools
+                and not runtime.coding_execution
+                and tool.handler.workflow_node
+            ):
+                nodes.append(name)
     policies = {name: policy.to_dict() for name, policy in runtime.user_input_policies.items()}
     if not tools and not policies:
         return {}
-    return {"user_input_protocol": 1, "user_input_tools": tools, "user_input_policies": policies}
+    from .temporal_node_protocol import DIRECT_INPUT_PROTOCOL
+
+    return {
+        "user_input_protocol": 1,
+        "user_input_tools": tools,
+        "user_input_policies": policies,
+        **({DIRECT_INPUT_PROTOCOL: {"version": 1, "tools": sorted(nodes)}} if nodes else {}),
+    }
 
 
 def validate_protocol(manifest):
@@ -75,9 +88,12 @@ def validate_protocol(manifest):
 
 
 def initialize(state):
-    if state.manifest.get("user_input_protocol") == 1:
+    managed_forms = state.manifest.get("mcp_form_protocol") == 1
+    if state.manifest.get("user_input_protocol") == 1 or managed_forms:
         state.input_requests = {}
         state.planning_input_sources = {}
+    if managed_forms:
+        state.mcp_form_checkpoints, state.mcp_form_intents = {}, {}
 
 
 def records(state):
@@ -107,6 +123,12 @@ def records(state):
         ):
             raise DefinitionMismatch("Input request changed its original History owner")
         source = request["source"]
+        if source["kind"] == "mcp-form":
+            from .temporal_mcp_forms import check_record
+
+            action = next((a for a in state.actions if a["id"] == source["action_id"]), None)
+            check_record(state, action, value)
+            continue
         if source["kind"] == "tool":
             action = next((a for a in state.actions if a["id"] == source["action_id"]), None)
             if (
@@ -239,11 +261,38 @@ def proposal_digest(action):
     )
 
 
-def authorize_proposal(runtime, proposal, request):
+def authorization_evidence(request_digest, name, arguments, tool_manifest, policy):
+    return {
+        "request_digest": request_digest,
+        "tool": name,
+        "arguments_digest": digest(arguments),
+        "tool_digest": digest(tool_manifest),
+        "policy": copy.deepcopy(policy),
+    }
+
+
+def authorize_tool(runtime, tool, arguments, request):
     from .ports import is_sync_callable
     from .temporal_activities import _close_lazy
     from .types import Scope
 
+    authorization = authorization_evidence(
+        digest(request), tool.spec.name, arguments, tool.manifest, runtime.policy_identity
+    )
+    if runtime.policy is not None:
+        if not is_sync_callable(runtime.policy):
+            raise ValidationError("Input authorization policy must execute synchronously")
+        result = runtime.policy(
+            Scope(**request["scope"]), copy.deepcopy(tool.spec), copy.deepcopy(arguments)
+        )
+        if result is not None:
+            _close_lazy(result)
+            raise ValidationError("Input authorization requires a completed None")
+        runtime.validate_release(request["runtime_manifest"])
+    return {"input_authorization": authorization}
+
+
+def authorize_proposal(runtime, proposal, request):
     calls = [
         call
         for call in proposal.tool_calls
@@ -254,25 +303,7 @@ def authorize_proposal(runtime, proposal, request):
     if len(proposal.tool_calls) != 1:
         raise ValidationError("An input request must be the sole tool call")
     call = calls[0]
-    tool = runtime.tools.get(call.name)
-    authorization = {
-        "request_digest": digest(request),
-        "tool": call.name,
-        "arguments_digest": digest(call.arguments),
-        "tool_digest": digest(tool.manifest),
-        "policy": copy.deepcopy(runtime.policy_identity),
-    }
-    if runtime.policy is not None:
-        if not is_sync_callable(runtime.policy):
-            raise ValidationError("Input authorization policy must execute synchronously")
-        result = runtime.policy(
-            Scope(**request["scope"]), copy.deepcopy(tool.spec), copy.deepcopy(call.arguments)
-        )
-        if result is not None:
-            _close_lazy(result)
-            raise ValidationError("Input authorization requires a completed None")
-        runtime.validate_release(request["runtime_manifest"])
-    return {"input_authorization": authorization}
+    return authorize_tool(runtime, runtime.tools.get(call.name), call.arguments, request)
 
 
 def validate_authorization(state, action, response, proposals):
@@ -370,6 +401,10 @@ def close_pending(state):
             if source["kind"] == "tool":
                 action = next(a for a in state.actions if a["id"] == source["action_id"])
                 action["status"] = "cancelled"
+    if state.manifest.get("mcp_form_protocol") == 1:
+        from .temporal_mcp_forms import retire
+
+        retire(state)
 
 
 def apply_reply(state, payload, command_id):
@@ -397,7 +432,16 @@ def apply_reply(state, payload, command_id):
     except ValidationError:
         return {"rejected": True, "reason": "invalid_input"}
     source = record["request"]["source"]
-    if source["kind"] == "tool":
+    if source["kind"] == "mcp-form":
+        from .temporal_mcp_forms import reply
+        from .tool_sources import ToolSourceError
+
+        action = next(a for a in state.actions if a["id"] == source["action_id"])
+        try:
+            reply(state, action, answered)
+        except ToolSourceError:
+            return {"rejected": True, "reason": "invalid_input"}
+    elif source["kind"] == "tool":
         action = next((a for a in state.actions if a["id"] == source["action_id"]), None)
         if (
             action is None

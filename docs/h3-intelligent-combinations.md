@@ -92,6 +92,7 @@ profile = recommended_profile(
         },
     },
     knowledge_namespace="manuals",
+    # fusion={"rank_constant": 1},  # 可显式试验融合排序
     # provider={"adapter": ..., "config": ...},  # 显式配置生成模型
 )
 

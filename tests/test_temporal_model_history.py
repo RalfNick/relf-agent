@@ -748,6 +748,8 @@ def test_workflow_plain_context_maps_only_new_joint_seven_sdk_timeout_to_unknown
         pass
 
     class State:
+        state = "running"
+        request = {}
         manifest = {
             "kernel": "temporal-3",
             "binding_protocol": joint,

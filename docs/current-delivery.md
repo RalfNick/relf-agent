@@ -15,6 +15,23 @@
 需要资料助手时，将两只同批 wheel 一起交给 pip，运行 `relf-docs --help`，并用 `python -m pip show relf-local-documents-example` 核对版本。
 旧 Run 保留匹配的 Profile、SDK、Worker 和原数据。历史 Alpha、制品与验收按各自的快照使用。
 
+
+修复候选 `0.1.0a8+unified.20261201.2` 与同批资料助手已保存在本地。
+原制品哈希、源码和隔离安装通过补验。候选清单仍需绑定不可变源码提交，
+Ubuntu 固定门禁待重验。
+[回归与候选状态](../architecture/reviews/2026-12-01-unified-ubuntu-regressions.md#普通-ci-补验)
+
+## 框架对齐本机试用
+
+最新本机配套诊断包使用 SDK `0.1.0a8+alignment.20261204.59` 和资料助手
+`0.1.0+alignment.20261204.59`。按[完整性清单](../architecture/reviews/2026-12-04-paired-local-delivery.md)
+选择同批两份 wheel 和应用 sdist，再按[资料助手安装教程](../examples/local_documents/README.md#1-从空目录安装)
+校验、安装并提取配置与演示资料。证据覆盖 macOS ARM64 与 Python 3.12。
+原 Ubuntu 五组门禁继续独立验收。
+
+较早的 .11 SDK／资料助手配套包见[当时的交付验收](../architecture/reviews/2026-12-03-integrated-alignment.md#sdk-与资料助手配套交付)。
+统一候选和公开 Alpha 的入口见各自版本记录。
+
 ## 历史交付
 
 更新：2026-11-10。本页区分推荐组合、已推源码和各批有限验证包。先选择下表中的准确快照，再使用对应指南；历史验收与平台、模型或服务资格不在快照之间自动继承。

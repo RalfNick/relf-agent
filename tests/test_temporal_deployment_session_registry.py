@@ -173,7 +173,8 @@ def deployment_intent():
     return seal(value)
 
 
-def intent_request(registry, *, command_id="session-submit-1"):
+def intent_request(registry, *, command_id="session-submit-1", deadline_at=None):
+    from relf_agent.temporal_absolute_deadlines import PUBLIC_MARKER
     from tests.test_temporal_session_deployment_dto import origin, seal
 
     value = deployment_intent()
@@ -195,6 +196,10 @@ def intent_request(registry, *, command_id="session-submit-1"):
         "input": value["submission"]["request"]["input"],
         "budget": value["submission"]["request"]["budget"],
     }
+    if deadline_at is not None:
+        payload["deadline_at"] = deadline_at
+        value["submission"]["request"].update({"deadline_at": deadline_at, PUBLIC_MARKER: 1})
+        seal(value)
     registry.reserve(
         {
             "scope": SCOPE,
@@ -273,6 +278,30 @@ def fence_lookup(value):
         "namespace": NAMESPACE,
         "intent": value,
     }
+
+
+def test_public_session_root_cannot_replace_reserved_deadline():
+    from tests.test_temporal_session_deployment_dto import origin, seal
+
+    registry = state()
+    value, request = intent_request(registry, deadline_at=30)
+    assert registry.prepare_session_root(request, value)["intent"] == value
+
+    changed = copy.deepcopy(value)
+    changed["submission"]["request"]["deadline_at"] = 31
+    seal(changed)
+    forged = {
+        **request,
+        "payload_digest": digest(changed["submission"]["request"]),
+        "root_admission": {
+            **request["root_admission"],
+            "submission": changed["submission"],
+            "session_origin": origin(changed),
+        },
+    }
+    with pytest.raises(DefinitionMismatch, match="changed accepted submit"):
+        registry.prepare_session_root(forged, changed)
+    assert registry.roots == {}
 
 
 def test_public_session_root_attestation_is_refused_without_mutation():
@@ -771,3 +800,88 @@ def test_close_is_scope_and_publication_bound_without_changing_ordinary_roots():
     assert registry.reserve(other)["command_id"] == "other-publication"
     assert registry.reserve(ordinary_request())["command_id"] == "ordinary"
     assert len(registry.roots) == 1
+
+
+def test_checkpoint_reservation_seals_unused_destination_with_retired_source():
+    from dataclasses import replace
+
+    from relf_agent import GraphNode, GraphWorkflowSpec
+    from relf_agent.session_types import SessionRef
+    from relf_agent.temporal_bindings import request_release_digest
+    from relf_agent.temporal_session_checkpoint_fork import MARKER, logical_request
+
+    registry, opening = state(), command()
+    submission = opening["session_submission"]
+    key = SessionKey.from_dict(submission["session_key"])
+    binding = submission["binding"]
+    binding["manifest"]["orchestration"] = TemporalRuntime(
+        providers={"default": EchoProvider("registry-fixture")}, tools=ToolRegistry()
+    ).orchestration_release["orchestration"]
+    spec = GraphWorkflowSpec("checkpoint", [GraphNode("step", agent=AgentSpec("test", "Answer"))])
+    binding["request"] = submission_request(spec, None)
+    submission["logical_payload"]["request"] = binding["request"]
+    opening["payload_digest"] = digest(submission["logical_payload"])
+    ref = SessionRef(
+        key,
+        digest(["temporal-session-coordination-v1", key.resource_id, SCOPE]),
+        1,
+        digest(binding),
+    )
+    source_id, source_epoch = "retired-source", "first-sdk-execution"
+    source = {"definition": binding["request"]["definition"], "input": "original"}
+    checkpoint = {
+        "source": {
+            "run_id": source_id,
+            "node_id": "step",
+            "release_digest": request_release_digest(source, binding["manifest"]),
+        },
+        "session_id": key.session_id,
+        "budget": 8,
+    }
+    branch = copy.deepcopy(opening)
+    logical = logical_request("branch", SCOPE, checkpoint)
+    branch.update(kind="session_submit", command_id="branch", payload_digest=digest(logical))
+    branch["session_submission"].update(
+        logical_payload=logical,
+        payload={
+            "scope": SCOPE,
+            "kind": "submit",
+            "command_id": "branch",
+            "session_ref": ref.to_dict(),
+            "input": source["input"],
+            "budget": 8,
+        },
+        **{MARKER: {"intent": checkpoint, "epoch": source_epoch, "digest": "a" * 64}},
+    )
+    with pytest.raises(ValidationError, match="retired"):
+        registry.reserve(branch)
+    assert registry.session_commands == {} and registry.roots == {}
+
+    registry.retirements["original"] = {
+        "released": True,
+        "root": {
+            "scope": SCOPE,
+            "run_id": source_id,
+            "execution_epoch": source_epoch,
+            "manifest_digest": digest(binding["manifest"]),
+        },
+    }
+    registry.session_roots["original"] = {
+        "intent": {
+            "session_ref": replace(ref, key=replace(key, session_id="source")).to_dict(),
+            "binding": binding,
+            "submission": {"request": source},
+        },
+    }
+    receipt = registry.reserve(branch)
+    assert registry.reserve(branch) == receipt
+    with pytest.raises(IdempotencyConflict, match="unused"):
+        registry.reserve(opening)
+    rival = copy.deepcopy(branch)
+    rival["command_id"] = "rival"
+    for field in ("payload", "logical_payload"):
+        rival["session_submission"][field]["command_id"] = "rival"
+    rival["payload_digest"] = digest(rival["session_submission"]["logical_payload"])
+    with pytest.raises(IdempotencyConflict, match="unused"):
+        registry.reserve(rival)
+    assert len(registry.session_commands) == 1 and registry.roots == {}

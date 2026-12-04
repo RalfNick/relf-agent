@@ -17,22 +17,33 @@ class AgentSession:
             raise RuntimeClosed("Execution resources are closing")
         return self.runtime._session_authority()
 
-    async def submit(self, input, *, command_id, budget=32):
+    async def submit(self, input, *, command_id, budget=32, deadline_at=None):
         from .agent_runtime import AgentRun
 
         receipt = self._authority(accepting=True).submit(
-            self.ref, input, command_id=command_id, budget=budget
+            self.ref, input, command_id=command_id, budget=budget, deadline_at=deadline_at
         )
         turn = TurnAdmission.from_dict(receipt.outcome["turn"])
         self.runtime._validate(turn.run)
         self.runtime._supervisor.start(turn.run)
         return AgentRun(self.runtime, turn.run, receipt=receipt, turn=turn)
 
-    async def run(self, input, *, command_id, wait_timeout=None, terminal_only=False, budget=32):
+    async def run(
+        self,
+        input,
+        *,
+        command_id,
+        wait_timeout=None,
+        terminal_only=False,
+        budget=32,
+        deadline_at=None,
+    ):
         from .agent_runtime import _validate_wait_options
 
         _validate_wait_options(wait_timeout, terminal_only)
-        run = await self.submit(input, command_id=command_id, budget=budget)
+        run = await self.submit(
+            input, command_id=command_id, budget=budget, deadline_at=deadline_at
+        )
         return await run.wait(wait_timeout=wait_timeout, terminal_only=terminal_only)
 
     async def status(self):

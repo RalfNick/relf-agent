@@ -90,7 +90,7 @@ def test_remote_facade_refuses_unsupported_definitions_before_rpc(monkeypatch, d
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("options", [{"session_id": "s"}, {"queue": True}, {"deadline_at": 1}])
+@pytest.mark.parametrize("options", [{"session_id": "s"}, {"queue": True}])
 def test_remote_facade_refuses_unimplemented_lifecycle_before_rpc(monkeypatch, options):
     async def scenario():
         raw = engine(monkeypatch)

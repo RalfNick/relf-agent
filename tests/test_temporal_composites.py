@@ -95,6 +95,26 @@ def test_child_cap_is_settled_only_after_terminal_and_quiescent():
     assert parent.budget["reserved"] == 0 and parent.budget["spent"] == 1
 
 
+def test_repeated_team_visits_keep_latest_settled_result_and_enforce_cap():
+    from relf_agent import ChildCall, TeamSelection
+
+    parent = state(TeamSpec("team", {"a": AgentSpec("a", "Answer")}, max_steps=2))
+    parent.accept_selection(TeamSelection([ChildCall("one", "a", "first")]).to_dict())
+    first = parent.next_calls()[0]
+    parent.mark_started(first["run_id"])
+    parent.observe(first["run_id"], observation(parent, first, result="first"))
+    parent.accept_selection(TeamSelection([ChildCall("two", "a", "second")]).to_dict())
+    second = parent.next_calls()[0]
+    parent.mark_started(second["run_id"])
+    parent.observe(second["run_id"], observation(parent, second, result="second"))
+    parent.observe(first["run_id"], observation(parent, first, revision=2, result="stale"))
+    assert parent.results == {"a": "second"}
+    assert parent.budget["reserved"] == parent.budget["unknown"] == 0
+    with pytest.raises(ValidationError, match="step limit"):
+        parent.accept_selection(TeamSelection([ChildCall("three", "a", "third")]).to_dict())
+    assert len(parent.children) == 2 and parent.queue == []
+
+
 def test_changed_same_revision_observation_cannot_settle_or_mutate():
     parent = state()
     parent.accept_selection(

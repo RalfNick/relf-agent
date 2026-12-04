@@ -42,6 +42,7 @@ import hashlib
 import inspect
 import json
 import sqlite3
+from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
 
@@ -61,14 +62,14 @@ class ChangeService:
 
     def __init__(self, path):
         self.path = str(Path(path).resolve())
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS effects "
                 "(effect_key TEXT PRIMARY KEY, ticket TEXT NOT NULL, result TEXT NOT NULL)"
             )
 
     def apply(self, arguments, effect_key):
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
             existing = connection.execute(
                 "SELECT result FROM effects WHERE effect_key=?", (effect_key,)
@@ -88,14 +89,14 @@ class ChangeService:
             return result
 
     def lookup(self, effect_key):
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection:
             row = connection.execute(
                 "SELECT result FROM effects WHERE effect_key=?", (effect_key,)
             ).fetchone()
             return json.loads(row[0]) if row else None
 
     def verify(self, ticket):
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection:
             row = connection.execute(
                 "SELECT result FROM effects WHERE ticket=? ORDER BY rowid DESC LIMIT 1",
                 (ticket,),

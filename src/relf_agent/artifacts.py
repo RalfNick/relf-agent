@@ -89,32 +89,14 @@ class AsyncArtifactStore(Protocol):
     async def aclose(self) -> None: ...
 
 
-class _Artifacts:
-    def _configure(self, backend_id, max_bytes, capacity):
-        self._backend_id = _name(backend_id, "backend ID")
-        self._max_bytes = _positive(max_bytes, "Artifact byte limit", 1024 * 1024)
-        self._capacity = _positive(capacity, "Artifact capacity", 100000)
-        self._lock = threading.RLock()
-        self._closed = False
+def _artifact_limits(max_bytes, capacity):
+    return (
+        _positive(max_bytes, "Artifact byte limit", 1024 * 1024),
+        _positive(capacity, "Artifact capacity", 100000),
+    )
 
-    @property
-    def backend_id(self):
-        return self._backend_id
 
-    @property
-    def identity(self):
-        return {
-            "kind": type(self).__name__,
-            "version": "1",
-            "backend_id": self.backend_id,
-            "max_bytes": self._max_bytes,
-            "capacity": self._capacity,
-        }
-
-    def _open(self):
-        if self._closed:
-            raise ValidationError("Artifact store is closed")
-
+class _ArtifactRecords:
     @staticmethod
     def _scope(scope):
         if not isinstance(scope, Scope):
@@ -185,6 +167,32 @@ class _Artifacts:
             raise ValidationError("Stored artifact content failed integrity validation")
         self._reference(scope, ref, read=True, max_bytes=max_bytes)
         return value
+
+
+class _Artifacts(_ArtifactRecords):
+    def _configure(self, backend_id, max_bytes, capacity):
+        self._backend_id = _name(backend_id, "backend ID")
+        self._max_bytes, self._capacity = _artifact_limits(max_bytes, capacity)
+        self._lock = threading.RLock()
+        self._closed = False
+
+    @property
+    def backend_id(self):
+        return self._backend_id
+
+    @property
+    def identity(self):
+        return {
+            "kind": type(self).__name__,
+            "version": "1",
+            "backend_id": self.backend_id,
+            "max_bytes": self._max_bytes,
+            "capacity": self._capacity,
+        }
+
+    def _open(self):
+        if self._closed:
+            raise ValidationError("Artifact store is closed")
 
     def __enter__(self):
         self._open()

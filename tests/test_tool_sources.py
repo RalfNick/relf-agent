@@ -226,6 +226,50 @@ def test_queryable_source_uses_explicit_reconciler():
     }
 
 
+@pytest.mark.parametrize("mode", ["sync", "async"])
+@pytest.mark.parametrize("change", ["before", "during"])
+def test_executor_rejects_reconciliation_from_a_changed_source(mode, change):
+    from relf_agent import DispatchEnvelope, PythonToolExecutor
+
+    a = public()
+    source = Source([descriptor(a)])
+    observations = []
+
+    def observe(arguments, ctx):
+        observations.append((arguments, ctx.effect_key))
+        if change == "during":
+            source.identity = {"kind": "custom-source", "version": "2"}
+        return {"proof": ctx.effect_key}
+
+    async def observe_async(arguments, ctx):
+        await asyncio.sleep(0)
+        return observe(arguments, ctx)
+
+    async def run():
+        registry = ToolRegistry()
+        await a.register_tool_source(
+            registry,
+            source,
+            policies={
+                "write": a.ToolPolicy(
+                    "1",
+                    effect="queryable_write",
+                    reconciler=observe if mode == "sync" else observe_async,
+                )
+            },
+        )
+        tool = registry.get("write")
+        execution = PythonToolExecutor(registry)
+        envelope = DispatchEnvelope(context(), tool.manifest, {"value": 4}, "operation")
+        if change == "before":
+            source.identity = {"kind": "custom-source", "version": "2"}
+        with pytest.raises(DefinitionMismatch, match="tool source changed"):
+            await execution.reconcile(envelope)
+        assert observations == ([] if change == "before" else [({"value": 4}, "stable-key")])
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("result", [float("nan"), object()])
 def test_source_must_return_completed_finite_json(result):
     a = public()

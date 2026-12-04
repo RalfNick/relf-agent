@@ -388,6 +388,7 @@ async def execute(runtime, client, value, info):
             await validator.validate()
 
         def child_description(epoch):
+            from .temporal_absolute_deadlines import public_workflow
             from .temporal_parent_state import PARENT_WORKFLOW_NAME
             from .temporal_state import WORKFLOW_NAME
 
@@ -398,9 +399,12 @@ async def execute(runtime, client, value, info):
                 "task_queue": info.task_queue,
                 "parent_id": proof["run_id"],
                 "parent_run_id": proof["execution_epoch"],
-                "workflow_type": PARENT_WORKFLOW_NAME
-                if call["request"]["definition"]["kind"] in {"graph", "team", "dynamic"}
-                else WORKFLOW_NAME,
+                "workflow_type": public_workflow(call["request"], proof["manifest"])
+                or (
+                    PARENT_WORKFLOW_NAME
+                    if call["request"]["definition"]["kind"] in {"graph", "team", "dynamic"}
+                    else WORKFLOW_NAME
+                ),
             }
 
         if value["mode"] != "register" and call.get("deployment_execution_epoch") is not None:

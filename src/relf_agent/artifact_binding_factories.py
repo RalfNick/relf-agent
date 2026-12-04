@@ -1,8 +1,11 @@
 """Scoped Artifact declarations reuse the original store registry and ownership."""
 
-from .artifacts import InMemoryArtifactStore
+import asyncio
+
+from .artifacts import InMemoryArtifactStore, _artifact_limits
 from .binding_artifacts import ArtifactBindingResource
 from .ports import is_async_callable
+from .remote_factories import _env, _validate
 from .runtime_config import component_declaration
 
 
@@ -19,6 +22,30 @@ def register_artifact_bindings(registry):
         lambda config, context: context.own(InMemoryArtifactStore(**config)),
         validator=memory_options,
     )
+
+    def postgres_options(config):
+        _validate(
+            config,
+            {"dsn_env", "backend_id", "max_bytes", "capacity", "initialize", "timeout"},
+            envs=("dsn_env",),
+            identities=("backend_id",),
+        )
+        _artifact_limits(config.get("max_bytes", 1024 * 1024), config.get("capacity", 1024))
+
+    async def postgres(config, context):
+        from .postgres_artifacts import PostgresArtifactStore
+
+        options = {key: config[key] for key in ("max_bytes", "capacity") if key in config}
+        async with asyncio.timeout(config.get("timeout", 10)):
+            store = context.own_async(
+                await PostgresArtifactStore.connect(
+                    _env(config, "dsn_env"), backend_id=config["backend_id"], **options
+                )
+            )
+            await store.initialize(create=config.get("initialize", False))
+            return store
+
+    registry.register_async("artifact_store", "postgres", postgres, validator=postgres_options)
 
 
 def prepare_artifact_binding(registry, declaration):

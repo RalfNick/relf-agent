@@ -31,6 +31,8 @@ def test_pending_controls_use_actual_child_ref_and_never_root_aggregates(monkeyp
             pending = await run.pending()
             assert len(pending) == 1
             control = pending[0]
+            observed = await run.wait_for_control(wait_timeout=1)
+            assert observed.wait_reason == "control_available" and observed.controls == (control,)
             ref = r.RunRef.from_dict(control["ref"])
             assert ref.run_id == (await run.status()).pending[0]["run_id"]
             assert ref != run.ref and control["kind"] == "approval"
@@ -49,6 +51,33 @@ def test_pending_controls_use_actual_child_ref_and_never_root_aggregates(monkeyp
     asyncio.run(scenario())
 
 
+def test_control_wait_uses_child_history_when_parent_approval_is_stale(monkeypatch):
+    async def scenario():
+        client, raw, runtime, run = await system(monkeypatch)
+        async with runtime:
+            item = (await run.pending())[0]
+            client.hold_execution = True
+            approval = await raw.approve(
+                item["ref"]["run_id"], item["action_id"], item["digest"], command_id="approve"
+            )
+            assert approval.apply_state == "applied"
+            paused = await run.wait(wait_timeout=1)
+            assert paused.snapshot.state == "waiting_approval"
+            assert await run.pending() == []
+            waiting = await run.wait_for_control(wait_timeout=0.03)
+            assert waiting.wait_reason == "observation_timeout"
+            assert waiting.controls == () and waiting.snapshot == paused.snapshot
+
+            client.hold_execution = False
+            await client.advance(item["ref"]["run_id"])
+            done = await run.wait_for_control(wait_timeout=1)
+            assert isinstance(done, r.ControlWaitResult)
+            assert done.wait_reason == "state_reached" and done.controls == ()
+            assert done.snapshot.state == "succeeded" and client.tool_calls == 1
+
+    asyncio.run(scenario())
+
+
 def test_nested_unknown_tool_remains_discoverable_after_root_cancellation(monkeypatch):
     async def scenario():
         client, raw, runtime, run = await system(monkeypatch)
@@ -62,8 +91,13 @@ def test_nested_unknown_tool_remains_discoverable_after_root_cancellation(monkey
             client.hold_execution = False
             await client.pump()
             assert (await run.wait(wait_timeout=0.1)).snapshot.state == "outcome_unknown"
+            observed = await run.wait_for_control(wait_timeout=1)
+            (unknown,) = observed.controls
+            assert unknown["kind"] == "reconciliation" and unknown["action_id"] == action["id"]
             await run.cancel(command_id="stop")
             assert (await run.status()).state == "cancelled"
+            terminal = await run.wait_for_control(wait_timeout=0)
+            assert terminal.wait_reason == "state_reached" and terminal.controls == ()
             controls = await run.pending()
             assert len(controls) == 1 and controls[0]["kind"] == "reconciliation"
             owner = await runtime.aattach(r.RunRef.from_dict(controls[0]["ref"]))
@@ -77,6 +111,25 @@ def test_nested_unknown_tool_remains_discoverable_after_root_cancellation(monkey
             assert (await run.diagnostics()).budget["unknown"] == 24
             assert (await run.diagnostics()).workflow["unknown_remote_execution"] is True
             assert (await run.status()).state == "cancelled" and client.tool_calls == 0
+
+    asyncio.run(scenario())
+
+
+def test_stopping_temporal_parent_suppresses_descendant_approval(monkeypatch):
+    async def scenario():
+        client, _, runtime, root = await system(monkeypatch)
+        async with runtime:
+            (pending,) = await root.pending()
+            child = client.states[pending["ref"]["run_id"]]
+            assert child.state == "waiting_approval"
+            # Stop has been recorded by the parent before the signal reaches its child.
+            client.hold_execution = True
+            client.states[root.ref.run_id].state = "cancelling"
+            assert (await root.status()).state == "cancelling"
+            assert await root.pending() == []
+            observed = await root.wait_for_control(wait_timeout=0.05)
+            assert observed.wait_reason == "observation_timeout" and observed.controls == ()
+            assert child.state == "waiting_approval" and client.tool_calls == 0
 
     asyncio.run(scenario())
 
@@ -214,6 +267,13 @@ def test_parent_wait_and_pending_cancellation_remain_observation_only(monkeypatc
             client.query_gate = asyncio.Event()
             waiting = asyncio.create_task(run.wait(wait_timeout=0.01, terminal_only=True))
             assert (await waiting).wait_reason == "observation_timeout"
+            result = await run.wait_for_control(wait_timeout=0.01)
+            assert result.wait_reason == "observation_timeout" and result.controls == ()
+            control_wait = asyncio.create_task(run.wait_for_control())
+            await asyncio.sleep(0)
+            control_wait.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await control_wait
             discovering = asyncio.create_task(run.pending())
             await asyncio.sleep(0)
             discovering.cancel()

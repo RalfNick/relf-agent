@@ -66,6 +66,10 @@ dev88 已验收范围为一次 Agent 执行。跨Session模式已完成dev89子�
 
 ## 跨 Session 的完整历史
 
+Temporal 混合图可显式选择 executor 节点与跨轮模型历史。[混合图配置](temporal-managed-nodes.md#在混合图中续接原生模型历史) 从源 Turn 创建检查点分支时，可以按原成员路径继承已经发布的完整往返。 [分支配置](session-api.md#从模型原生历史创建-temporal-分支)
+
+Local 同库 SQLite 和 Temporal 均可在会话分支中保留已发布的原生历史，目标拥有独立的流。 [Local 分支](session-api.md#从-local-session-turn-的检查点建立分支) · [Temporal 分支](session-api.md#从模型原生历史创建-temporal-分支)
+
 显式选择 `CompleteModelHistory(scope="session")`。组件仍是纯策略；原 Local Run/SQLite 或 Temporal History 负责来源、读取采纳、保存和发布。默认 `scope="run"` 的原身份及行为保持。
 
 ```python

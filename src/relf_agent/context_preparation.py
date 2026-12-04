@@ -9,13 +9,12 @@ from .decisions import final_output
 from .errors import BudgetExceeded, DefinitionMismatch, RalfError, ValidationError
 from .managed_context import ManagedContextPipeline
 from .model_evidence import (
-    _close_lazy,
+    receive_managed_model_response,
     settlement_usage,
-    snapshot_model_response,
-    validate_received_response,
+    validate_managed_model_response,
 )
 from .ports import is_sync_callable
-from .types import ModelResponse, digest
+from .types import digest
 
 TERMINAL = {"succeeded", "failed", "cancelled"}
 FINAL = {"completed", "failed", "skipped", "outcome_unknown"}
@@ -256,7 +255,7 @@ def _adopt(engine, run_id, key, *, terminal=False):
     else:
         _, record, context = _check(engine, run_id, key)
         try:
-            validate_received_response(response)
+            validate_managed_model_response(response)
             if response["tool_calls"]:
                 raise ValidationError("Context summary cannot propose tools")
             text = final_output(response["output"], _schema(context.summary_max_chars))["text"]
@@ -463,19 +462,12 @@ async def prepare_context(engine, run_id, step, context):
             if record["status"] == "executing":
                 # Once dispatch intent is committed, a missing response is unknown.
                 try:
-                    response = await asyncio.wait_for(
-                        provider.complete(copy.deepcopy(request["messages"]), []), context.timeout
+                    encoded = await receive_managed_model_response(
+                        asyncio.wait_for(
+                            provider.complete(copy.deepcopy(request["messages"]), []),
+                            context.timeout,
+                        )
                     )
-                    if isinstance(response, ModelResponse):
-                        encoded = snapshot_model_response(response)
-                    else:
-                        _close_lazy(response)
-                        encoded = {
-                            "output": None,
-                            "tool_calls": [],
-                            "usage": None,
-                            "invalid_fields": ["response"],
-                        }
                 except Exception as exc:
                     with engine.store.transaction():
                         engine.store.mark_unknown(record["reservation_id"])

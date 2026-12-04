@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from relf_agent import Document, Scope
+from relf_agent import CsvDocumentParser, CsvRowChunker, Document, Scope
 from relf_agent.chunking import ParagraphChunker
 from relf_agent.errors import BudgetExceeded, IdempotencyConflict, MemoryBackendError
 from relf_agent.ingestion import IngestionCoordinator
@@ -86,6 +86,34 @@ def test_actual_postgres_replay_cas_scope_defaults_and_expiry(postgres_dsn):
             )
             assert expired.document_version == 4 and await s.get(scope, "docs", "guide") is None
             assert await s.ingestion_receipt(scope, "docs", "expired") == expired
+
+    asyncio.run(run())
+
+
+def test_actual_postgres_csv_rows_and_original_receipt(postgres_dsn):
+    async def run():
+        async with store(postgres_dsn) as (s, scope):
+            csv = SourceDocument(
+                "incidents",
+                b"id,summary\nA2,routine\nB4,quasar failure",
+                "text/csv",
+                "source://log",
+            )
+            coordinator = IngestionCoordinator(
+                s, parser=CsvDocumentParser(), chunker=CsvRowChunker()
+            )
+            receipt = await coordinator.ingest(
+                scope, "docs", csv, command_id="import", expected_version=0
+            )
+            result = await s.lexical(scope, "docs", RetrievalQuery("quasar"))
+            (row,) = result.items
+            assert row.metadata["_chunk"]["csv_row"] == 2
+            assert row.version == receipt.document_version and row.source_uri == "source://log"
+            assert '"id":"B4"' in row.text
+            replay = await IngestionCoordinator(s).ingest(
+                scope, "docs", csv, command_id="import", expected_version=0
+            )
+            assert replay == receipt
 
     asyncio.run(run())
 

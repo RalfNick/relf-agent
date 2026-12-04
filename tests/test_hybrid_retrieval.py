@@ -80,6 +80,27 @@ def test_rrf_literal_scores_and_custom_subset_reranker():
     asyncio.run(run())
 
 
+def test_document_diversity_prefers_each_source_then_fills_in_original_order():
+    from relf_agent import DocumentDiversityReranker
+
+    store = docs()
+    first, other = [_retrieved(store.chunks(Scope(), "docs", name)[0], 1) for name in ("a", "b")]
+    second = replace(first, chunk_id="second")
+    elsewhere = replace(first, chunk_id="elsewhere", namespace="another")
+    rank = DocumentDiversityReranker().rerank
+    candidates = (first, second, other, elsewhere)
+    assert rank("pool", candidates, limit=2) == (first.chunk_id, other.chunk_id)
+    assert rank("pool", candidates, limit=4) == (
+        first.chunk_id,
+        other.chunk_id,
+        elsewhere.chunk_id,
+        second.chunk_id,
+    )
+    assert rank("pool", (), limit=2) == ()
+    with pytest.raises(ValidationError, match="Duplicate"):
+        rank("pool", (first, first), limit=2)
+
+
 def test_branches_parallel_and_final_output_bounds():
     p, _ = api()
 

@@ -213,3 +213,24 @@ def test_absent_result_evidence_is_not_treated_as_an_empty_previous_batch():
     request = PlanningRequest([1], ["worker"], None, 0)
     with pytest.raises(ValidationError):
         asyncio.run(component.plan(request, NoCaller()))
+
+
+@pytest.mark.parametrize("reducer", [None, "join"])
+def test_list_fan_out_preserves_input_order_and_default_planner_identity(reducer):
+    from relf_agent import ListFanOutDAGPlanner
+
+    component = ListFanOutDAGPlanner(reducer=reducer)
+    assert component.identity == {**planner(reducer=reducer).identity, "result_format": "array"}
+    proposal = propose(component, [1, 2])
+    plan = StaticWorkflowCompiler().compile(proposal.graph())
+    states = {
+        "map-0001": {"state": "completed", "result": None},
+        "map-0000": {"state": "completed", "result": "first"},
+    }
+    if reducer is None:
+        assert StaticWorkflowInterpreter().select(plan, [1, 2], states).result == ["first", None]
+    else:
+        states["reduce"] = {"state": "pending"}
+        decision = StaticWorkflowInterpreter().select(plan, [1, 2], states)
+        assert decision.node_id == "reduce"
+        assert decision.input == ["first", None]

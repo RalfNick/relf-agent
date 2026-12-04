@@ -118,6 +118,39 @@ def validate_native_history_envelope(envelope, *, stream=None) -> dict:
     return value
 
 
+def _frame_turns(turns, stream, snapshot):
+    offset = 0
+    validated = []
+    if "inherited_streams" in snapshot:
+        groups = snapshot["inherited_streams"]
+        if (
+            snapshot.get("kind") not in ("temporal-session-history", "local-session-history")
+            or type(groups) is not list
+            or not 0 < len(groups) <= len(turns)
+        ):
+            raise ValidationError("Inherited native history requires original Session streams")
+        seen = {stream}
+        for group in groups:
+            if type(group) is not dict or set(group) != {"stream", "count", "digest"}:
+                raise ValidationError("Inherited native history requires exact stream evidence")
+            source = _digest(group["stream"], "Inherited native history stream")
+            count = group["count"]
+            if source in seen or type(count) is not int or not 0 < count <= len(turns) - offset:
+                raise ValidationError("Inherited native history lost its original Turn boundary")
+            records = turns[offset : offset + count]
+            if digest(records) != group["digest"]:
+                raise ValidationError("Inherited native history changed original publication")
+            validated.extend(
+                validate_native_history_envelope(turn, stream=source) for turn in records
+            )
+            offset += count
+            seen.add(source)
+    validated.extend(
+        validate_native_history_envelope(turn, stream=stream) for turn in turns[offset:]
+    )
+    return validated
+
+
 def _frame(frame):
     value = _json_data(frame, "Native history frame", max_chars=3 * _MAX_BYTES)
     if (
@@ -134,7 +167,7 @@ def _frame(frame):
     turns = value["turns"]
     if not isinstance(turns, list) or len(turns) > _MAX_TURNS:
         raise ValidationError("Native history stream exceeds its bounded Turn limit")
-    turns = [validate_native_history_envelope(turn, stream=stream) for turn in turns]
+    turns = _frame_turns(turns, stream, value["snapshot"])
     if len(canonical(turns).encode("utf-8")) > _MAX_BYTES:
         raise ValidationError("Native history stream exceeds its hard evidence byte limit")
     seen = set()

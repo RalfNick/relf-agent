@@ -153,7 +153,10 @@ def test_valid_complete_metadata_and_local_recursive_schema_are_supported():
     stream = ResponsesStream(lambda v: v)
     for i, event in enumerate(events):
         stream.feed(event["type"], json.dumps({**event, "sequence_number": i}))
-    assert stream.finish() == completed([call()])
+    assert stream.finish() == ModelResponse(
+        tool_calls=(ToolCall("set_value", {"value": 7}, "call_7"),),
+        usage={"input_tokens": 11, "output_tokens": 3},
+    )
     schema = {
         "type": "object",
         "properties": {"next": {"anyOf": [{"$ref": "#"}, {"type": "null"}]}},

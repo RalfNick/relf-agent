@@ -38,7 +38,7 @@ python -m agent_app cancel RUN_ID --command-id cancel-1
 
 `resume` 用于进程中断后推进原 Run。登记已提交但框架还没收到结果时，恢复按原效果键查询记录并采纳原回执。缺少证据时遵循原未知效果契约，保留等待核验状态。取消是单独的耐久命令。等待输入或审批时取消可阻止后续登记，已发生的写入由原效果核验处理。[恢复指南](recovery-guide.md)
 
-生成的 `agent_app` 使用 `AgentRun` 的待办、控制、等待和原事件订阅，Local Coordinator 仍限制同库单所有者。请等前一条命令退出再重连。CLI 可通过 `--db` 指定另一份数据库，参数应放在子命令前。保留原数据库和 `project/` 根目录用于已接受任务的恢复。
+维护源码生成的 `agent_app` 在 `start` 和 `resume` 时通过 `AgentRun.wait_for_control()` 取得状态及实际待办。`inspect` 可查看当前待办，取消后仍可查原事件。Local Coordinator 限制同库单所有者，请等前一条命令退出再重连。CLI 可通过 `--db` 指定另一份数据库，参数应放在子命令前。保留原数据库和 `project/` 根目录用于已接受任务的恢复。
 
 ## 替换组件
 

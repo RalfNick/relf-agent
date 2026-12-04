@@ -217,6 +217,20 @@ class LocalSessionAuthority:
             digest(binding["definition"]),
         )
 
+    def _create_session(self, key, binding):
+        self._prepare(binding)
+        state = {
+            "key": key.to_dict(),
+            "coordination_ref": self.coordination_ref,
+            "revision": 0,
+            "binding_revision": 1,
+            "bindings": {"1": binding},
+            "last_turn_seq": 0,
+            "active_run": None,
+        }
+        self.store.insert(state)
+        return state
+
     def validate(self, ref):
         self.engine._ensure_open()
         if not isinstance(ref, SessionRef):
@@ -369,17 +383,7 @@ class LocalSessionAuthority:
                 ):
                     return {"rejected": True, "reason": "session_binding_mismatch"}
                 return {"session_ref": self._ref(state).to_dict()}
-            self._prepare(binding)
-            state = {
-                "key": key.to_dict(),
-                "coordination_ref": self.coordination_ref,
-                "revision": 0,
-                "binding_revision": 1,
-                "bindings": {"1": binding},
-                "last_turn_seq": 0,
-                "active_run": None,
-            }
-            self.store.insert(state)
+            state = self._create_session(key, binding)
             return {"session_ref": self._ref(state).to_dict()}
 
         receipt = self.engine.store.command(
@@ -387,11 +391,16 @@ class LocalSessionAuthority:
         )
         return self._outcome(receipt)
 
-    def submit(self, ref, input, *, command_id, budget=32):
+    def submit(self, ref, input, *, command_id, budget=32, deadline_at=None):
+        from .vision import turn_input_fields
+
         self.validate(ref)
         credits(budget)
-        input = json.loads(canonical(input))
-        payload = {"session_ref": ref.to_dict(), "input": input, "budget": budget}
+        payload = {"session_ref": ref.to_dict(), **turn_input_fields(input), "budget": budget}
+        if deadline_at is not None:
+            from .local_deadlines import epoch
+
+            payload["deadline_at"] = epoch(deadline_at)
         canonical(payload)
         run_id = uuid.uuid4().hex
 
@@ -408,53 +417,62 @@ class LocalSessionAuthority:
             key, current = self._pin(harness, ref.key.session_id, namespace=ref.key.namespace)
             if key != ref.key or current != binding:
                 return {"rejected": True, "reason": "session_binding_mismatch"}
-            raw_payload = submission_request(
-                harness.definition,
-                input,
-                budget=budget,
-                session_id=ref.key.storage_key if "conversation" in binding else ref.key.session_id,
-            )
-            with admission_permit(self.engine.store, self.engine.scope, ref.key.storage_key):
-                self.engine._accept_submission(run_id, raw_payload)
-            run = self.engine._authorized(run_id)
-            if "conversation" in binding:
-                # Independent admission evidence distinguishes configured None
-                # from a genuine legacy Turn, even in a mixed schema4 database.
-                run["conversation_binding"] = json.loads(canonical(binding["conversation"]))
-            if "remote_session" in binding:
-                run["remote_session_binding"] = json.loads(canonical(binding["remote_session"]))
-                run["remote_session_saves"] = {}
-            run_ref = self._run_ref(run_id)
-            turn = TurnAdmission(
-                uuid.uuid4().hex,
-                state["last_turn_seq"] + 1,
-                ref,
-                run_ref,
-                digest(input),
-                command_id,
-            )
-            run["session_turn"] = turn.to_dict()
-            self.engine.store.save_run(run)
-            self.engine.store.emit(
-                run_id,
-                "turn_admitted",
-                {
-                    "turn_id": turn.turn_id,
-                    "turn_seq": turn.turn_seq,
-                    "session_key": ref.key.key_id,
-                    "binding_revision": ref.binding_revision,
-                },
-            )
-            self.store.insert_turn(turn.to_dict())
-            state["active_run"], state["last_turn_seq"] = run_id, turn.turn_seq
-            self.store.save(state, expected_revision=state["revision"])
-            return {"turn": turn.to_dict(), "state_revision": run["revision"]}
+            return self._admit_turn(state, ref, harness, payload, run_id, command_id)
 
         return self._outcome(
             self.engine.store.command(
                 self.engine.scope, command_id, "session_submit", payload, run_id, apply
             )
         )
+
+    def _admit_turn(self, state, ref, harness, payload, run_id, command_id, *, graph_fork=None):
+        from .vision import admit_turn_images, turn_input_digest
+
+        binding = state["bindings"][str(ref.binding_revision)]
+        raw_payload = submission_request(
+            harness.definition,
+            payload["input"],
+            budget=payload["budget"],
+            session_id=ref.key.storage_key if "conversation" in binding else ref.key.session_id,
+        )
+        if "vision_images" in payload:
+            raw_payload.update(admit_turn_images(payload, binding["definition"]))
+        if "deadline_at" in payload:
+            raw_payload["deadline_at"] = payload["deadline_at"]
+        with admission_permit(self.engine.store, self.engine.scope, ref.key.storage_key):
+            self.engine._accept_submission(run_id, raw_payload, graph_fork=graph_fork)
+        run = self.engine._authorized(run_id)
+        if "conversation" in binding:
+            # Independent admission evidence distinguishes configured None
+            # from a genuine legacy Turn, even in a mixed schema4 database.
+            run["conversation_binding"] = json.loads(canonical(binding["conversation"]))
+        if "remote_session" in binding:
+            run["remote_session_binding"] = json.loads(canonical(binding["remote_session"]))
+            run["remote_session_saves"] = {}
+        turn = TurnAdmission(
+            uuid.uuid4().hex,
+            state["last_turn_seq"] + 1,
+            ref,
+            self._run_ref(run_id),
+            turn_input_digest(payload),
+            command_id,
+        )
+        run["session_turn"] = turn.to_dict()
+        self.engine.store.save_run(run)
+        self.engine.store.emit(
+            run_id,
+            "turn_admitted",
+            {
+                "turn_id": turn.turn_id,
+                "turn_seq": turn.turn_seq,
+                "session_key": ref.key.key_id,
+                "binding_revision": ref.binding_revision,
+            },
+        )
+        self.store.insert_turn(turn.to_dict())
+        state["active_run"], state["last_turn_seq"] = run_id, turn.turn_seq
+        self.store.save(state, expected_revision=state["revision"])
+        return {"turn": turn.to_dict(), "state_revision": run["revision"]}
 
     def rebind(self, ref, harness, *, expected_binding_revision, command_id):
         self.validate(ref)

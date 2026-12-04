@@ -5,6 +5,7 @@ from typing import Protocol
 
 from .errors import BudgetExceeded, IdempotencyConflict, ValidationError
 from .ingestion_types import INGESTION_CAPACITY, IngestionReceipt, PreparedIngestion, make_receipt
+from .knowledge_changes import memory_append, sqlite_append
 from .retrieval import Document, _scope, _text
 from .types import Scope
 
@@ -72,6 +73,9 @@ def memory_ingest(store, scope, namespace, prepared, *, command_id):
             expires_at=prepared.expires_at,
             prepared=prepared,
         )
+        memory_append(
+            store, prefix, "ingest", command_id, receipt.document_id, receipt.document_version
+        )
         store._ingestions[key] = receipt.to_dict()
         return receipt
 
@@ -112,5 +116,13 @@ def sqlite_ingest(store, scope, namespace, prepared, *, command_id):
         store.store.conn.execute(
             "INSERT INTO knowledge_ingestions VALUES(?,?,?,?,?,?)",
             (*prefix, command_id, prepared.request_digest, receipt._data_json),
+        )
+        sqlite_append(
+            store.store.conn,
+            prefix,
+            "ingest",
+            command_id,
+            receipt.document_id,
+            receipt.document_version,
         )
     return receipt

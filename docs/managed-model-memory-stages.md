@@ -68,6 +68,11 @@ writes nothing. Invalid/expired source, exhausted allowance or cancellation befo
 dispatch spends no selector credit. A dispatched call without a durable response holds
 its credit as unknown; no automatic retry or rule fallback stores unselected fields.
 
+When a complete reply fails the provider's output schema, the selection receipt saves
+`output_schema_mismatch` and the known usage. Local and Temporal settle the selector
+credit and end the stage before proposing facts.
+[Native model rejection receipts](../architecture/reviews/2026-12-02-native-model-rejection-receipts.md)
+
 Restart reuses a saved response or accepted key list, then resumes grounded proposal
 and CAS recovery. Business model/tools and confirmed Session/fact writes are not replayed.
 Missing/contradictory intent, response, selection or reservation evidence fails closed.

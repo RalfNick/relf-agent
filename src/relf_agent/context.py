@@ -5,6 +5,7 @@ import copy
 from .context_feedback import protect_feedback_tail
 from .context_references import select_references
 from .errors import ValidationError
+from .tool_argument_feedback import is_tool_argument_feedback
 from .types import canonical, digest
 
 
@@ -15,7 +16,11 @@ class ContextAssembler:
         head = copy.deepcopy(history[:2])
         groups = []
         for message in history[2:]:
-            if message.get("role") == "assistant" or not groups:
+            if (
+                message.get("role") == "assistant"
+                or not groups
+                or is_tool_argument_feedback(message)
+            ):
                 groups.append([])
             groups[-1].append(copy.deepcopy(message))
         groups = protect_feedback_tail(groups)

@@ -5,7 +5,14 @@ import json
 from contextlib import asynccontextmanager
 
 from .errors import IdempotencyConflict, MemoryBackendError, ValidationError
-from .handoff import HandoffError, _completed
+from .handoff import (
+    HandoffError,
+    _completed,
+    _encoded_envelope,
+    _matched_result,
+    _publication_id,
+    _publish_message,
+)
 from .messaging import MessageEnvelope, _inputs, _integer, _json, _text
 from .postgres import _connect, _PostgresAdapter
 
@@ -79,23 +86,18 @@ class _PostgresHandoff(_PostgresAdapter):
         _inputs(scope, "handoff")
         return scope.workspace, scope.principal
 
-    @staticmethod
-    def _message(message):
-        if not isinstance(message, MessageEnvelope):
-            raise ValidationError("Handoff requires a MessageEnvelope")
-        return _json(message.to_dict())
-
-    async def _accept(self, prefix, message, encoded):
-        row = await self._execute(
+    async def _entry(self, prefix, message_id):
+        return await self._execute(
             f"SELECT envelope,result FROM {self._table} "
             "WHERE workspace=%s AND principal=%s AND message_id=%s",
-            (*prefix, message.message_id),
+            (*prefix, message_id),
             fetch="one",
         )
+
+    async def _accept(self, prefix, message, encoded):
+        row = await self._entry(prefix, message.message_id)
         if row is not None:
-            if row[0] != encoded:
-                raise IdempotencyConflict("Handoff message identity conflict")
-            return None if row[1] is None else json.loads(row[1])
+            return _matched_result(row, encoded)
         count = await self._execute(
             f"SELECT COUNT(*) FROM {self._table} WHERE workspace=%s AND principal=%s",
             prefix,
@@ -111,12 +113,12 @@ class _PostgresHandoff(_PostgresAdapter):
         return None
 
     async def _receive(self, scope, message):
-        prefix, encoded = self._prefix(scope), self._message(message)
+        prefix, encoded = self._prefix(scope), _encoded_envelope(message)
         async with self._guard(("handoff", self._table, *prefix)):
             return await self._accept(prefix, message, encoded)
 
     async def _complete(self, scope, message, result):
-        prefix, envelope = self._prefix(scope), self._message(message)
+        prefix, envelope = self._prefix(scope), _encoded_envelope(message)
         if not isinstance(result, dict):
             raise ValidationError("Handoff completion must be a JSON object")
         encoded = _json(result)
@@ -183,6 +185,13 @@ class PostgresInbox(_PostgresHandoff):
     async def accept(self, scope, message):
         return await self._receive(scope, message)
 
+    async def envelope(self, scope, message_id):
+        prefix = self._prefix(scope)
+        _text(message_id, "Message identity")
+        async with self._guard():
+            row = await self._entry(prefix, message_id)
+            return None if row is None else MessageEnvelope(**json.loads(row[0]))
+
     async def complete(self, scope, message, result):
         await self._complete(scope, message, result)
 
@@ -198,16 +207,32 @@ class PostgresOutbox(_PostgresHandoff):
         await self._receive(scope, message)
         return message.message_id
 
+    async def published_message(self, scope, message):
+        """Read a publication receipt for this exact envelope without registering it."""
+        prefix, envelope = self._prefix(scope), _encoded_envelope(message)
+        async with self._guard():
+            receipt = _matched_result(await self._entry(prefix, message.message_id), envelope)
+        return None if receipt is None else _publication_id(receipt)
+
+    async def flush_message(self, bus, scope, message):
+        """Durably enqueue and publish exactly the requested envelope."""
+        async with self._flush_lock:
+            receipt = await self._receive(scope, message)
+            if receipt is not None:
+                return _publication_id(receipt)
+            return await self._publish(bus, scope, message)
+
+    async def _publish(self, bus, scope, message):
+        broker_id = await _publish_message(bus, scope, message)
+        await self._complete(scope, message, {"broker_id": broker_id})
+        return broker_id
+
     async def flush(self, bus, scope, *, limit=100):
         self._prefix(scope)
         _integer(limit, "Handoff flush limit")
         async with self._flush_lock:
             count = 0
             for message in await self.pending(scope, limit=limit):
-                broker_id = await _completed(
-                    await bus.publish(scope, message), "MessageBus.publish"
-                )
-                _text(broker_id, "Broker identity")
-                await self._complete(scope, message, {"broker_id": broker_id})
+                await self._publish(bus, scope, message)
                 count += 1
             return count

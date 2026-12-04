@@ -127,6 +127,32 @@ async def memory_call(method, *args, **kwargs):
         raise MemoryBackendError("Memory backend operation failed") from exc
 
 
+async def retract_fact(
+    memory: LongTermMemoryStore | AsyncLongTermMemoryStore,
+    scope: Scope,
+    namespace: str,
+    key: str,
+    *,
+    expected_version: int,
+) -> int:
+    """Withdraw a current fact by replacing its value with an expired version."""
+    _fact_inputs(scope, namespace, [])
+    _name(key, "Fact key")
+    _integer(expected_version, "expected_version", minimum=1)
+    version = await memory_call(
+        memory.put_fact,
+        scope,
+        namespace,
+        key,
+        None,
+        expected_version=expected_version,
+        expires_at=0.0,
+    )
+    if type(version) is not int or version != expected_version + 1:
+        raise MemoryBackendError("Memory backend returned an invalid fact retraction version")
+    return version
+
+
 class ThreadedMemoryAdapter:
     """Explicit bridge for a thread-safe synchronous remote client.
 

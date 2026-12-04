@@ -321,6 +321,7 @@ def test_actual_workflow_parent_must_match_original_node_origin(monkeypatch, par
     monkeypatch.setattr(
         workflow, "info", lambda: SimpleNamespace(workflow_id=run_id, run_id="epoch", parent=actual)
     )
+    monkeypatch.setattr(workflow, "time_ns", lambda: 0)
     with pytest.raises(ApplicationError, match="actual parent"):
         TemporalRunWorkflow(
             {
@@ -343,6 +344,7 @@ def test_actual_workflow_parent_accepts_one_original_node_child(monkeypatch):
     monkeypatch.setattr(
         workflow, "info", lambda: SimpleNamespace(workflow_id=run_id, run_id="epoch", parent=actual)
     )
+    monkeypatch.setattr(workflow, "time_ns", lambda: 0)
     child = TemporalRunWorkflow(
         {
             "scope": asdict(Scope()),

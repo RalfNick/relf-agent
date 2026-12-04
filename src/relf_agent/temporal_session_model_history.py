@@ -159,6 +159,10 @@ def path(request, node):
 def stream(state):
     native = state.request.get("session_native_history")
     owner = native["session_ref"] if native else [state.scope, state.run_id]
+    return _stream_for(state, owner)
+
+
+def _stream_for(state, owner):
     # Fixed declaration path and epoch survive temporary child Run/call IDs.
     return digest(
         [
@@ -183,13 +187,26 @@ def frame(state):
         if native
         else {"kind": "temporal-run-history", "run_id": state.run_id}
     )
+    from .temporal_native_session_fork import NATIVE_RECALL
+
+    inherited, groups = [], []
+    for ancestor in state.request.get("session_lineage", {}).get(NATIVE_RECALL, []):
+        source = _stream_for(state, ancestor["session_ref"])
+        records = ancestor["published"].get(source)
+        if records:
+            groups.append({"stream": source, "count": len(records), "digest": digest(records)})
+            inherited.extend(records)
+    if groups:
+        snapshot["inherited_streams"] = groups
     data = getattr(state, "native_history_snapshots", {}).get(str(state.node))
     if data is not None:
         snapshot["data"] = copy.deepcopy(data)
     return {
         "version": 1,
         "history": copy.deepcopy(state.messages),
-        "turns": copy.deepcopy(native["published"].get(current_stream, []) if native else []),
+        "turns": copy.deepcopy(
+            inherited + (native["published"].get(current_stream, []) if native else [])
+        ),
         "stream": current_stream,
         "snapshot": snapshot,
     }
@@ -437,7 +454,10 @@ def validate_native_snapshot(snapshot, manifest, request):
     from .session_model_history import validate_native_history_envelope
 
     records = [validate_native_history_envelope(t, stream=value["stream"]) for t in value["turns"]]
-    published = request["model_history_frame"]["turns"]
+    frame = request["model_history_frame"]
+    published = frame["turns"]
+    if "inherited_streams" in frame["snapshot"]:
+        published = [turn for turn in published if turn["stream"] == value["stream"]]
     eligible = [
         item for item in records if any(item["source"] == turn["source"] for turn in published)
     ]

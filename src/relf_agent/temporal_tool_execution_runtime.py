@@ -46,7 +46,7 @@ async def execute(runtime, request, *, dispatch_guard=None, on_end=None, coding_
     from .temporal_activities import _code
     from .temporal_bindings import selected_runtime
     from .temporal_context_execution import ContextExecutionRejected
-    from .temporal_node_capacity import refusal, selected, unstarted
+    from .temporal_node_capacity import parallel_selected, refusal, selected, unstarted
     from .temporal_node_capacity_owner import NodeCapacityUnavailable
     from .temporal_state import detached
 
@@ -57,14 +57,17 @@ async def execute(runtime, request, *, dispatch_guard=None, on_end=None, coding_
         host = owner(runtime)
         runtime.validate_release(request["runtime_manifest"])
         fixed, invocation = detached(request), uuid.uuid4().hex
-        if selected(fixed["runtime_manifest"]) and "node_request" in fixed:
+        node_request = "node_request" in fixed
+        manifest = fixed["runtime_manifest"]
+        capacity_node = selected(manifest) if node_request else parallel_selected(manifest)
+        if capacity_node and node_request:
             from .temporal_node_protocol import validate_node_envelope
 
             validate_node_envelope(fixed, fixed["runtime_manifest"])
+        if capacity_node:
             ordinal = fixed.get("node_capacity_ordinal")
             if type(ordinal) is not int or not 0 <= ordinal < 64:
                 raise ValidationError("Node capacity requires its bounded original ordinal")
-            capacity_node = True
         if host._tool_execution_closing:
             closing_refusal = True
             raise ValidationError("Tool execution ownership is closing")

@@ -37,6 +37,7 @@ def sealed(value):
 
 class Runtime:
     def __init__(self, manifest):
+        self._telemetry = None
         self._deployment_admission_policy = self._deployment_admission_policy_pin = POLICY
         self._deployment_admission_identity = POLICY.identity
         self.manifest = manifest

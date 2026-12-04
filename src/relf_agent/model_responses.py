@@ -9,14 +9,17 @@ from jsonschema.exceptions import SchemaError
 
 from .errors import ValidationError
 from .model_http import HTTPModelProvider
-from .model_protocol import json_object
+from .model_protocol import ModelCapabilities, json_object
 from .responses_codec import input_items, parse_response
-from .responses_format import LOCAL_SCHEMA_REGISTRY, validate_strict_schema
+from .responses_format import validate_strict_schema
 from .responses_stream import ResponsesStream
+from .structured_output import validate_structured_response
 from .types import canonical
+from .vision import text_content
 
 
 class OpenAIResponsesProvider(HTTPModelProvider):
+    supported = ModelCapabilities(images=True)
     allow_seed = False
 
     def __init__(
@@ -101,7 +104,7 @@ class OpenAIResponsesProvider(HTTPModelProvider):
 
     def _body(self, messages, tools, config):
         if config.get("json_mode") and not any(
-            m["role"] in {"system", "user"} and "json" in (m["content"] or "").lower()
+            m["role"] in {"system", "user"} and "json" in text_content(m["content"]).lower()
             for m in messages
         ):
             raise ValidationError("JSON mode requires an explicit JSON instruction")
@@ -139,18 +142,15 @@ class OpenAIResponsesProvider(HTTPModelProvider):
         return config["base_url"] + "/responses", body
 
     def _parse(self, text):
-        result = parse_response(json_object(text))
-        if not result.tool_calls and (self.json_mode or self._schema_json is not None):
-            value = json_object(result.output)
-            if self._schema_json is not None:
-                schema = json.loads(self._schema_json)
-                validate_strict_schema(schema)
-                if not Draft202012Validator(schema, registry=LOCAL_SCHEMA_REGISTRY).is_valid(value):
-                    raise ValueError("Final output does not match the configured Schema")
-        return result
+        return self._validate_output(parse_response(json_object(text)))
+
+    def _validate_output(self, result):
+        if self.json_mode and not result.tool_calls:
+            json_object(result.output)
+        return validate_structured_response(result, self._schema_json)
 
     def _stream_body(self, url, body):
         return url, {**body, "stream": True}
 
     def _stream_state(self):
-        return ResponsesStream(lambda value: self._parse(canonical(value)))
+        return ResponsesStream(self._validate_output)

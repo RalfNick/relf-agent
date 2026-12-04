@@ -4,6 +4,7 @@ import json
 
 from .errors import BudgetExceeded
 from .ingestion_types import INGESTION_CAPACITY, IngestionReceipt, make_receipt
+from .knowledge_changes import postgres_append
 from .knowledge_ingestion import inputs, replay
 from .postgres import _advisory_key
 from .retrieval import Document
@@ -58,5 +59,8 @@ async def postgres_ingest(store, scope, namespace, prepared, *, command_id):
         await store._execute(
             "INSERT INTO ralf_knowledge_ingestions VALUES(%s,%s,%s,%s,%s,%s)",
             (*prefix, command_id, prepared.request_digest, receipt._data_json),
+        )
+        await postgres_append(
+            store, prefix, "ingest", command_id, receipt.document_id, receipt.document_version
         )
     return receipt

@@ -1,4 +1,4 @@
-"""Closed read-only Session origins for the original Model and Context Activity."""
+"""Read-only Session origin checks for original deployment Activities."""
 
 from . import temporal_deployment_execution as execution
 from . import temporal_session_deployment_verification as verification
@@ -37,6 +37,7 @@ class _ActivityReading:
             (self, "_ancestry"),
             (self, "read"),
             (self, "read_ancestry"),
+            (self, "read_child_observation"),
             (self, "_verify_origin"),
         )
         self._bindings = tuple(_binding(getattr(owner, name)) for owner, name in self._ports)
@@ -120,7 +121,7 @@ class _ActivityReading:
         ):
             _reject()
 
-    async def _node(self, run_id, epoch):
+    async def _node(self, run_id, epoch, *, required=True):
         checked = self._check
         checked()
         value, identity = await verification._read_session_node(
@@ -131,6 +132,7 @@ class _ActivityReading:
             run_id,
             epoch,
             expected_identity=self._identity,
+            required=required,
         )
         checked()
         if self._identity is None:
@@ -140,13 +142,18 @@ class _ActivityReading:
             _reject()
         return value
 
-    async def _ancestry(self, original):
+    async def _ancestry(self, original, *, first_parent=None):
         current = original
         for index in range(len(original["admission"]["lineage"]) - 1, -1, -1):
             link = original["admission"]["lineage"][index]
-            parent = await self._node(link["parent_run_id"], link["parent_execution_epoch"])
+            parent = first_parent
+            first_parent = None
+            if parent is None:
+                parent = await self._node(link["parent_run_id"], link["parent_execution_epoch"])
             if (
-                parent["request_digest"] != link["parent_request_digest"]
+                parent["run_id"] != link["parent_run_id"]
+                or parent["execution_epoch"] != link["parent_execution_epoch"]
+                or parent["request_digest"] != link["parent_request_digest"]
                 or parent["manifest_digest"] != link["parent_manifest_digest"]
                 or parent["admission"]
                 != {**original["admission"], "lineage": original["admission"]["lineage"][:index]}
@@ -224,6 +231,40 @@ class _ActivityReading:
             return detached(root)
         except _MissingPin:
             self._check()
+            return None
+        finally:
+            self._identity = None
+            self._proposal = None
+
+    async def read_child_observation(self):
+        checked = self._check
+        try:
+            parent = await self._node(self._claim[0], self._claim[1])
+            supplied = self.request["child"]
+            call = execution._child(parent, supplied["run_id"])
+            for field in ("id", "command_id", "run_id", "request", "deployment_admission"):
+                if call.get(field) != supplied.get(field):
+                    _reject()
+            epoch = call.get("deployment_execution_epoch")
+            if epoch is None:
+                return None
+            child = await self._node(call["run_id"], epoch, required=False)
+            if not child["admission"]["lineage"]:
+                _reject()
+            root = await self._ancestry(child, first_parent=parent)
+            held = await execution._held(self.readonly, self.policy, root, bind=False)
+            checked()
+            if parent["admission_receipt"]["root"] != held:
+                _reject()
+            handle = self.readonly.get_workflow_handle(child["run_id"], run_id=epoch)
+            result = detached(
+                await handle.query("view", {"scope": parent["scope"], "kind": "diagnostics"})
+            )
+            await self._verify_origin(self.request["runtime_manifest"])
+            checked()
+            return {**result, "scope": parent["scope"]}
+        except _MissingPin:
+            checked()
             return None
         finally:
             self._identity = None
@@ -394,6 +435,7 @@ def source_bindings():
                 _MissingPin,
                 read_activity,
                 read_ancestry,
+                read_node_observation,
                 source_bindings,
                 _plain_binding_inputs,
                 _ActivityReading,
@@ -403,6 +445,7 @@ def source_bindings():
                 _ActivityReading._ancestry,
                 _ActivityReading.read,
                 _ActivityReading.read_ancestry,
+                _ActivityReading.read_child_observation,
                 _ActivityReading._verify_origin,
                 _ReadOnlyClient,
                 _ReadOnlyClient.__init__,
@@ -500,18 +543,39 @@ async def read_ancestry(runtime, client, policy, original, info):
         or not original["admission"]["lineage"]
     ):
         return None
+    from .temporal_node_protocol import SESSION_PROTOCOL
+
     manifest = original["manifest"]
-    protocol = manifest.get("deployment_admission_protocol", {})
     if (
-        type(protocol) is not dict
-        or type(protocol.get("version")) is not int
-        or protocol["version"] != 4
-        or manifest.get("binding_protocol") not in (22, 23)
-        or "coding_execution_protocol" not in manifest
+        not verification.uses_grouped_reads(manifest)
         or not _plain_binding_inputs(manifest, {})
+        or manifest.get(SESSION_PROTOCOL) == 1
+        and original["admission"].get("session_origin") is None
     ):
         return None
     if execution._policy(runtime, expected=manifest) != policy:
         _reject()
     reading = _ActivityReading(runtime, client, policy, {"scope": original["scope"]}, info)
     return await reading.read_ancestry(original)
+
+
+async def read_node_observation(runtime, client, value, info):
+    """Use one freshly verified Session origin for an already pinned executor edge."""
+    from .temporal_node_protocol import SESSION_PROTOCOL, is_node_request
+
+    manifest = value.get("runtime_manifest")
+    child = value.get("child")
+    if (
+        getattr(info, "activity_type", None) != CONTROL_ACTIVITY
+        or value.get("mode") != "observe"
+        or type(manifest) is not dict
+        or manifest.get(SESSION_PROTOCOL) != 1
+        or not verification.uses_grouped_reads(manifest)
+        or not _plain_binding_inputs(manifest, {})
+        or type(child) is not dict
+        or not is_node_request(child.get("request"))
+    ):
+        return None
+    policy = execution._policy(runtime, expected=manifest)
+    execution._actual(client, info, run_id=value.get("parent_id"), epoch=info.workflow_run_id)
+    return await _ActivityReading(runtime, client, policy, value, info).read_child_observation()

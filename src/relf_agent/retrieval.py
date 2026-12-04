@@ -14,7 +14,7 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from typing import Protocol
 
-from .errors import DefinitionMismatch, ValidationError
+from .errors import BudgetExceeded, DefinitionMismatch, IdempotencyConflict, ValidationError
 from .memory import memory_call
 from .storage import SQLiteStore
 from .types import Scope, canonical, digest
@@ -179,6 +179,49 @@ class RetrievalResult:
         canonical([asdict(item) for item in self.items])
 
 
+_DELETION_CAPACITY = 4096
+
+
+@dataclass(frozen=True)
+class KnowledgeDeletionReceipt:
+    """The version created by an original deletion command."""
+
+    document_id: str
+    document_version: int
+
+    def __post_init__(self):
+        _text(self.document_id, "Document identity")
+        _integer(self.document_version, "Deletion version", minimum=1)
+
+
+def _deletion_command(command_id):
+    _text(command_id, "Deletion command ID")
+    try:
+        encoded = command_id.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValidationError("Deletion command ID requires valid UTF-8") from None
+    if len(encoded) > 256 or "\x00" in command_id:
+        raise ValidationError("Deletion command ID requires at most 256 bytes without NUL")
+    return command_id
+
+
+def _deletion_version(expected_version):
+    _integer(expected_version, "Expected document version")
+    if expected_version > 2**63 - 2:
+        raise ValidationError("Expected document version exceeds the storage range")
+
+
+def _replay_deletion(receipt, document_id, expected_version):
+    if (receipt.document_id, receipt.document_version) != (document_id, expected_version + 1):
+        raise IdempotencyConflict("Deletion command identifies a different document or version")
+    return receipt.document_version
+
+
+def _check_deletion_capacity(count):
+    if count >= _DELETION_CAPACITY:
+        raise BudgetExceeded("Knowledge deletion receipt capacity reached")
+
+
 class KnowledgeStore(Protocol):
     backend_id: str
 
@@ -312,7 +355,12 @@ class InMemoryKnowledgeStore:
         self.backend_id = backend_id or f"knowledge-memory:{uuid.uuid4().hex}"
         _text(self.backend_id, "Knowledge backend identity")
         self._versions, self._documents, self._chunks = {}, {}, {}
-        self._ingestions = {}
+        self._ingestions, self._deletions, self._changes = {}, {}, {}
+        self._index_checkpoints, self._index_leases, self._index_bootstraps = {}, {}, {}
+        self._index_bootstrap_aborts = set()
+        self._index_routable, self._index_routes = set(), {}
+        self._index_reader_policies, self._index_reader_leases = {}, {}
+        self._index_retirements, self._index_retirement_commands = {}, {}
         self._lock = threading.RLock()
 
     def put(self, scope, namespace, document, *, expected_version, expires_at=None):
@@ -338,6 +386,10 @@ class InMemoryKnowledgeStore:
         expires_at = _expiry(expires_at)
         identity = (*prefix, document.document_id)
         with self._lock:
+            if prepared is None:
+                from .knowledge_index_bootstrap import memory_require_logged
+
+                memory_require_logged(self, prefix)
             actual = self._versions.get(identity, 0)
             if actual != expected_version:
                 raise KnowledgeVersionConflict("Knowledge document version conflict")
@@ -391,17 +443,137 @@ class InMemoryKnowledgeStore:
                             return copy.deepcopy(chunk)
         return None
 
-    def delete(self, scope, namespace, document_id, *, expected_version):
-        identity = (*_scope(scope, namespace), _text(document_id, "Document identity"))
-        _integer(expected_version, "Expected document version")
+    def knowledge_index_lease(
+        self, scope, namespace, consumer, binding, *, operation, token, seconds=30, advance=None
+    ):
+        from .knowledge_index_checkpoint import memory_lease
+
+        return memory_lease(
+            self, scope, namespace, consumer, binding, operation, token, seconds, advance
+        )
+
+    def knowledge_index_checkpoint(self, scope, namespace, consumer, binding, *, advance=None):
+        from .knowledge_index_checkpoint import memory_checkpoint
+
+        return memory_checkpoint(self, scope, namespace, consumer, binding, advance)
+
+    def knowledge_changes(self, scope, namespace, *, after=0, limit=32):
+        from .knowledge_changes import memory_changes
+
+        return memory_changes(self, scope, namespace, after, limit)
+
+    def compact_knowledge_changes(self, scope, namespace, *, through, limit=128):
+        """Remove a bounded prefix acknowledged by every registered index consumer."""
+        from .knowledge_change_retention import memory_compact
+
+        return memory_compact(self, scope, namespace, through, limit)
+
+    def knowledge_index_retirement(self, scope, namespace, consumer):
+        from .knowledge_index_retirement import memory_index_retirement
+
+        return memory_index_retirement(self, scope, namespace, consumer)
+
+    def retire_knowledge_index_route(
+        self, scope, namespace, route, *, consumer, binding, expected_revision, command_id
+    ):
+        from .knowledge_index_retirement import memory_retire_index
+
+        return memory_retire_index(
+            self,
+            scope,
+            namespace,
+            route,
+            consumer=consumer,
+            binding=binding,
+            expected_revision=expected_revision,
+            command_id=command_id,
+        )
+
+    def knowledge_index_reader(
+        self,
+        scope,
+        namespace,
+        route,
+        *,
+        operation,
+        reader=None,
+        token=None,
+        readers=None,
+        capabilities=None,
+        seconds=30,
+    ):
+        from .knowledge_index_readers import memory_index_reader
+
+        return memory_index_reader(
+            self, scope, namespace, route, operation, reader, token, readers, capabilities, seconds
+        )
+
+    def knowledge_index_route(self, scope, namespace, route):
+        from .knowledge_index_routing import memory_index_route
+
+        return memory_index_route(self, scope, namespace, route)
+
+    def promote_knowledge_index_route(
+        self, scope, namespace, route, *, consumer, binding, expected_revision, command_id
+    ):
+        from .knowledge_index_routing import memory_promote_index_route
+
+        return memory_promote_index_route(
+            self,
+            scope,
+            namespace,
+            route,
+            consumer=consumer,
+            binding=binding,
+            expected_revision=expected_revision,
+            command_id=command_id,
+        )
+
+    def knowledge_index_bootstrap(
+        self, scope, namespace, consumer, binding, *, operation, limit=32, token=None, page=None
+    ):
+        from .knowledge_index_bootstrap import memory_bootstrap
+
+        return memory_bootstrap(
+            self, scope, namespace, consumer, binding, operation, limit, token, page
+        )
+
+    def deletion_receipt(self, scope, namespace, command_id):
+        key = (*_scope(scope, namespace), _deletion_command(command_id))
         with self._lock:
+            return self._deletions.get(key)
+
+    def delete(self, scope, namespace, document_id, *, expected_version, command_id=None):
+        prefix = _scope(scope, namespace)
+        identity = (*prefix, _text(document_id, "Document identity"))
+        _integer(expected_version, "Expected document version")
+        key = None
+        if command_id is not None:
+            key = (*prefix, _deletion_command(command_id))
+            _deletion_version(expected_version)
+        with self._lock:
+            if key is not None:
+                previous = self._deletions.get(key)
+                if previous is not None:
+                    return _replay_deletion(previous, document_id, expected_version)
+                _check_deletion_capacity(sum(item[:3] == prefix for item in self._deletions))
+            else:
+                from .knowledge_index_bootstrap import memory_require_logged
+
+                memory_require_logged(self, prefix)
             actual = self._versions.get(identity, 0)
             if actual != expected_version:
                 raise KnowledgeVersionConflict("Knowledge document version conflict")
-            self._versions[identity] = actual + 1
+            version = actual + 1
+            self._versions[identity] = version
             self._documents[identity] = None
             self._chunks.pop(identity, None)
-            return actual + 1
+            if key is not None:
+                from .knowledge_changes import memory_append
+
+                memory_append(self, prefix, "delete", command_id, document_id, version)
+                self._deletions[key] = KnowledgeDeletionReceipt(document_id, version)
+            return version
 
     def lexical(self, scope, namespace, query):
         prefix = _scope(scope, namespace)
@@ -447,6 +619,24 @@ class SQLiteKnowledgeStore:
                     workspace TEXT, principal TEXT, namespace TEXT, command_id TEXT,
                     request_digest TEXT NOT NULL, receipt TEXT NOT NULL,
                     PRIMARY KEY(workspace,principal,namespace,command_id));
+                CREATE TABLE IF NOT EXISTS knowledge_index_leases (
+                    workspace TEXT NOT NULL, principal TEXT NOT NULL, namespace TEXT NOT NULL,
+                    consumer TEXT NOT NULL, token TEXT NOT NULL, expires_at REAL NOT NULL,
+                    PRIMARY KEY(workspace,principal,namespace,consumer));
+                CREATE TABLE IF NOT EXISTS knowledge_index_checkpoints (
+                    workspace TEXT NOT NULL, principal TEXT NOT NULL, namespace TEXT NOT NULL,
+                    consumer TEXT NOT NULL, binding TEXT NOT NULL, sequence INTEGER NOT NULL,
+                    PRIMARY KEY(workspace,principal,namespace,consumer));
+                CREATE TABLE IF NOT EXISTS knowledge_changes (
+                    workspace TEXT NOT NULL, principal TEXT NOT NULL, namespace TEXT NOT NULL,
+                    sequence INTEGER NOT NULL, kind TEXT NOT NULL, command_id TEXT NOT NULL,
+                    document_id TEXT NOT NULL, document_version INTEGER NOT NULL,
+                    PRIMARY KEY(workspace,principal,namespace,sequence));
+                CREATE TABLE IF NOT EXISTS knowledge_deletions (
+                    workspace TEXT NOT NULL, principal TEXT NOT NULL, namespace TEXT NOT NULL,
+                    command_id TEXT NOT NULL, document_id TEXT NOT NULL,
+                    document_version INTEGER NOT NULL CHECK (document_version >= 1),
+                    PRIMARY KEY(workspace,principal,namespace,command_id));
                 CREATE TABLE IF NOT EXISTS knowledge_documents (
                     workspace TEXT, principal TEXT, namespace TEXT, document_id TEXT,
                     version INTEGER NOT NULL, text TEXT NOT NULL, source_uri TEXT NOT NULL,
@@ -465,6 +655,22 @@ class SQLiteKnowledgeStore:
                 CREATE INDEX IF NOT EXISTS knowledge_term_lookup
                     ON knowledge_terms(workspace,principal,namespace,term,chunk_id);
             """)
+            from .knowledge_index_bootstrap import (
+                SQLITE_BOOTSTRAP_ABORT_SCHEMA,
+                SQLITE_BOOTSTRAP_SCHEMA,
+                SQLITE_ROUTABLE_INDEX_SCHEMA,
+            )
+            from .knowledge_index_readers import SQLITE_READER_SCHEMA
+            from .knowledge_index_retirement import SQLITE_INDEX_RETIREMENTS_SCHEMA
+            from .knowledge_index_routing import SQLITE_INDEX_ROUTES_SCHEMA
+
+            self.store.conn.execute(SQLITE_BOOTSTRAP_SCHEMA)
+            self.store.conn.execute(SQLITE_BOOTSTRAP_ABORT_SCHEMA)
+            self.store.conn.execute(SQLITE_ROUTABLE_INDEX_SCHEMA)
+            self.store.conn.execute(SQLITE_INDEX_ROUTES_SCHEMA)
+            self.store.conn.execute(SQLITE_INDEX_RETIREMENTS_SCHEMA)
+            for schema in SQLITE_READER_SCHEMA:
+                self.store.conn.execute(schema)
         except BaseException:
             if self._owns_store:
                 self.store.close()
@@ -503,6 +709,10 @@ class SQLiteKnowledgeStore:
         _integer(expected_version, "Expected document version")
         expires_at = _expiry(expires_at)
         with self.store.transaction():
+            if prepared is None:
+                from .knowledge_index_bootstrap import sqlite_require_logged
+
+                sqlite_require_logged(self.store.conn, prefix)
             row = self.store.conn.execute(
                 "SELECT version FROM knowledge_documents WHERE workspace=? AND principal=? AND namespace=? AND document_id=?",
                 (*prefix, document.document_id),
@@ -621,11 +831,136 @@ class SQLiteKnowledgeStore:
             )
         ]
 
-    def delete(self, scope, namespace, document_id, *, expected_version):
+    def knowledge_index_lease(
+        self, scope, namespace, consumer, binding, *, operation, token, seconds=30, advance=None
+    ):
+        from .knowledge_index_checkpoint import sqlite_lease
+
+        return sqlite_lease(
+            self, scope, namespace, consumer, binding, operation, token, seconds, advance
+        )
+
+    def knowledge_index_checkpoint(self, scope, namespace, consumer, binding, *, advance=None):
+        from .knowledge_index_checkpoint import sqlite_checkpoint
+
+        return sqlite_checkpoint(self, scope, namespace, consumer, binding, advance)
+
+    def knowledge_changes(self, scope, namespace, *, after=0, limit=32):
+        from .knowledge_changes import sqlite_changes
+
+        return sqlite_changes(self, scope, namespace, after, limit)
+
+    def compact_knowledge_changes(self, scope, namespace, *, through, limit=128):
+        """Remove a bounded prefix acknowledged by every registered index consumer."""
+        from .knowledge_change_retention import sqlite_compact
+
+        return sqlite_compact(self, scope, namespace, through, limit)
+
+    def knowledge_index_retirement(self, scope, namespace, consumer):
+        from .knowledge_index_retirement import sqlite_index_retirement
+
+        return sqlite_index_retirement(self, scope, namespace, consumer)
+
+    def retire_knowledge_index_route(
+        self, scope, namespace, route, *, consumer, binding, expected_revision, command_id
+    ):
+        from .knowledge_index_retirement import sqlite_retire_index
+
+        return sqlite_retire_index(
+            self,
+            scope,
+            namespace,
+            route,
+            consumer=consumer,
+            binding=binding,
+            expected_revision=expected_revision,
+            command_id=command_id,
+        )
+
+    def knowledge_index_reader(
+        self,
+        scope,
+        namespace,
+        route,
+        *,
+        operation,
+        reader=None,
+        token=None,
+        readers=None,
+        capabilities=None,
+        seconds=30,
+    ):
+        from .knowledge_index_readers import sqlite_index_reader
+
+        return sqlite_index_reader(
+            self, scope, namespace, route, operation, reader, token, readers, capabilities, seconds
+        )
+
+    def knowledge_index_route(self, scope, namespace, route):
+        from .knowledge_index_routing import sqlite_index_route
+
+        return sqlite_index_route(self, scope, namespace, route)
+
+    def promote_knowledge_index_route(
+        self, scope, namespace, route, *, consumer, binding, expected_revision, command_id
+    ):
+        from .knowledge_index_routing import sqlite_promote_index_route
+
+        return sqlite_promote_index_route(
+            self,
+            scope,
+            namespace,
+            route,
+            consumer=consumer,
+            binding=binding,
+            expected_revision=expected_revision,
+            command_id=command_id,
+        )
+
+    def knowledge_index_bootstrap(
+        self, scope, namespace, consumer, binding, *, operation, limit=32, token=None, page=None
+    ):
+        from .knowledge_index_bootstrap import sqlite_bootstrap
+
+        return sqlite_bootstrap(
+            self, scope, namespace, consumer, binding, operation, limit, token, page
+        )
+
+    def deletion_receipt(self, scope, namespace, command_id):
+        prefix = _scope(scope, namespace)
+        _deletion_command(command_id)
+        self.store._assert_file_identity()
+        row = self.store.conn.execute(
+            "SELECT document_id,document_version FROM knowledge_deletions "
+            "WHERE workspace=? AND principal=? AND namespace=? AND command_id=?",
+            (*prefix, command_id),
+        ).fetchone()
+        return None if row is None else KnowledgeDeletionReceipt(*row)
+
+    def delete(self, scope, namespace, document_id, *, expected_version, command_id=None):
         prefix = _scope(scope, namespace)
         _text(document_id, "Document identity")
         _integer(expected_version, "Expected document version")
+        if command_id is not None:
+            _deletion_command(command_id)
+            _deletion_version(expected_version)
+            if self.store.conn.in_transaction:
+                raise ValidationError("Commanded deletion must own its transaction boundary")
         with self.store.transaction():
+            if command_id is not None:
+                previous = self.deletion_receipt(scope, namespace, command_id)
+                if previous is not None:
+                    return _replay_deletion(previous, document_id, expected_version)
+                count = self.store.conn.execute(
+                    "SELECT COUNT(*) FROM knowledge_deletions "
+                    "WHERE workspace=? AND principal=? AND namespace=?",
+                    prefix,
+                ).fetchone()[0]
+                _check_deletion_capacity(count)
+            else:
+                from .knowledge_index_bootstrap import sqlite_require_logged
+
+                sqlite_require_logged(self.store.conn, prefix)
             row = self.store.conn.execute(
                 "SELECT version FROM knowledge_documents WHERE workspace=? AND principal=? AND namespace=? AND document_id=?",
                 (*prefix, document_id),
@@ -640,7 +975,16 @@ class SQLiteKnowledgeStore:
                 (*prefix, document_id, actual + 1),
             )
             self._remove_chunks(prefix, document_id)
-            return actual + 1
+            version = actual + 1
+            if command_id is not None:
+                self.store.conn.execute(
+                    "INSERT INTO knowledge_deletions VALUES (?,?,?,?,?,?)",
+                    (*prefix, command_id, document_id, version),
+                )
+                from .knowledge_changes import sqlite_append
+
+                sqlite_append(self.store.conn, prefix, "delete", command_id, document_id, version)
+            return version
 
     def lexical(self, scope, namespace, query):
         prefix = _scope(scope, namespace)

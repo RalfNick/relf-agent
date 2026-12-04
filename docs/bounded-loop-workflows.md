@@ -1,5 +1,7 @@
 # 有界执行与结果检查
 
+`until` 可以使用 [`BranchGroup`](static-workflows.md#组合分支条件)，例如同时检查已采纳结果的 `validated` 和 `published`。每个叶仍读取当前迭代结果的必填字段。
+
 本批在 `085c0f5` 开发基线上新增显式 `BoundedLoopPolicy`：执行已有成员，检查已采纳结果，必要时进入下一轮；达到次数上限仍不满足条件则失败。本批按所选有限范围完成验收，准确候选和分层结果见[验收记录](../architecture/reviews/2026-11-10-bounded-loop.md)与[当前交付](current-delivery.md)。原推荐组合、Alpha、Fan-Out 包及历史制品不自动包含这项能力。
 
 策略同时实现原 Planner／PlanVerifier 两个端口。每轮提出只有一个成员的原 DAG，由 Local／Temporal 原执行权威负责子 Run、权限、审批、预算、unknown 核验、取消和关闭。静态图继续拒绝环；这里没有新增循环图、共享状态 reducer 或执行后端。
@@ -115,16 +117,57 @@ asyncio.run(main())
 {"task": "原任务", "previous": "上一轮完整已采纳结果，首轮为 null", "iteration": 1}
 ```
 
-`iteration` 从1开始。`previous` 是原结果的固定副本，保留完整 JSON，包括合法 null；下一轮不会读取未采纳、失败、待审批或 unknown 的子结果。成员输出没有新增强制信封格式。满足条件后，父 Run 返回最后一轮原结果；本策略不自动合并或摘要各轮结果。
+`iteration` 从 1 开始。默认首轮的 `previous` 为 null，后续轮次
+使用已采纳结果的固定副本，包括合法 null。满足条件后，父 Run 返回
+最后一轮原结果。
+
+### 声明跨轮反馈
+
+循环体可选用已注册的多节点 Workflow。每轮结束后，`until` 对整个循环体的
+原输出进行判断。需要继续时，用 `carry` 选择下一轮 `previous` 所需的字段。
+`initial` 为首轮的 `previous` 设置初值，两项都可独立配置。
+
+```python
+from relf_agent import BoundedLoopPolicy, InputMap, ValueRef
+
+loop = BoundedLoopPolicy(
+    max_iterations=3,
+    initial=InputMap({"cursor": ValueRef(path=("start_cursor",))}),
+    carry=InputMap({"cursor": ValueRef(path=("progress", "cursor"))}),
+)
+planners = {"bounded-loop": loop}
+plan_verifiers = {"bounded-loop": loop}
+```
+
+这段配置从原任务读取 `start_cursor`，后续只沿已采纳的上一轮结果读取
+`progress.cursor`。可使用 `InputMap`、`InputList`、`ValueRef` 和
+`Literal` 组织反馈。两种绑定中的 `input` 分别指原任务和上一轮业务结果。
+要求的字段缺失时，下一轮在派发前失败。使用可选引用时可明确设置缺省值。
+循环体继续收到原 `task`、轮次以及投影后的 `previous`。
+
+在 JSON／TOML Profile 的 `planners` 和 `plan_verifiers` 中选择
+`bounded-loop` 并传入同一配置。以下是上例的 config JSON。
+
+```json
+{
+  "max_iterations": 3,
+  "initial": {"kind": "object", "fields": {"cursor": {"kind": "ref", "path": ["start_cursor"]}}},
+  "carry": {"kind": "object", "fields": {"cursor": {"kind": "ref", "path": ["progress", "cursor"]}}}
+}
+```
+
+反馈绑定计入组件发布身份。已接纳的轮次在原 DAG 中保存确定的下一步输入，
+审批、恢复与预算继续沿原有子 Run 和 Action。完整任务结果仍由末轮输出决定。
+[多节点循环恢复验收](../architecture/reviews/2026-12-03-loop-feedback.md)
 
 | 参数 | 约定 |
 | --- | --- |
 | `worker` | 默认 `"worker"`，必须是定义中已有成员 alias |
-| `until` | 默认检查最后结果的 `done == true`；可用原 `BranchCondition` 配置必需的 input 引用、有限 JSON 相等值和 negate |
+| `until` | 默认检查最后结果的 `done == true`；支持等值、[数值比较](static-workflows.md#按数值阈值选择分支)、[名单匹配](static-workflows.md#按名单选择分支)和组合条件 |
 | `max_iterations` | 严格整数1–32，默认3；至少执行一轮，不先检查原始任务 |
 | `version` | 默认 `"1"`，非空字符串；与完整配置一起固定组件身份 |
 
-`until` 在最后成员结果上解析，source 必须为 `input`，required 必须为 true，路径至多32段。比较沿用原 canonical JSON，布尔 true 与数字1不同；可以明确比较 null。缺少条件字段直接失败，不能当作“不满足”继续。条件满足只表示配置的检查成立，业务正确性取决于证据、Schema 和应用自己的判断。
+`until` 在最后成员结果上解析。所有引用的 source 必须为 `input`、required 必须为 true，路径至多 32 段。等值条件沿用原 JSON 规则，可以比较 null，布尔 true 和数字 1 保持不同。数值条件可比较最后结果中的两个数字，或使用固定阈值。缺少必填字段或比较类型不符时，原任务以校验失败结束。
 
 最新结果满足条件则 `succeeded`；未满足且还有允许次数则沿原 `Verification("replan")` 推进修订；最后一次仍未满足则返回失败核验，包含 `reason="loop_iteration_limit"`、`iterations` 与 `last_result`。父 Run 必须失败，不把最后结果包装成成功；Local／Temporal 保留各自原有失败错误码。拒绝或补充输入的 `PlanningConclusion` 不是次数耗尽协议。
 
@@ -182,7 +225,7 @@ path = ["iteration"]
 required = true
 ```
 
-适配器名均为 `bounded-loop`，角色键为 `planners` 和 `plan_verifiers`。until 的 value 使用原 ref binding，equals 必须显式存在，negate 可省略；不支持函数表达式或未知字段。同步／异步 SDK 装配沿[Runtime 配置](runtime-assembly.md)和[资源生命周期](async-assembly.md)，工厂不创建客户端或新 owner。
+适配器名均为 `bounded-loop`，角色键为 `planners` 和 `plan_verifiers`。until 的 value 使用原 ref binding，equals 必须显式存在，negate 可省略。可选的 initial 和 carry 使用上面的工作流绑定格式。同步／异步 SDK 装配沿[Runtime 配置](runtime-assembly.md)和[资源生命周期](async-assembly.md)，工厂不创建客户端或新 owner。
 
 Temporal 使用原 `TemporalRuntimeBuilder.abuild`，Catalog 的 kind 为 `temporal-profiles`，见[Temporal Profile](temporal-profiles.md)。显式选择同样的两个角色，继续由原 Parent History 执行；无模型 Graph 组合遵守[Temporal 受管理节点](temporal-managed-nodes.md)现有 stateless 范围，不扩大 Session／Turn、Coding、部署准入或 parent completion 组合支持。
 

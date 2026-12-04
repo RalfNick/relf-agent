@@ -77,15 +77,22 @@ def test_incomplete_or_invalid_stream_never_returns_partial_decision(mode):
 
 def test_stream_adapter_returns_completed_response_and_borrows_provider():
     async def run():
-        provider = Provider()
+        class Borrowed(Provider):
+            async def aclose(self):
+                pytest.fail("The original provider stays borrowed")
+
+        provider = Borrowed()
         wrapped = api("StreamedModelProvider")(provider)
         assert await wrapped.complete([], []) == r.ModelResponse("hello world")
         assert provider.calls == 1 and provider.closed
-        assert not hasattr(wrapped, "aclose")
         provider.identity = {"kind": "stream-contract", "version": "2"}
         with pytest.raises(DefinitionMismatch):
             await wrapped.complete([], [])
         assert provider.calls == 1
+        await wrapped.aclose()
+        await wrapped.aclose()
+        with pytest.raises(r.RuntimeClosed):
+            await wrapped.complete([], [])
         assert await api("emit_tool_delta")({"message": "no active attempt"}) is False
 
     asyncio.run(run())
@@ -136,6 +143,30 @@ def test_typed_delta_and_run_fact_have_distinct_semantics():
     )
     assert fact.kind == "run" and fact.authoritative is True
     assert fact.source_kind == "run_succeeded"
+
+
+def test_node_transitions_use_the_original_fact_cursor_and_validate_the_row():
+    def fact(seq, kind, data):
+        return r.AgentStreamEvent(r.EventEnvelope(r.Scope(), r.RunEvent("run", seq, kind, data)))
+
+    old = fact(1, "workflow_node_started", {"node_id": "plan"})
+    assert old.workflow_nodes == (r.WorkflowNodeTransition("plan", "scheduled"),)
+    assert old.kind == "run" and old.authoritative and old.cursor.after == 1
+    assert not fact(2, "workflow_node_completed", {"node": 0}).workflow_nodes
+    row = {
+        "node_id": "plan",
+        "state": "completed",
+        "plan_revision": 3,
+        "call_id": "3:plan",
+        "child_run_id": "child",
+    }
+    new = fact(3, "child_observed", {"workflow_nodes": [row]})
+    assert new.workflow_nodes == (r.WorkflowNodeTransition(**row),)
+    assert new.to_dict()["workflow_nodes"] == [row] and new.cursor.after == 3
+    with pytest.raises(ValidationError):
+        fact(4, "child_observed", {"workflow_nodes": [row, row]})
+    with pytest.raises(ValidationError):
+        fact(4, "child_observed", {"workflow_nodes": [{**row, "plan_revision": True}]})
 
 
 def test_projected_subscription_keeps_last_valid_cursor_on_invalid_protocol():

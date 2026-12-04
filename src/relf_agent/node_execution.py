@@ -12,12 +12,20 @@ from .workflow import (
     ValueRef,
     encode_binding,
 )
+from .workflow_compensation import compensation_sources, confirmed_effect
+from .workflow_events import node_transition
+from .workflow_join import JOIN_FAILURES, alternative_sources, failure_sources
+from .workflow_node_checkpoint import capture_static_local
 from .workflow_runtime import StaticWorkflowRuntime
 
 
 def create_frame(engine, parent, node_id, input):
     node = copy.deepcopy(next(n for n in parent["plan"]["nodes"] if n["id"] == node_id))
     node.update(depends_on=[], when=None, input=encode_binding(ValueRef()))
+    node.pop("writes_state", None)  # The original graph adopts state updates.
+    node.pop("min_successes", None)  # The parent fixes the admitted inputs.
+    node.pop("on_failure_of", None)
+    node.pop("compensates", None)
     plan = ExecutionPlan(
         {
             "format": "ralf-static-plan",
@@ -60,6 +68,8 @@ def create_frame(engine, parent, node_id, input):
     index = next(i for i, n in enumerate(parent["plan"]["nodes"]) if n["id"] == node_id)
     pin_projection_limits(manifest, parent["manifest"])
     pin_projection_limits(step_manifest(manifest, 0), engine._step_manifest(parent, index))
+    if node.get("include_images") is True and "vision_images" in parent:
+        manifest["graph_vision_protocol"] = parent["manifest"]["graph_vision_protocol"]
     return {
         "id": parent["id"],
         "revision": parent["revision"],
@@ -120,6 +130,11 @@ class NodeExecutionStore:
         frame = copy.deepcopy(parent["workflow"]["nodes"][self.node_id]["execution"])
         frame["revision"] = parent["revision"]
         index = self._index(parent)
+        if (
+            parent["plan"]["nodes"][index].get("include_images") is True
+            and "vision_images" in parent
+        ):
+            frame["vision_images"] = parent["vision_images"]
         frame["actions"] = [
             dict(copy.deepcopy(a), node=0) for a in parent["actions"] if a["node"] == index
         ]
@@ -141,20 +156,61 @@ class NodeExecutionStore:
             existing = {a["id"]: a for a in owned}
             parent["actions"] = [existing.pop(a["id"], a) for a in parent["actions"]]
             parent["actions"].extend(existing.values())
-            execution = copy.deepcopy(frame)
-            execution.pop("actions")
+            # Image bytes are stored on the root and projected only while reading a recipient.
+            execution = copy.deepcopy(
+                {
+                    key: value
+                    for key, value in frame.items()
+                    if key not in {"actions", "vision_images"}
+                }
+            )
             state["execution"] = execution
+            adoption = None
             if frame["state"] == "succeeded":
+                if previous != "completed" and parent["plan"]["schema_version"] in (5, 6):
+                    state["completion_order"] = 1 + sum(
+                        item["state"] == "completed"
+                        for item in parent["workflow"]["nodes"].values()
+                    )
                 state.update(state="completed", result=copy.deepcopy(frame["result"]))
                 if previous != "completed":
+                    plan = parent["plan"]
+                    if plan["schema_version"] == 6 and self.node_id in compensation_sources(
+                        plan["nodes"]
+                    ):
+                        state["confirmed_effect"] = confirmed_effect(
+                            plan["nodes"][index], self.run_id, owned, frame["result"]
+                        )
                     self.authority.emit(
                         self.run_id,
                         "workflow_node_completed",
                         {"node_id": self.node_id, "node": index},
                     )
+                    adoption = "completed"
             elif previous != "completed":
                 state["state"] = "running" if frame["state"] == "queued" else frame["state"]
-            if frame["state"] == "failed" and parent["state"] not in TERMINAL | {"cancelling"}:
+            failure = frame["state"] == "failed" and parent["state"] not in TERMINAL | {
+                "cancelling"
+            }
+            tolerated = (
+                failure
+                and parent["plan"]["schema_version"] in (5, 6)
+                and self.node_id in alternative_sources(parent["plan"]["nodes"])
+                and frame["error"]["code"] in JOIN_FAILURES
+                and all(
+                    a["status"] in {"completed", "failed", "cancelled"}
+                    for a in owned
+                    if a["kind"] == "tool"
+                )
+            )
+            if tolerated and previous != "failed":
+                if self.node_id in failure_sources(parent["plan"]["nodes"]):
+                    state["failure"] = {"node_id": self.node_id, "code": frame["error"]["code"]}
+                self.authority.emit(
+                    self.run_id, "workflow_alternative_failed", {"node_id": self.node_id}
+                )
+                adoption = "failed"
+            if failure and not tolerated:
                 from .local_delegated_coding import delegated_stop_settled, request_cancel
                 from .workflow_parallel import close_nodes
 
@@ -180,12 +236,20 @@ class NodeExecutionStore:
                     parent["state"] = "cancelling"
                 else:
                     parent["state"] = "failed"
+                if self._parent_engine is not None and any(
+                    "mcp_form_pending_id" in action for action in parent["actions"]
+                ):
+                    from .local_user_input import retire
+
+                    retire(self._parent_engine, parent)
                 close_nodes(parent, index)
                 self.authority.emit(
                     self.run_id,
                     "run_cancelling" if parent["state"] == "cancelling" else "run_failed",
                     {"code": parent["error"]["code"]},
                 )
+            if adoption is not None:
+                capture_static_local(parent, [node_transition(self.node_id, adoption)])
             self.authority.save_run(parent)
             frame["revision"] = parent["revision"]
 
@@ -261,6 +325,10 @@ class NodeEngine(LocalEngine):
         # The parent owns this Task and all real worker threads. Sibling threads
         # must not be mistaken for an abandoned operation in this node.
         return False
+
+    def _capture_graph_checkpoint(self, run, rows):
+        # Only the original parent may record the frame's adopted result.
+        return None
 
     async def _guarded(self, run_id, operation):
         return await operation

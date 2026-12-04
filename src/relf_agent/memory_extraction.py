@@ -1,7 +1,6 @@
 """Grounded memory proposals. Models select fields; hosts admit source values."""
 
 import json
-from dataclasses import asdict
 from typing import Protocol
 
 from .context_budget import _positive
@@ -136,7 +135,7 @@ class ModelMemoryExtractor:
             "kind": "managed-model-memory-extractor",
             "version": "1",
             "policy": self.policy.identity,
-            "agent": asdict(self.agent),
+            "agent": self.agent.to_dict(),
         }
 
     async def extract(self, evidence, engine, *, command_id):

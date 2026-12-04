@@ -1,6 +1,579 @@
 # Implementation status — Local SDK Alpha
 
+**记录流运行中容量与排空（框架对齐源码）。** 平衡调度器可以发布人工上限，
+也可按宿主采样与滞回策略调整容量。排空保留成员登记，按原租约、RunRef 和
+Inbox 游标交接。
+[容量与探针配置](record-streams.md#运行中调整容量与排空)
+
+**记录流跨宿主容量分配（框架对齐源码）。** 可选平衡调度器通过共享 PostgreSQL
+成员目录计算分区配额，支持成员加入及失联后的重新分配。接任宿主沿原 Inbox 和
+分区租约续接批次。
+[按宿主容量分配记录流](record-streams.md#按宿主容量分配记录流)
+
+**记录流跨宿主租约（框架对齐源码）。** 调度器可借用 PostgreSQL 租约端口，
+按 Scope 和持久序列进行准入。租约到期后可由其他宿主按原 Inbox 和 RunRef 接管。
+[接入与故障恢复](record-streams.md#使用-postgresql-租约接管原批次)
+
+**记录流动态目录（框架对齐源码）。** 宿主后台调度器可定期读取版本化目录，
+运行中接入或退场序列。原 Inbox 游标、RunRef 与审批继续由原执行权威处理。
+[接入与退场](record-streams.md#在调度期间更新分区目录)
+
+**XLSX 逐行知识摄取（框架对齐源码）。** 可选 `xlsx` 依赖支持普通工作簿，
+通过 SDK 或 `ingest` starter 保存工作表名和原始物理行号。沿用知识库原子回执、
+版本更新和词法引用。
+[安装与边界](document-ingestion.md#摄取并引用-excel-工作表行)
+
+**无请求体的 OpenAPI DELETE（框架对齐源码）。** 显式选中的删除操作支持路径
+和查询参数、受审批的写策略、原 Action 作用键请求头，以及 JSON 200 或空 204。
+[接入与恢复](managed-tools.md#导入无请求体的-delete)
+
+**长期事实按版本撤回（框架对齐源码）。** 宿主可通过 `retract_fact` 撤回指定
+Scope、namespace、key 和版本的事实。沿用既有 Facts CAS 和有效期，支持同步、
+异步存储端口；索引重建后排除该事实。
+[SDK 用法与恢复边界](managed-memory.md#retract-a-versioned-fact)
+
+**OpenAPI 对象查询参数（框架对齐源码）。** 显式选中的 GET 或 JSON 写工具
+可导入 `deepObject` 平面筛选条件，沿用原 HTTP Source 的审批和恢复。
+[配置与边界](managed-tools.md#导入对象筛选条件)
+
+**后续工具筛选（框架对齐源码）。** Local 和 Temporal 可按当前 Agent
+已确认的工具结果，为下一轮优先提供宿主声明的后续工具。候选继续受有效工具
+集合、审批和预算约束，模型重连使用原请求与已采纳回执。
+[SDK 与 Profile 配置](managed-tools.md#按已确认结果选择下一轮工具)
+
+**路由读取目录保护（框架对齐源码）。** 内存、SQLite 和 PostgreSQL 可配置读取槽位。
+切流事务核对每个槽位的有效租约及目标绑定，读取时按原持有者接入。
+[用法](hybrid-retrieval.md#确认各读取进程具备候选目录)
+
+**索引目标退役（框架对齐源码）。** 内存、SQLite 和 PostgreSQL 按当前路由和租约
+判断旧消费者可否退役，保留切换与退役回执并解除旧消费者的日志保留约束。
+[用法](hybrid-retrieval.md#退役已经下线的索引目标)
+
+**查询索引切流（框架对齐源码）。** 内存、SQLite 和 PostgreSQL 可在原知识事务内
+检查目标进度和预期路由版本，确认切换并保存命令回执。查询按一次读取的持久路由选目标。
+[用法](hybrid-retrieval.md#让查询按持久路由切换索引)
+
+**基线重建中止（框架对齐源码）。** 内存、SQLite 和 PostgreSQL 可查询重建进度，
+并在原租约释放或到期后中止。中止回执保留，清理程序可以回收该消费者原来保护的变更。
+[用法](hybrid-retrieval.md#查看或中止基线重建)
+
+**新索引分页基线（框架对齐源码）。** 内存、SQLite 和 PostgreSQL 通过原具名位置
+固定扫描起点、保护并发变更，并用相同租约保存文档页。完成后由原消费者续接增量。
+[用法](hybrid-retrieval.md#为新索引重建基线)
+
+**知识变更日志保留（框架对齐源码）。** 内存、SQLite 和 PostgreSQL 支持宿主显式清理
+已被所有具名消费者确认的有限记录。保留最晚序号和原业务回执，过期游标会产生明确错误。
+[用法](hybrid-retrieval.md#按已确认位置保留变更日志)
+
+**持续知识索引（框架对齐源码）。** SDK Worker 和 hybrid starter 可持续读取原变更流，
+复用具名检查点、租约和完整向量证据。短暂失败限次重试，宿主可等待当前页完成后停止。
+[用法](hybrid-retrieval.md#持续更新索引)
+
+**知识索引消费租约（框架对齐源码）。** 内存、SQLite 和 PostgreSQL 为
+具名消费位置提供短租约。SDK 与 hybrid starter 在页处理期间续租，原知识库
+只接受当前持有者提交的游标。进程退出后，下一 Worker 从已保存位置接管。
+[使用](hybrid-retrieval.md#让知识库保存索引位置)
+
+**具名知识索引检查点（框架对齐源码）。** 内存、SQLite 与 PostgreSQL 在
+原知识库保存绑定后的消费位置。SDK 和 hybrid starter 在整页索引完成后更新
+位置，跨进程重试复用原发布证据。
+[用法](hybrid-retrieval.md#让知识库保存索引位置)
+
+**知识变更与分页索引续接（框架对齐源码）。** 内存、SQLite 和 PostgreSQL
+将摄取和带命令 ID 的删除变更写入原事务。SDK 和 hybrid starter 可按原
+顺序重放，并复用版本校验、发布验证与删除清理。
+[用法](hybrid-retrieval.md#从知识变更续接索引)
+
+**按摄取回执发布向量（框架对齐源码）。** SDK 和 hybrid starter 可固定
+原摄取版本发布。内存、SQLite、Qdrant 与 pgvector 从索引验证原块身份与内容摘要，
+已完整发布的请求可恢复确认。[用法](hybrid-retrieval.md#按摄取回执发布向量)
+
+**版本化向量发布与清理（框架对齐源码）。** 内存、SQLite、Qdrant 与
+pgvector 支持按文档版本清理。重建先发布当前版本；旧删除命令可按原回执
+清理旧点并保留重新创建的文档。[用法](hybrid-retrieval.md#重建和清理向量索引)
+
+**知识文档删除回执（框架对齐源码）。** 内存、SQLite 与 PostgreSQL 支持
+版本化删除、相同命令重提及只读回执。已删除和旧版本向量命中通过原知识版本
+校验过滤。[接入](document-ingestion.md#删除文档并找回原回执)
+
+**OpenAPI 查询参数与 JSON 写入（框架对齐源码）。** 选定的 POST、PUT 和
+PATCH 可同时声明路径、查询、JSON 正文和原 Action 幂等键。SDK 和 Profile
+均沿原 HTTP ToolSource 与执行记录恢复。
+[接入](managed-tools.md#导入带查询参数的写入)
+
+**MCP 进度流（框架对齐源码）。** MCP HTTP 与 stdio 可显式启用标准
+进度通知，并沿原工具 Attempt 展示。Local 和 Temporal 继续由原回执确认结果。
+[使用](mcp-http.md#展示-mcp-原调用进度) · [验收](../architecture/reviews/2026-12-03-mcp-progress.md)
+
+**MCP 资源与提示模板（框架对齐源码）。** HTTP 与 stdio 支持目录发现和
+读取。Local 与 Temporal 可将固定条目装配成原只读工具并恢复审批。
+[使用](mcp-http.md#读取-mcp-资源与提示模板) · [验收](../architecture/reviews/2026-12-03-mcp-content.md)
+同一诊断包已补跑 PostgreSQL 写效果组，源码与隔离安装的
+Temporal／PostgreSQL 用例各 **15 项通过**。
+[补验](../architecture/reviews/2026-12-03-mcp-content.md#原写效果用例补验)
+
+**已采纳计划预览（框架对齐源码）。** Local CLI 从原 Run 读取和对比动态
+DAG 版本。Local 与 Temporal SDK 可使用同一拓扑差异报告和 Mermaid 渲染。
+[使用](dynamic-dag.md#查看已采纳的计划版本) · [验收](../architecture/reviews/2026-12-03-adopted-workflow-preview.md)
+
+**编排预览（框架对齐源码）。** SDK 和 `relf preview` 提供 JSON、文本和
+Mermaid 拓扑，读取静态依赖、动态成员、每 Agent 显式绑定及可选 Profile 声明。
+[使用](static-workflows.md#提交前预览编排) · [验收](../architecture/reviews/2026-12-03-workflow-preview.md)
+
+**多节点循环反馈（框架对齐源码）。** 有界循环可从原任务设置
+首轮输入、从已采纳的上一轮结果选择反馈字段，并通过原有子 Run 审批恢复。
+[使用](bounded-loop-workflows.md#声明跨轮反馈) · [验收](../architecture/reviews/2026-12-03-loop-feedback.md)
+
+**Team Python reducer（框架对齐源码）。** 团队可按已采纳的成员调用 ID
+归并业务结果。Local 与 Temporal 复用原字段权限、审批与子 Run 回执。
+[使用](orchestration.md#用-python-reducer-归并成员结果) · [验收](../architecture/reviews/2026-12-03-team-state-reducer.md)
+
+**动态 DAG Python reducer（框架对齐源码）。** 宿主显式注册归并成员，Planner
+选择有序依赖。Local 与 Temporal 沿原字段权限、审批和采纳回执恢复。
+[使用](dynamic-dag.md#在动态-dag-中使用-python-reducer) · [验收](../architecture/reviews/2026-12-03-dag-state-reducer.md)
+
+**Python reducer 节点（框架对齐源码）。** 静态图可注册同步 Python 函数，
+使用已有 NodeExecutor 折叠原状态与显式来源。Local 与 Temporal 保存采纳结果，
+观察和 History 回放可复用原结果。
+[用法](static-workflows.md#注册-python-reducer-节点) · [验收](../architecture/reviews/2026-12-03-managed-state-reducer.md)
+
+**共享状态字段重置（框架对齐源码）。** 静态图、动态 DAG 和 Team 可在声明
+允许后清空或替换累积字段，后续更新继续使用原 reducer。原权限、检查点和审批
+恢复继续有效。
+[使用](static-workflows.md#显式重置共享状态字段) · [验收](../architecture/reviews/2026-12-03-state-overwrite.md)
+
+**条件 reducer（框架对齐源码）。** 静态图、动态 DAG 与 Team 可按字段比较旧值
+和节点更新，选择引用或固定值。支持原审批恢复和 Temporal History 回放。
+[用法](static-workflows.md#按业务条件合并字段) · [验收](../architecture/reviews/2026-12-03-conditional-reducer.md)
+
+**ToolSource Temporal 回执验收（框架对齐源码）。** 可选
+`tool-source/temporal-receipts` 使用显式服务 fixture，覆盖 Worker 替换后的原审批、
+原效果键核验、EffectJournal 确认以及 History 回放。
+[用法](tool-source-adapter-contracts.md#使用-temporal-验证) · [验收](../architecture/reviews/2026-12-03-temporal-tool-source-adapter-contract.md)
+
+**ToolSource 扩展验收（框架对齐源码）。** `tool-source/core` 与 `receipts`
+复用 SDK 和 CLI 检查入口，覆盖注册、参数、审批、重开原库及原效果回执。
+缺少 fixture 时列出未验证项。
+[用法](tool-source-adapter-contracts.md) · [验收](../architecture/reviews/2026-12-03-tool-source-adapter-contract.md)
+
+**Workflow 名单条件（框架对齐源码）。** 静态图、动态 DAG 和有界循环
+支持 `BranchMembership`。可使用固定数组或原输入与上游结果中的数组。
+模型 Planner 可显式声明对应 Schema。
+[用法](static-workflows.md#按名单选择分支) · [验收](../architecture/reviews/2026-12-03-workflow-membership.md)
+
+**数值分支（框架对齐源码）。** 静态图、动态 DAG 和有界循环共用
+`BranchComparison`，支持固定阈值及双引用。模型 Planner 可显式声明数值
+谓词 Schema。两侧引用沿用原依赖与恢复契约。
+[用法](static-workflows.md#按数值阈值选择分支) · [验收](../architecture/reviews/2026-12-03-numeric-workflow-conditions.md)
+
+**A2A 多轮托管委派（框架对齐源码）。** Profile 可显式选择
+`contextual = true`，SDK 可使用 `A2AContextToolSource`。父 Agent 可发起或
+续接远端 Context，每轮沿原 Action 审批。原回执查询同时复核 Context。
+[用法](http-events.md#continue-a-managed-a2a-conversation) · [验收](../architecture/reviews/2026-12-03-managed-a2a-context.md)
+
+**A2A 委派 Profile（框架对齐源码）。** Local 和 Temporal 的异步装配支持
+`tools/a2a`，可独立声明或放入 tool bundle。默认批准后提交；响应丢失时沿原
+效果键只读核验。环境变量提供凭据，客户端由装配生命周期管理。
+[配置](http-events.md#configure-a2a-delegation-in-a-profile) · [验收](../architecture/reviews/2026-12-03-a2a-profile-delegation.md)
+
+**ToolSource 的原回执核验（框架对齐源码）。** 托管执行器在核验前后检查工具来源
+身份。来源变化时拒绝采纳结果，待核验 Action 可在恢复原来源后重试。存量工具
+Manifest 和实现摘要兼容。
+[用法](managed-tools.md#4-独立替换与生命周期) · [验收](../architecture/reviews/2026-12-03-tool-source-recovery-identity.md)
+
+**A2A 1.0 图片接纳回执（框架对齐源码）。** 可选的原回执查询也覆盖
+无状态图片提交。Inbox 保存原 Message 和执行接纳的摘要。原 Task 已接纳时，
+LocalEngine／SQLite 和 TemporalEngine 可在 Inbox 完成前查询原回执。
+作用域内的待处理信封仍需原执行记录佐证。
+[接入](http-events.md#delegate-with-native-a2a-submission-receipts) · [验收](../architecture/reviews/2026-12-03-a2a-image-receipt-recovery.md)
+
+**A2A 1.0 接纳已完成但 Inbox 回执丢失（框架对齐源码）。** 文本和数据
+提交可按固定 Scope、命令和原请求查询 Local 或 Temporal 的原接纳证据。
+独立 Run 与 Session Turn 共用原回执入口。只有 Inbox 信封或原请求不匹配
+时，效果继续待核验。
+[接入](http-events.md#delegate-with-native-a2a-submission-receipts) · [验收](../architecture/reviews/2026-12-03-a2a-admission-recovery.md)
+
+**A2A 1.0 托管委派与原回执（框架对齐源码）。** 宿主与客户端可选用
+`message-receipts:v2`。原工具效果键绑定远端提交 ID，丢失响应后通过原
+Inbox 与原 Task 只读核验，继续由父 Run 采纳。发现时校验对端能力，
+0.3 工具继续沿原登记。未完成 Inbox 回执的调用仍待效果核验。
+[接入](http-events.md#delegate-with-native-a2a-submission-receipts) · [验收](../architecture/reviews/2026-12-03-a2a-native-receipts.md)
+
+**A2A 1.0 任务 Webhook（框架对齐源码）。** JSON-RPC 和 HTTP+JSON 支持宿主显式启用的范围内回调注册、查询及删除。后台从原 Task 读取状态，待发快照和确认位置持久化后可重启续送。[接入](http-events.md#a2a-10-任务-webhook)
+
+**A2A Webhook 状态转换补发（框架对齐源码）。** 可选模式读取原 Run 的保留事件。按序推送支持的历史状态，逐条确认后推进游标。已有快照订阅保持原模式和回执。[接入](http-events.md#补发耐久状态转换)
+
+**A2A Webhook 工作流树（框架对齐源码）。** 可选模式读取根 Run 及已验证父链的子 Run，从各自的原事件序列发送状态。子状态通过根 Task 的产物更新呈现，回执确认后推进耐久树检查点。[接入](http-events.md#补发工作流树中的子-run-状态)
+
+**A2A Webhook 多宿主接管（框架对齐源码）。** 可选 PostgreSQL 投递存储协调同一订阅的发送和确认。连接失联后由其他宿主按同一待发消息和投递键恢复，三个模式沿用原 Run 权威及各自的游标。[接入](http-events.md#用-postgresql-在多个宿主间分担投递)
+
+**A2A Webhook 本机宿主生命周期（框架对齐源码）。** `LocalA2AService` 可显式管理投递启停，关停等待已开始的投递。关闭等待被取消时清理继续，重开保留待发回执。[接入](http-events.md#由本机-a2a-服务管理投递)
+
+**内置 A2A 1.0 JSON-RPC 客户端（框架对齐源码）。** `A2AClient` 可显式选择
+1.0，用同一 SDK 提交、续读流、接续 Context、回复原 Task、查询历史、
+分页和取消。通过 RELF 服务与官方 Python SDK 1.4.0 独立服务的回环
+验证。原 0.3 客户端及托管工具回执契约沿用原入口。
+[接入](http-events.md#use-the-built-in-10-client) · [验收](../architecture/reviews/2026-12-03-a2a-native-client.md)
+
+**A2A 1.0 Task 问答历史（框架对齐源码）。** Local、scoped Temporal 与
+public deployment Session 从原 Run 投影用户消息、同 Task 的问题和已接纳回复。查询、列表和提交使用
+同一视图，按最近消息条数及响应字节限制返回。拒绝的回复、子 Run 内容和
+模型内部消息不进入公开历史。公开部署模式已验证跨 Worker 原 Task 恢复、
+同 Context 新 Turn、列表与 History 回放。
+[接入](http-events.md#read-a-native-a2a-tasks-question-and-reply-history) · [验收](../architecture/reviews/2026-12-03-a2a-task-history.md)
+
+**A2A 1.0 原生 Task 澄清（框架对齐源码）。** Local 和 scoped Temporal
+以原 Run 接受单一同 Task 待答问题。标准 `status.message` 和 SSE
+展示问题，可只用 `taskId` 回复。Inbox 固定首次接纳的原问题；回复重试
+保持原目标。SQLite 和 PostgreSQL 都提供按 Scope 读取原入箱记录。
+[接入](http-events.md#answer-a-native-a2a-task-question) · [验收](../architecture/reviews/2026-12-03-a2a-native-input.md)
+
+**A2A 1.0 多轮 Context（框架对齐源码）。** Local 和 scoped Temporal 可用
+`contextId` 在原 Session 内接纳下一 Turn，保留原占用、作用域和去重逻辑。
+查询、列表和流式提交可返回有界的原用户消息与已确认答复。
+[接入](http-events.md#continue-a-native-a2a-context) · [验收](../architecture/reviews/2026-12-03-a2a-context.md)
+
+**Temporal A2A 1.0 任务发现（框架对齐源码）。** scoped 和公共部署的
+独立根 Run 通过原 Registry 发现，状态与排序时点从原 Workflow 查询。
+详情仅加载当前页与预读项。本机验收覆盖 scoped 双身份分页和公共部署
+双宿主重连。[接入](http-events.md#list-native-a2a-tasks) · [验收](../architecture/reviews/2026-12-03-temporal-task-list.md)
+
+**A2A 1.0 任务发现（框架对齐源码）。** Local／SQLite 可显式启用
+`ListTasks`，在已认证 Scope 内按最近提交的状态修订分页，支持状态、上下文、
+时间过滤及可选产物。
+[接入](http-events.md#list-native-a2a-tasks) · [验收](../architecture/reviews/2026-12-03-a2a-task-list.md)
+
+**A2A 1.0 JSON-RPC 核心操作（框架对齐源码）。** 显式开启后，官方 Python
+SDK 通过 1.0 Agent Card 选用原生提交、读取、取消和 Task 流。0.3 与 1.0 共用原
+Scope、Inbox 和执行权威。其他传输按能力清单继续验收。
+[接入](http-events.md#use-native-a2a-10-json-rpc) · [验收](../architecture/reviews/2026-12-03-a2a-native-jsonrpc.md)
+
+**A2A 1.0 HTTP+JSON 核心操作（框架对齐源码）。** 同源 REST 可显式开启，
+支持提交、查询、分页、取消、流式提交和续订。官方 Python SDK 1.4.0
+使用 REST 与 Local 互操作。公共 Temporal／PostgreSQL 场景覆盖 HTTP
+宿主重启后的原审批、产物和游标。安装后 starter 可用 `serve --rest` 开启。
+内置客户端可显式选择 `transport="rest"`，可通过独立官方服务提交并观察任务，
+也可用原 Task ID 重连。受管委派的消息回执扩展沿用 JSON-RPC。
+[服务端接入](http-events.md#通过-httpjson-提供-a2a-10) · [客户端接入](http-events.md#使用内置-httpjson-客户端)
+
+**A2A 0.3.0 标准 Task 流（框架对齐源码）。** 显式开启后，`message/stream`
+和 `tasks/resubscribe` 使用原 Task、Scope 和写入回执，支持 Task 状态、已完成产物与
+连接续接。官方 Python SDK 0.3.26 和 1.4.0 已通过本地 0.3 JSON-RPC
+互操作测试，包含流打开前的类型化错误。 [接入](http-events.md#use-standard-a2a-task-streaming) · [实现验收](../architecture/reviews/2026-12-03-a2a-task-streaming.md) · [客户端验收](../architecture/reviews/2026-12-03-a2a-official-interoperability.md)
+
+**公共 Coding Session Turn 绝对期限（框架对齐源码）。** 公共协议 4 的原绑定可保存 `deadline_at`。Registry／Coordinator 固定原 Turn 和回执，原生停止与未知效果继续约束会话和根额度。 [用法](temporal-sessions.md#为-turn-设置绝对业务期限) · [验收](../architecture/reviews/2026-12-03-temporal-coding-session-deadlines.md)
+
+**公共 Coding Run 绝对期限（框架对齐源码）。** 公共协议 3 的独立 Agent、顺序 Workflow 和绑定协议 23 的编排可固定 `deadline_at`。原 Registry、父子身份和停止证据继续管理在途调用及未知效果。 [用法](temporal-deployment-coding.md#为公共-coding-run-设置绝对期限) · [验收](../architecture/reviews/2026-12-03-temporal-public-coding-deadlines.md)
+
+**scoped Coding 树绝对期限（框架对齐源码）。** 图、Team、动态 DAG 和递归成员共享原有效截止时间。原 Registry、父子身份和物理停止证据继续约束已启动的工作。 [用法](temporal-coding-orchestration.md#为-scoped-coding-树设置绝对期限) · [验收](../architecture/reviews/2026-12-03-temporal-coding-tree-deadlines.md)
+
+**scoped 独立 Coding Run 绝对期限（框架对齐源码）。** 独立 Agent 和顺序 Workflow 接受 `deadline_at`。截止时间、Action 及回执归原 History，只有原生围栏及实际结束证据才能完成停止。 [用法](temporal-coding.md#为-scoped-coding-run-设置绝对期限) · [验收](../architecture/reviews/2026-12-03-temporal-coding-deadlines.md)
+
+**公共部署 Session Turn 绝对期限（框架对齐源码）。** 协议 4 的非 Coding 原生、顺序、图、Team 和 DAG Turn 接受 `deadline_at`。Registry 与 Coordinator 固定原截止时间及 Turn，实际处理器、后代效果和退休证据结算后才释放会话。 [用法](temporal-sessions.md#为-turn-设置绝对业务期限) · [验收](../architecture/reviews/2026-12-03-temporal-public-session-deadlines.md)
+
+**普通公共部署 Run 绝对期限（框架对齐源码）。** 原生、顺序、图、Team 和 DAG 的独立 Run 接受 `deadline_at`。原 Registry 固定期限和回执，真实处理器与效果结算后才退休。 [用法](deployment-admission.md#公共部署-run-的绝对期限) · [验收](../architecture/reviews/2026-12-03-temporal-public-deadlines.md)
+
+**Temporal scoped 复合 Session Turn 绝对期限（框架对齐源码）。** 图、Team 和动态 DAG Session 接受 `deadline_at`。原后代继承截止时间，实际执行和效果结算继续约束会话占用。旧 Update 的回执和回放语义保留。 [用法](temporal-sessions.md#为-turn-设置绝对业务期限) · [验收](../architecture/reviews/2026-12-03-temporal-composite-session-deadlines.md)
+
+**Temporal scoped 复合 Run 期限（框架对齐源码）。** 图、Team 和动态 DAG 可通过原 Facade 固定 `deadline_at`。原子 Run 继承有效期限和父执行身份，跨 Worker 保留原停止及预算证据。 [用法](temporal-agent-api.md#set-an-absolute-business-deadline) · [验收](../architecture/reviews/2026-12-03-temporal-composite-deadlines.md)
+
+**Temporal scoped Session Turn 绝对期限（框架对齐源码）。** 原生 Agent 和顺序 Workflow Session 接受 `deadline_at`。原接纳与原子 Run 使用同一截止时间，会话占用按原静默证据结算。 [用法](temporal-sessions.md#为-turn-设置绝对业务期限) · [验收](../architecture/reviews/2026-12-03-temporal-session-deadlines.md)
+
+**Temporal scoped Run 绝对期限（框架对齐源码）。** 原生 Agent 与顺序 Workflow 可通过 Facade 指定 `deadline_at`。绝对时间计入原命令，Worker 用原 History 计时和恢复。 [用法](temporal-agent-api.md#set-an-absolute-business-deadline) · [验收](../architecture/reviews/2026-12-03-temporal-absolute-deadlines.md)
+
+**Local Session Turn 业务期限（框架对齐源码）。** 会话提交可固定 `deadline_at`，重试复用原命令和有效期限。到期后原 Run 负责取消及结算，实际工作结束前继续占用会话。 [用法](session-api.md#set-a-business-deadline-for-a-turn) · [验收](../architecture/reviews/2026-12-03-local-session-deadlines.md)
+
+**A2A 动态计划读取与修订（框架对齐源码）。** 宿主可独立开启两项入口，客户端使用原 Task、Scope 与已采纳修订。Local 与 Temporal 返回原权威回执，响应丢失后可用原命令重试。 [用法](http-run-controls.md#inspect-and-patch-an-adopted-dynamic-dag) · [验收](../architecture/reviews/2026-12-03-a2a-plan-controls.md)
+
+**动态 DAG 人工停点与计划修改（框架对齐源码）。** 单节点成员使用原 Workflow 声明，`AgentRun.patch_plan()` 复用原修订校验和回执，保留已派发的问题。 [用法](dynamic-dag.md#在动态-dag-中接收人工回答并修订计划) · [验收](../architecture/reviews/2026-12-03-dynamic-human-workflow.md)
+
+**静态图人工输入节点（框架对齐源码）。** Local 与显式启用的 Temporal 使用原问题授权、答复 Schema 和 Run 回执，答案可直接传给下游节点。 [用法](user-input.md#在静态图中直接等待人工输入) · [验收](../architecture/reviews/2026-12-03-workflow-human-input-node.md)
+
+**Local 模型原生历史的检查点分支（框架对齐源码）。** 同库 SQLite 静态图和动态 DAG 复用原审批、固定模型历史前缀和分支独立写入，首次成功接纳激活 Schema 17。 [使用](session-api.md#从-local-session-turn-的检查点建立分支) · [验收](../architecture/reviews/2026-12-03-local-native-session-checkpoint-forks.md)
+
+**Temporal 模型原生历史的检查点分支（框架对齐源码）。** 分支续接源 Turn 入场时已发布的完整工具调用、回执及模型续接内容，按成员路径及 Provider 身份匹配。分支新往返进入独立历史流。 [使用](session-api.md#从模型原生历史创建-temporal-分支) · [验收](../architecture/reviews/2026-12-03-native-temporal-session-checkpoint-forks.md)
+
+**Temporal 成员私有会话的检查点分支（框架对齐源码）。** 源子 Run 已采纳的有界私有页面随分支保留。Context 按成员路径和存储绑定隔离页面，目标写入保持独立版本校验。 [使用](session-api.md#从外置根会话建立-temporal-分支) · [验收](../architecture/reviews/2026-12-03-member-temporal-session-checkpoint-forks.md)
+
+**外置根会话的 Temporal 检查点分支（框架对齐源码）。** 分支从原 History 继承已采纳的有界根页面，后续 Turn 保留该上下文并使用自己的存储 CAS 和写入回执。 [使用](session-api.md#从外置根会话建立-temporal-分支) · [验收](../architecture/reviews/2026-12-03-external-temporal-session-checkpoint-forks.md)
+
+**公共 Temporal Session Turn 检查点分支（框架对齐源码）。** 非 Coding 的 Registry 4 History 会话可在原静态图或动态 DAG Turn 退役后分支，容量不足可用原命令和回执恢复。 [使用](session-api.md#从公共-temporal-session-turn-建立分支) · [验收](../architecture/reviews/2026-12-03-public-temporal-session-checkpoint-forks.md)
+
+**Scoped Temporal Session Turn 检查点分支（框架对齐源码）。** History 托管的静态图和动态 DAG 可复用源 Turn 的会话快照及节点结果，在新 Session 中启动分支并恢复原审批。[使用](session-api.md#从-scoped-temporal-session-turn-建立分支) · [验收](../architecture/reviews/2026-12-03-scoped-temporal-session-checkpoint-forks.md)
+
+**Local Session Turn 检查点分支（框架对齐源码）。** 同库 SQLite 会话的已结算静态图与动态 DAG 可从节点检查点建立新 Session，继承原 Turn 之前已确认的会话回复。新 Session 的首个 Turn 复用节点值，并独立处理下游审批。 [使用](session-api.md#从-local-session-turn-的检查点建立分支) · [验收](../architecture/reviews/2026-12-03-local-session-checkpoint-forks.md)
+
+**公共部署检查点分支（框架对齐源码）。** 普通公共部署协议 2 与 Coding composition 协议 3 支持独立静态图和动态 DAG 分支。分支提交回执、根容量与退休由各自原 Registry 管理。 [使用](deployment-admission.md#从检查点启动公共部署分支) · [Coding 验收](../architecture/reviews/2026-12-02-coding-checkpoint-forks.md)
+
+**动态 DAG 检查点分支（框架对齐源码）。** `fork_from_checkpoint(node_id, plan_revision=...)` 支持 Local 和 scoped Temporal 保留的当前及退役 DAG 版本。两侧分别从原执行存储与 History 取得证据，新分支由对应调度器推进。 [使用](dynamic-dag.md#从历史计划启动独立分支) · [验收](../architecture/reviews/2026-12-02-temporal-dag-forks.md)
+
+**静态图检查点分支（框架对齐源码）。** `AgentRun.fork_from_checkpoint()` 从已结算的 Local 或 scoped Temporal 静态图启动独立分支。分支沿用原计划和已采纳值，拥有独立回执、预算和审批。Temporal 分支从源 Workflow 复核采用证据，并记录在新 History。 [使用](static-workflows.md#在-local-和-temporal-从检查点启动独立-run) · [Temporal 验收](../architecture/reviews/2026-12-02-temporal-graph-checkpoint-forks.md)
+
+**A2A 订单审批示例（框架对齐源码）。** `relf init --template a2a` 的可选审批模式可在本机提交订单、查看节点检查点、重启服务和重复提交原审批。使用原 Run 和效果回执，以独立 SQLite 台账核对写入次数。 [使用](remote-handoff.md#试跑可恢复的订单审批)
+
+**A2A 节点采纳检查点（框架对齐源码）。** 可选 HTTP 接口按原 Run、节点和计划修订号读取 Local 或 Temporal 已采纳的证据，沿用宿主 Scope 认证和响应大小限制。 [使用](http-run-controls.md#read-the-checkpoint-for-a-node-adoption)
+
+**静态图节点采纳检查点（框架对齐源码）。** 同一 SDK 入口覆盖 Local 串行与并行图、远程 Session 发布意图和 Temporal 图。查询省略计划修订号，保留原内联／子 Run 身份。 [使用](static-workflows.md#读取节点当时的状态) · [验收](../architecture/reviews/2026-12-02-static-node-checkpoints.md)
+
+**动态 DAG 节点采纳检查点（框架对齐源码）。** 通过 `AgentRun.node_checkpoint()` 可从原节点事件的版本及节点身份定位已采纳进度和共享状态。SQLite 与 Temporal 使用各自原提交，重连时读回固定证据。 [使用](dynamic-dag.md#从节点事件读取采纳检查点) · [验收](../architecture/reviews/2026-12-02-workflow-node-checkpoints.md)
+
+**动态 DAG 状态检查点（框架对齐源码）。** `AgentRun.plan_checkpoint()` 读取补丁或重规划前的节点进度、结果摘要和已采纳共享状态。Local 从原事务保存，Temporal 从原 History 重建。 [使用](dynamic-dag.md#查看共享状态检查点) · [验收](../architecture/reviews/2026-12-02-workflow-plan-checkpoints.md)
+
+**动态 DAG 版本观察（框架对齐源码）。** `AgentRun.plan_revision()` 可读取 Local 与 Temporal 的原采纳版本、拓扑和摘要。审批重连后可比对原计划及后续改动。 [使用](dynamic-dag.md#查看已采纳的计划版本) · [验收](../architecture/reviews/2026-12-02-workflow-plan-revisions.md)
+
+**组合 Workflow 节点目录（框架对齐源码）。** SDK 的 `NodeExecutorRegistry.combine()` 和 Profile 的 `workflow_executors/bundle` 可混合默认和自定义节点。保留原注册身份、审批和发布策略，装配器处理资源生命周期。 [接入](managed-async-nodes.md#组合多个节点工厂) · [验收](../architecture/reviews/2026-12-02-workflow-node-bundle.md)
+
+**受管理 Knowledge 检索节点（框架对齐源码）。** SDK 和 Profile 可直接注册只读检索节点，在 Local 和 Temporal 用原节点 Action 发布已校验的版本化引用。 [接入](managed-async-nodes.md#直接使用-knowledge-检索节点) · [验收](../architecture/reviews/2026-12-02-workflow-retrieval-node.md)
+
+**A2A 编排进度读取（框架对齐源码）。** 宿主显式开启后，`A2AClient.get_workflow_progress()` 读取原 Scope 下的静态图与动态 DAG。使用 Local 或 Temporal 的紧凑视图及现有响应限额和脱敏审计。[接入](http-run-controls.md#read-workflow-progress) · [验收](../architecture/reviews/2026-12-02-a2a-workflow-progress.md)
+
+**紧凑编排进度读取（框架对齐源码）。** `workflow_progress()` 使用原 Local 事务或 Temporal 单次只读查询读取节点元数据。旧 Worker 保留兼容读取。[验收](../architecture/reviews/2026-12-02-compact-workflow-progress.md)
+
+**可续读节点事件（框架对齐源码）。** Local 和 Temporal 的静态图／动态 DAG 在原 SDK 事件流中展示节点调度、结果采纳、已确认失败路由和跳过。图成员沿原运行树路径展示。[使用](agent-stream-updates.md#读取静态图和动态-dag-的节点事件) · [验收](../architecture/reviews/2026-12-02-workflow-node-events.md)
+
+**编排进度视图（框架对齐源码）。** Local 与 Temporal 的 `AgentRun.workflow_progress()` 提供统一的静态图／已采纳动态 DAG 节点状态、成功数门槛选定的依赖和原托管 Run ID。 [使用](static-workflows.md#重连后查看图节点进度) · [验收](../architecture/reviews/2026-12-02-workflow-progress.md)
+
+**恢复后的父级完成验证（框架对齐源码）。** Local 和 Temporal 可验证采用备用分支或达到成功数门槛后的 Team 成员图和动态 DAG。父级读取已采纳结果及原工具回执，验证规则仍可要求特定节点提供证据。 [使用](parent-completion.md#从备用分支恢复后验证结果) · [验收](../architecture/reviews/2026-12-02-recovered-parent-evidence.md)
+
+**图节点输出 Schema 失败路由（框架对齐源码）。** Local 和 Temporal 对静态图、动态 DAG 的可替代只读节点采用一致结果校验。备用分支可读取原失败，成功数门槛只统计校验通过的结果。 [验收](../architecture/reviews/2026-12-02-routed-node-output.md)
+
+**普通 Tool 图的 Session 与部署准入（框架对齐源码）。** 直接 Tool 节点可使用 History 会话、外置会话树及原公共部署准入。同一 Turn 的审批、去重和结果发布沿原执行权威。 [接入](temporal-managed-nodes.md#在-session-中运行普通工具) · [验收](../architecture/reviews/2026-12-02-direct-tool-sessions.md)
+
+**普通 Tool 图节点（框架对齐源码）。** Local 和 Temporal 可使用同一 ToolRegistry 与图定义。Temporal 显式启用后经过原审批、默认参数、效果核验及输出发布。 [使用](temporal-managed-nodes.md#直接运行普通工具节点) · [验收](../architecture/reviews/2026-12-02-direct-graph-tools.md)
+
+**受管理节点和父级验证的工具结果发布（框架对齐源码）。** Local／Temporal 共用固定发布策略。节点原回执与工作流结果分别校验，父级按子模型实际收到的工具内容取证。[接入](managed-async-nodes.md#发布给后继节点的结果) · [验收](../architecture/reviews/2026-12-02-managed-node-publication.md)
+
+**工具输出发布（框架对齐源码）。** 普通工具可配置固定 Schema 和字段投影。Local／Temporal Agent 使用发布结果，原 Action 与效果回执保留。Local 图的普通 Tool 节点同样使用发布结果。[接入](harness-guards.md#工具输出发布策略) · [验收](../architecture/reviews/2026-12-02-tool-output-policy.md)
+
+**按工具校验实际入参（框架对齐源码）。** Local／Temporal 可对登记的普通 Tool 配置版本化同步规则，校验默认值解析后的请求，沿原审批和派发路径使用。[使用](harness-guards.md#工具入参校验)
+
 **统一候选（2026-12-01）。** SDK `0.1.0a8+unified.20261201.1` 包含开发分支编排与工具能力、Temporal 会话和回放维护、十批交互与 Coding 及资料助手审批预览修复。准确制品及本批验证状态见[当前交付](current-delivery.md)。
+
+**专家派发前审批（框架对齐源码）。** 可选 `SpecialistApproval` 包装单个专家，批准前保持原专家未启动，拒绝结果由主管按原函数调用 ID 接收。Local／Temporal 复用图与审批 Action。[使用](orchestration.md#在专家启动前审批) · [验收](../architecture/reviews/2026-12-02-specialist-approval.md)
+
+**专家流式交互（框架对齐源码）。** 运行树展示主 Agent 原生模型增量、专家工具进度，并可在已提交事件排空后返回原待操作目标。本地 SDK 和 A2A 可按游标续读。[使用](orchestration.md#跟读主-agent-与专家的进度) · [验收记录](../architecture/reviews/2026-12-02-agent-tool-stream-interaction.md)
+
+**主 Agent 调用专家（框架对齐源码）。** `AgentToolTeam` 和 `AgentToolModelProvider` 支持原生函数选择、参数 Schema、并行专家子 Run 及主 Agent 汇总答复。直接 SDK 与 Local／Temporal Profile 使用同一组合。[接入](orchestration.md#让主-agent-调用专家) · [验收记录](../architecture/reviews/2026-12-02-agent-tool-team.md)
+
+**A2A 人工交互与 Plan 恢复（框架对齐源码）。** 根 Task 可一次发现问题、审批和核验目标，回复使用原所有者与可选状态修订。Temporal 顺序 Plan 的默认结果为最后一步，已执行历史保留原结果。[使用](http-run-controls.md#discover-human-controls-across-a-run-tree) · [验收记录](../architecture/reviews/2026-12-02-a2a-interaction.md)
+
+**A2A 运行树事件（框架对齐源码）。** Local／Temporal 原 Run 树可经可选 HTTP 扩展分页、持续读取并按逐 Run 游标重连。已验证真实回环 HTTP、SQLite 重开、Worker 替换和原 History 回放。源码与隔离 wheel 各通过同组 134 项。跨宿主服务矩阵独立验收。[读法与配置](http-events.md#follow-a-managed-run-tree) · [验收记录](../architecture/reviews/2026-12-02-a2a-run-tree-events.md)
+
+**Temporal DAG 默认完成结果（框架对齐源码）。** 新执行采用和 Local 相同的 DAG 输出绑定，并在进入验证时固定候选。旧完成记录按 History 标记回放。[结果与修订](dynamic-dag.md#默认完成结果与修订) · [验收记录](../architecture/reviews/2026-12-02-temporal-dag-result-binding.md)
+
+**组合条件（框架对齐源码）。** 静态图、动态 DAG 和有界循环可显式声明嵌套的 `BranchGroup`。引擎从原输入和已采纳结果顺序求值。[分支配置](static-workflows.md#组合分支条件) · [验收记录](../architecture/reviews/2026-12-02-compound-workflow-conditions.md)
+
+**人工输入成员（框架对齐源码）。** `UserInputProvider` 可在普通 Agent、Team、静态图和动态 DAG 中等待原持久回复。Local／Temporal 复用原输入 Action、Schema 和命令回执。[组件接入](user-input.md#无需模型的人工输入成员) · [验收记录](../architecture/reviews/2026-12-02-human-input-member.md)
+
+**Claude 思考续接（框架对齐源码）。** `anthropic-thinking` 通过原模型续接保存 Claude 的签名和 redacted 块。Local 与 Temporal 可在原审批后恢复。真实在线型号和任务质量待验收。[适配与配置](model-adapters.md#claude-自适应思考和工具续接) · [验收记录](../architecture/reviews/2026-12-02-anthropic-thinking.md)
+
+**按 ID 更新共享状态（框架对齐源码）。** 静态图、动态 DAG 和 Team 可选用 `GraphState` 的 `merge_by_id` 保存有序记录，支持新增、整条更新及显式移除。Local 和 Temporal 从原节点结果重建快照。示例与部署顺序见[共享状态指南](static-workflows.md#按-id-合并记录)。 源码与隔离安装各通过同组 128 项，两版 Temporal SDK 共同回放 94 份 History。[验收记录](../architecture/reviews/2026-12-02-keyed-graph-state.md)
+
+**调用观测（框架对齐源码）。** Local 和 Temporal 可由宿主注入 OpenTelemetry，为实际业务模型、工具调用及核验记录耗时和调用结果，并关联脱敏后的 Run／Action／attempt。原持久事件和效果回执继续负责恢复。本机真实 Temporal 1.32.0 服务与 Python SDK 1.37.0 下，源码和隔离安装的同组 113 项均通过，包含 Worker 替换、审批恢复和 History 重放。另有 3 份原 History 在隔离安装中回放通过。装配与覆盖范围见[观测指南](middleware-and-events.md#trace-live-invocations-with-opentelemetry)。
+
+**Run 追踪传播（框架对齐源码）。** 通过 `propagate_runs=True`，Local 可在 SQLite 重开后沿用原 trace，Temporal 可在 Client、Worker、子 Workflow 之间传递 W3C `traceparent`。本机 Temporal 1.32.0／Python SDK 1.37.0 下，源码 179 项和隔离安装 180 项全部通过，包含跨 Worker 审批恢复、Team 子 Run 与客户端和两个 Worker 独立进程的验证。SDK 1.34.0 的原生 Run／Team 子 Run 两项专项也通过。首轮的三项父子取消回放失败及上一轮包复现记录保留。同一份 History 使用 SDK 默认 `ReplayNamespace` 可重现 `TimerCanceled`，传入原 namespace 后两版 SDK 均通过。修订夹具的回放参数后按原断言复验。另 3 份原 DAG History 回放通过，Local 引擎与编排补充回归在源码和隔离安装中各通过 133 项。[装配与边界](middleware-and-events.md#follow-traces-across-approval-and-recovery)
+
+**运行指标（框架对齐源码）。** `OpenTelemetryMetrics` 可独立配置，覆盖 Local／Temporal 的真实模型、工具和核验调用次数、耗时和结果，以及提供方报告的 token 和 SDK 等待结果。人工审批暂停、观察超时、观察取消与实际调用分别计量。本机 Temporal 1.32.0／Python SDK 1.37.0 的源码及隔离安装同组各 183 项通过，另有各 159 项离线回归和 SDK 1.34.0 四项指标测试通过。首轮 Temporal 客户端漏记等待指标的失败记录保留，统一入口后复验通过。旧 History 三份回放通过，基础导入无需 OpenTelemetry。[装配和指标契约](middleware-and-events.md#export-runtime-metrics)
+
+**Run 耗时与根准入容量（框架对齐源码）。** Local 随 SQLite 原状态保存时间戳，Temporal 由原 Workflow 时钟与 History 恢复。可按显式 RunRef 样本读取状态和端到端耗时，并查询当前 Scope 的根准入占用。源码与隔离安装同组各 189 项真实服务相关回归及各 253 项离线回归通过，Temporal SDK 1.34.0 的四项生命周期专项通过，另有六份原 History 校验并回放通过。早期 SQLite 记录的缺失时间保持未知，新旧 SDK 的回执恢复通过。首轮 SQLite 原对象保存、消息压缩白名单及隔离文档夹具失败记录保留。[使用与口径](middleware-and-events.md#sample-run-timing-and-admission-capacity)
+
+**有序模型切换（框架对齐源码）。** `FallbackModelProvider` 支持显式顺序、共同能力预检、SDK 与 Profile 装配及拒绝前的流式切换。标准 HTTPX 连接前故障或 HTTP 429 可尝试备选，原 Action 继续采纳结果和管理工具审批。源码与隔离安装同组各 738 项离线、144 项真实 Temporal 相关测试和另 2 项原响应拒绝测试通过。隔离包另通过本机真实 SSE 限流及部分输出负向验证、文档 Profile 装配与三份原 History 回放。首轮配置夹具及流关闭边界失败记录保留；调整后原用例复验通过。直接 HTTP Provider 身份一致，已固定到旧入口指纹的包装依赖其历史包。[配置和边界](model-adapters.md#按固定顺序切换模型)
+
+**请求能力路由（框架对齐源码）。** `ModelRouter` 按工具、图片与请求字节筛选无状态 Provider，支持 SDK 可替换策略和 Local／Temporal Profile。选中路由可复用有序主备切换，最终采用的路由名随原模型回执保存。源码和隔离 wheel 各通过 738 项离线回归及同一组 179 项真实 Temporal 相关测试，实际服务组覆盖两项离线时跳过的模型回执测试。隔离安装另验证文档装配、流取消和三份原 DAG History 回放。比对确认原有序切换身份一致，两批冻结制品的 SHA-256 均核验通过。本批使用模拟模型响应，真实厂商组合及语义、负载路由仍待独立验收。[配置与边界](model-adapters.md#按请求能力选择模型)
+
+**有界模型重试（框架对齐源码）。** `RetryModelProvider` 可显式启用，在已确认拒绝后按固定间隔重发原请求。Local 和 Temporal 分别查验原 Run 和 Workflow 后再重试，原 Action 负责回执与恢复。源码和隔离 wheel 各通过 738 项离线回归及同组 257 项本机 Temporal 相关测试（SDK 1.37.0），同一个 wheel 在 SDK 1.35.0 下通过 16 项重试测试，包含审批恢复和退避取消。两版 SDK 回放同一组 3 份原 DAG History 通过。隔离安装还验证了本机 HTTP SSE 的 429 和部分输出、SDK 和 Profile 装配。中间版本的 Local 取消后二次发送和 Temporal 旧请求缺少作用域记录保留。最终实现保留原路由和有序切换组件指纹，旧 Coding Release 需匹配其固定源码和 Worker。已校验两批原制品，真实厂商限流组合仍待验证。[装配和范围](model-adapters.md#对同一模型做有界重试)
+
+**MCP 2026-07-28 Temporal 受管理表单（框架对齐源码）。** 默认 Tool Activity 和 PostgreSQL EffectJournal 下原生等待、答复和续传。每轮由原 History 准入，保留 Action 和写入效果键。Worker 替换、取消及响应丢失纳入专项验证。[接入](mcp-http.md#在-temporal-run-等待-mcp-表单)
+
+**MCP 2026-07-28 Local 受管理表单（框架对齐源码）。** Agent 和 Workflow 的受管理 HTTP 工具可在原 Action 上等待输入。跨重启复用原审批、效果键及预算预留，丢失续传响应进入核验。SQLite 对同参数的在途写入继续提供保护。[接入](mcp-http.md#在-local-run-等待-mcp-表单)
+
+**MCP 2026-07-28 HTTP 单轮表单续传（框架对齐源码）。** 受信宿主可持久化表单检查点并在替换客户端续传一轮。恢复前会核对原 Scope、Action、参数、工具与策略。服务端状态可验证是跨服务端实例的前提。宿主负责提交准入和未知结果，Local 和 Temporal 另有受管理工具模式。[接入](mcp-http.md#由宿主保存表单并续传)
+
+**MCP 2026-07-28 宿主表单补输入（框架对齐源码）。** HTTP 和 stdio 可用版本化宿主回调，为工具、资源与提示模板提供受限的表单往返。原参数、审批、效果键和取消责任仍由原执行管线管理。需要耐久挂起时，HTTP 工具可使用受管理模式。[接入](mcp-http.md#接管服务端表单补输入)
+
+**MCP 2026-07-28 目录与资源订阅（框架对齐源码）。** HTTP 和 stdio 支持
+按原订阅 ID 核对已确认的工具、提示、资源目录和指定 URI 的更新。
+退出上下文或关闭 Transport 时释放原流或子进程。目录变化可供下次发现，
+正在执行的任务保留原工具版本。[接入](mcp-http.md#订阅工具与资源目录变更)
+
+**MCP 2026-07-28 stdio 与声明装配（框架对齐源码）。** SDK 和 Profile 可为
+POSIX 子进程使用新版协议。装配固定版本、工具描述、环境变量引用和宿主策略。
+取消关联原请求 ID，关闭等待实际工作进程退出，写入继续沿用原 Action 的回执与核验。
+[接入](managed-tools.md#用-profile-接入-mcp-stdio)
+
+**MCP 2026-07-28 Streamable HTTP（框架对齐源码）。** SDK 和 Profile 可显式使用逐请求版本与能力声明。原工具描述固定、资源／提示读取、JSON／SSE 和已关联进度持续可用。参数路由头从固定 Schema 提取，连接中断沿原写效果恢复契约处理。[接入](mcp-http.md#连接-mcp-2026-07-28-服务)
+
+**MCP HTTP 响应续接（框架对齐源码）。** 可显式启用同会话 GET 续接。原 SSE 提前结束时，传输检查事件游标并遵守服务端指定的等待时间，每条原 RPC 最多续接一次。取消、错误游标或回执仍未知沿原执行契约处理。源码和隔离 wheel 在本机 Temporal 1.32.0／SDK 1.37.0 及 PostgreSQL 环境中各通过同组 240 项。包括 SQLite 重开批准后的单次写入、Temporal Worker 替换后的单次写入与回执续接，以及 GET 失败后保留未知效果和外部核验。两项 Temporal 写恢复用例在同一 wheel 的 SDK 1.35.0 下复验通过。原默认工具源身份、两批原制品和三份旧 DAG History 均已核验。跨操作持久会话和外部服务兼容矩阵仍待验证或扩展。[接入指南](mcp-http.md#续接中断的-post-响应流)
+
+**MCP HTTP 会话复用（框架对齐源码）。** Local 和 Temporal 可显式启用同一可信 Scope 内的跨调用 Session 复用，并与 GET 续接组合。实际线程串行占用会话，每次调用前复核工具声明。失效时退役会话，新的独立操作才协商新会话。源码和隔离 wheel 在本机 Temporal 1.32.0／SDK 1.37.0 与 PostgreSQL 下各通过同组 248 项，覆盖远端状态保留、Scope 失配、取消排队、关闭等待重试、SQLite 审批重开和 Worker 替换。隔离 wheel 的 Worker 替换专项在 SDK 1.35.0 下也通过。默认模式与单纯启用 GET 续接的旧工具源身份一致，两批原制品校验通过，三份旧 DAG History 回放通过。跨进程会话继续作为独立能力。[接入指南](mcp-http.md#在发现和多次调用之间复用会话)
+
+**MCP HTTP 服务间 OAuth（框架对齐源码）。** Local 与 Temporal 可通过固定 HTTPS 端点使用预注册的 OAuth Client Credentials，支持可信 Scope、环境变量密钥、并发令牌获取、内存过期和失效处理。收到 401 时结束原操作，后续独立操作可重新鉴权。源码与隔离 wheel 在本机 HTTPS、Temporal 1.32.0／SDK 1.37.0 和 PostgreSQL 下各通过同组 266 项，覆盖真实 TLS、SQLite 重开审批、Worker 替换及同会话 GET 取回原写响应。同一 wheel 的 OAuth 写恢复专项在 SDK 1.35.0 通过。初次 MockTransport 夹具使用已消费的响应体，调整为流式夹具后原断言通过。原 MCP 身份、两批冻结制品和三份旧 DAG History 均已核验。旧 Coding Release 继续使用匹配的原制品与 Worker。外部授权服务矩阵、交互授权和服务发现继续开放。[配置与边界](mcp-http.md#服务间-oauth-鉴权)
+
+**多来源工具组合（框架对齐源码）。** SDK 的 `ToolRegistry.combine` 和 Local／Temporal Profile 的 `tools/bundle` 可组合原 Python、MCP、HTTP、CLI 及自定义登记。同步和异步来源沿原 Builder 装配，重复名称拒绝，保留原 Schema、处理器、审批、效果核验与关闭顺序。源码和隔离 wheel 在本机 HTTP、MCP、Temporal 1.32.0／SDK 1.37.0 与 PostgreSQL 下各通过同组 235 项。混合 Agent 的 SQLite 重开和 Worker 替换均保留原读回执，批准后只发送一次业务写入。同一 wheel 在 SDK 1.35.0 下通过 Worker 替换专项。原模型包装与 MCP 身份一致，三份旧 DAG History 回放通过，两批原制品校验通过。受管理 Codex 保留独立 Profile 契约。[装配示例](managed-tools.md#在一个-profile-组合多个工具来源)
+
+**按请求筛选工具（框架对齐源码）。** SDK 的 `LexicalToolSelectionHarness` 和 Profile 的 `lexical-tools` 从原 Agent 授权中按最近用户消息排序，提供有限工具描述。Local、Temporal 模型 Activity 和原 History 按已保存的准备请求检查实际提供的工具，保留被拒绝的模型回执。源码和隔离 wheel 在本机 Temporal 1.32.0／SDK 1.37.0 与 PostgreSQL 下各通过同组 337 项，覆盖 Provider 改写输入、纯历史证据、审批恢复和原生续接。同一 wheel 在 SDK 1.35.0 下通过原生续接的允许与拒绝专项。默认 Harness 与 Temporal 发布清单一致，三份旧 DAG History 回放通过，两批原制品校验通过。语义工具检索及外部模型的筛选效果继续待验收。[配置](managed-tools.md#按请求减少发送给模型的工具)
+
+**按节点原始任务筛选工具（框架对齐源码）。** `TaskToolSelectionHarness` 和 `task-tools` 可用于 Local 和 Temporal，以当前节点原始任务排序已授权工具。RAG、长期记忆及反馈继续进入模型请求。恢复按原模型回执和实际提供的工具集合检查；已有 `lexical-tools` 运行沿用原配置。[配置与版本迁移](managed-tools.md#按请求减少发送给模型的工具)
+
+**Agent 输入 Schema（框架对齐源码）。** `AgentSpec.input_schema` 在 Local 和 Temporal 的直接提交、Session Turn 和受管理成员派发时校验原业务输入。顺序步骤验证上一步结果，静态图验证绑定后的输入。省略声明时沿用原定义编码。[Agent 输入指南](agent-api.md#validate-agent-input)
+
+**专家写入中断后关闭与重连（框架对齐源码）。** Local Team 保留原子 Run 的待核验效果。原子任务实际停止且仍有可操作的核验控制时，Runtime 可登记根 Run 供重连并关闭。核验前保留原 Action 和额度。[中断对照与复现](agent-tool-comparison.md#专家写入提交后的进程中断)
+
+**按参数豁免工具审批（框架对齐源码）。** Python 工具及声明式 HTTP／CLI／MCP 工具可为原审批固定 `approval_exemption`。当有效参数匹配规则时，Local 及 Temporal 的 Agent／直接 Tool 节点可直接派发。规则和有效参数沿原 Release 与 Action 恢复。[配置与边界](managed-tools.md#按工具参数决定是否审批)
+
+**工具参数纠正（框架对齐源码）。** `AgentSpec.max_argument_corrections` 允许 Local 和 Temporal Agent 在已授权的工具批次参数不符合 Schema 时，请模型限次重新提议。原模型响应仍可审计，整批调用在创建 Action 前停下。新提议使用已有授权、审批、决策上限与预算。默认关闭。[配置与边界](managed-tools.md#工具参数不符合-schema-时重新提议)
+
+**CSV 行级摄取（框架对齐源码）。** `CsvDocumentParser` 和 `CsvRowChunker` 可用于原子摄取。安装后的 `ingest` starter 支持按列名保留单元格，并在查询引用中返回原文档版本及数据行号。SDK 可独立选择解析和分块组件。[使用与边界](document-ingestion.md#摄取并引用-csv-数据行)
+
+**精确查询向量缓存（框架对齐源码）。** 混合检索可显式启用有界内存或 SQLite 缓存，也可注入同步或异步 `EmbeddingCacheStore`。每次仍执行当前索引查询及来源复核。源码与隔离诊断 wheel 在本机 Temporal 1.32.0／SDK 1.37.0 各通过同组 278 项，零跳过，覆盖 SQLite 重开、Worker 替换、重复命令复用原 Run、来源更新后剔除旧命中，以及两份新 History 回放。首轮本机 Temporal 夹具把 `RunSnapshot.result` 写成 `output`，保留 277 通过与 1 失败记录。默认发布清单、索引 namespace 及两批原制品校验一致，三份旧 DAG History 回放通过。跨机器缓存与真实供应商性能仍待验证。[配置与边界](hybrid-retrieval.md#缓存重复查询的向量)
+
+**PostgreSQL pgvector 混合检索（框架对齐源码）。** Local／Temporal 可用 `postgres-pgvector-hybrid` 共用一个 PostgreSQL 数据库和知识存储连接。SDK 可单独注入 `PostgresVectorIndex`。适配器提供限定集合和 Scope 的精确余弦排序、批量事务与维度校验，来源仍按原 `KnowledgeStore` 回读。源码和隔离诊断 wheel 各通过同组 375 项，零跳过，使用 PostgreSQL 16.16／pgvector 0.8.1、Qdrant 1.19.2、Temporal 1.32.0／SDK 1.37.0。覆盖重开、旧索引命中过滤、批量失败回滚、Worker 替换后的重复审批和单次实际调用。首次夹具读取不存在的 Assembly 属性，随后切换 Worker 时改变固定 Profile 的 `initialize`，原 Action 拒绝派发。失败记录保留，最终以独立数据库预配和相同 Worker Release 复验通过。既有 SQLite 混合检索身份、Temporal Release 和两批冻结制品校验一致，三份旧 DAG History 回放通过。大规模性能、远端部署矩阵与真实语义模型效果仍待验收。[配置与边界](remote-data.md#在-postgresql-中使用-pgvector-混合检索)
+
+**轮转审阅（框架对齐源码）。** `RoundRobinTeam` 按声明顺序运行独立子 Run，向成员提供有界的已确认结果窗口，可配置成员以结构化指令提前结束。源码与隔离诊断 wheel 使用本机 Temporal 1.32.0／SDK 1.37.0、PostgreSQL 16.16 和 Qdrant 1.19.2，分别通过同组 238 项测试，零跳过，覆盖 SQLite 重开、Temporal Worker 替换、重复审批原回执、取消、单次工具调用及根与子 Run 回放。初次 Local 夹具使用了不存在的便捷构造方法，改用公开 `Runtime.from_profile` 后复验通过。隔离安装的 Team starter 仅需调整 JSON／TOML 即可完成四轮并重放原命令。原 Team 请求和默认／Handoff Release 对比一致，七份旧 History 回放成功，两批原制品校验一致。按模型选择成员与真实协作质量继续开放。[配置与使用](orchestration.md#按顺序轮转审阅)
+
+**受管理模型选人（框架对齐源码）。** `ModelSelectorTeam` 用已注册的无工具子 Run 提议候选成员或结束，以已采纳的业务结果构建有界窗口。按宿主候选名单校验提议，已完成的选择从原有子 Run 回执恢复。首轮隔离包的回环 Chat Completions 验证发现默认指令缺少 JSON 模式所需的显式说明，失败记录已保留。修正默认指令并补充前置校验用例后，同一回环脚本在隔离安装完成五次模型协议调用，复用原命令回执。最终源码及隔离诊断 wheel 使用本机 Temporal 1.32.0／SDK 1.37.0、PostgreSQL 16.16 和 Qdrant 1.19.2，各通过同组 250 项，零跳过。验证覆盖拒绝名单外提议、SQLite 重开、Worker 替换、重复审批和工具单次执行，以及根和子 Run 回放。原默认／Handoff／轮转 Release 与既有 Team 声明对比一致，七份旧 History 回放成功。真实供应商的选人及任务质量待验收。[配置与使用](orchestration.md#用模型选择下一位成员)
+
+**RELF／LangGraph 本地审批恢复对照。** 固定单个订单写入、共用 SQLite 业务接口，三种恢复配置各重复三轮，共 27 项通过。RELF 与 LangGraph 的回执查询配置在提交后进程退出的场景中各发出一次写请求，LangGraph 幂等回放配置发出两次，三种配置各产生一次业务变更。独立核对错误审批、重复命令及原业务回执。RELF 邻近回归另有 43 项通过。实验范围为固定本地故障窗口，真实模型质量、并发与生产分布式验收仍开放。[复现与结果](recovery-comparison.md)
+
+**无去重和查询接口的效果恢复对照。** RELF 使用受管理写节点与原人工确认 API，LangGraph 应用使用同步意图 checkpoint、进程内派发许可和人工确认。实际退出发生在业务写入前或提交后，两个配置均在连续重开后保持原动作待核验。提交后场景可通过人工提供的原回执完成，重复确认保留同一回执，错动作和冲突命令均被拒绝。三轮 12 项通过并独立复核，RELF 邻近回归 14 项通过。原可查询用例和冻结制品的哈希核验一致。[复现与结果](recovery-comparison.md#无去重和查询接口的写入)
+
+**RELF／AutoGen 多 Agent 本地对照。** 使用同一套离线任务规则，验证固定轮转、模型选人和缺少输入时的澄清。两种审阅流程均在首稿完成后跨进程继续，RELF 重开原 Run 并批准原 Action，AutoGen 加载已导出的 Team 状态。三轮共 18 项通过，独立复核 30 个子进程。实际模型选人、非预期崩溃及 Temporal 回归另行验收。[复现与结果](team-comparison.md)
+
+**内置 Team 交接 Schema 预检。** Local 根 Run 和无会话 Temporal 根 Run 可在成员启动前拒绝无法解析的接收方 Schema 引用，错误包含成员别名。源码与隔离 wheel 各通过 110 项离线回归，另在本机 Temporal Server 1.32.0／SDK 1.37.0 各通过 4 项真实服务用例，覆盖 Worker 替换、原审批回执复用及 History 回放。旧 Local Run 的提交回执和 Temporal 策略身份通过比对。Temporal Session 绑定沿原路径。[验收记录](../architecture/reviews/2026-12-01-handoff-schema-preflight.md)
+
+**Temporal Session 交接 Schema 预检。** 普通及部署 Session 的新建和空闲重绑也可在接受新绑定前指出接收方引用错误。旧命令可取回原回执。离线回放沿用 History 的原始队列。源码和隔离 wheel 各 216 项离线及 6 项本机真实服务用例通过。相同旧 History 在 SDK 1.35.0 与 1.37.0 上回放通过，篡改仅用于负向回放队列检查。[验收记录](../architecture/reviews/2026-12-01-session-handoff-preflight.md)
+
+**RELF／OpenAI Agents SDK 类型化交接对照。** 同一离线客服任务三轮共 30 项通过，核对接收方可见输入、交接参数和路由限制，以及批准与拒绝后的跨进程续接。再次提交同一 RELF 批准命令复用原回执。OpenAI SDK 再载入原待审批快照会再调用工具。共用台账对固定业务键去重，两种配置各产生一次业务变更。[复现与结果](handoff-comparison.md)
+
+**嵌套 Run 失败与审批拒绝诊断。** Local 与 Temporal 可通过 `AgentRun.failure_trace()` 在重连后定位失败成员和被拒绝的 Action。修复 Local Team 将已观测的子 Run 拒绝误报为成员选择错误的问题。源码与隔离安装各 156 项离线回归、7 项本机 Temporal 服务检查通过，覆盖零工具调用、原回执复用和 History 回放。[验收记录](../architecture/reviews/2026-12-01-run-failure-trace.md)
+
+**审批拒绝后的模型反馈。** 普通模型工具可显式配置 `approval_rejection="model_feedback"`，让 Local／Temporal 的原 Agent 收到与原调用 ID 成对的未执行反馈，再决定如何答复。原 Action 已拒绝，重复审批复用原回执，后续提议仍需独立审批。源码与隔离安装各 388 项离线回归及 9 项本机 Temporal 服务检查通过。[验收记录](../architecture/reviews/2026-12-01-approval-feedback.md)
+
+**外部工具审批拒绝与替代交接。** `ToolPolicy` 及 HTTP／CLI／MCP HTTP Profile 可配置同一拒绝反馈。Local 重开及 Temporal Worker 替换后均复用原审批；类型化 Team 可依据拒绝反馈将限定字段传给获授权的复核成员。源码与隔离安装各 130 项通过，1 项 PostgreSQL 组合跳过。[验收记录](../architecture/reviews/2026-12-01-tool-source-approval-feedback.md)
+
+**静态图失败备用路径。** Local／Temporal 的 `GraphNode.on_failure_of` 可为已确认失败的只读节点声明备用路径，并将节点 ID 与错误码绑定到备用节点输入。未知结果沿原核验流程处理。源码与隔离安装各 166 项通过，覆盖审批重连与 History 回放。[验收记录](../architecture/reviews/2026-12-01-workflow-failure-routes.md)
+
+**动态 DAG 失败分支。** Local／Temporal 支持在提案里声明 `on_failure_of`，模型 Planner 和 Profile 提供显式开关。修订保留已派发节点的失败资格，节点输出 Schema 拒绝可沿原子 Run 回执进入备用路径。源码与隔离安装各 144 项通过。[验收记录](../architecture/reviews/2026-12-01-dynamic-dag-failure-routes.md)
+
+**静态图写入补偿。** Local／Temporal 可通过 `GraphNode.compensates` 将原已确认写入回执绑定到补偿审批。写入响应丢失时先核验原 Action，随后继续既定失败分支。源码与隔离安装各 171 项通过，实际使用本机 Temporal 和 PostgreSQL。[验收记录](../architecture/reviews/2026-12-02-workflow-compensation.md)
+
+**动态 DAG 写入补偿。** `DAGNode.compensates` 支持已登记的单写入成员，模型可通过显式开关提出。计划修订、SQLite 重开与 Temporal Worker 替换后，仍沿原写入回执和补偿审批继续。源码和隔离安装各 145 项通过。[验收记录](../architecture/reviews/2026-12-02-dynamic-dag-compensation.md)
+
+**RELF／LangGraph 写入补偿对照。** 五个固定场景各运行三轮，合计 30/30 通过。独立复核 330 份进程记录与 30 份非幂等业务账本，覆盖预留和释放的响应丢失、补偿拒绝与缺少回执的等待核验。[复现与结果](recovery-comparison.md#本地写入补偿与跨进程核验)
+
+**等待实际控制项（框架对齐源码）。** Local 和 Temporal 提供 `AgentRun.wait_for_control()`，返回原所有者和控制身份。父 Run 的汇总暂停滞后时继续观察，取消观察或等待超时只影响调用方。源码与隔离安装各 87 项通过，涵盖跨 Worker 审批恢复；相同 10 份父子 History 在 SDK 1.35.0 和 1.37.0 均通过。将补偿对照的应用侧轮询替换为该入口后，RELF 五个固定场景全部通过。[验收记录](../architecture/reviews/2026-12-02-control-wait.md)
+
+**取消后的待办（框架对齐源码）。** Local／Temporal 的 SDK 查询会撤下停止分支的审批与澄清，原 Action、回执和未知效果核验仍可查。Local HTTP 状态和离线交互 starter 同步采用该语义。源码与隔离安装同组 134 项回归通过，另有四项隔离 starter 场景和五项写入补偿复验通过。[验收记录](../architecture/reviews/2026-12-02-control-closure.md)
+
+**HTTP 嵌套控制查询（框架对齐源码）。** 在已启用 Run 控制的服务中，`tasks/pendingControls` 可从根 Task 取得子 Task 的审批和原工具核验身份。Local HTTP 进程重启与真实 Temporal Worker 替换后均能继续使用原目标和命令回执。源码与隔离安装同组各 123 项通过，三份相同父子 History 通过两版 SDK 回放。[接口](http-run-controls.md#find-the-owner-of-a-nested-control) · [验收记录](../architecture/reviews/2026-12-02-http-control-targets.md)
+
+**Claude 原生结构化输出（框架对齐源码）。** `anthropic-messages` 的 SDK 与 Profile 可固定输出 Schema，普通响应和 SSE 均在完成后验证。Local 重开和真实 Temporal Worker 替换后复用原审批及原工具回执。源码与隔离安装各 163 项通过，同一组四份 History 在 SDK 1.35.0 和 1.37.0 回放通过，隔离 CLI 也通过本机回环 TOML 验收。[用法](model-adapters.md#claude-原生结构化输出) · [验收记录](../architecture/reviews/2026-12-02-anthropic-structured.md)
+
+**Gemini 原生结构化输出（框架对齐源码）。** `gemini-content` 与 `gemini-functions` 的 SDK 和 Profile 支持固定 JSON Schema，Local 重开和真实 Temporal Worker 替换后保留原函数签名与审批回执。源码与隔离安装各 309 项通过。隔离 CLI 的三种原生协议使用同一份业务 Schema，获得相同结构化结果；各自重放同一命令时复用原 Run。[用法](model-adapters.md#gemini-原生结构化输出) · [验收记录](../architecture/reviews/2026-12-02-gemini-structured.md)
+
+**函数式结构化输出（框架对齐源码）。** `ToolStructuredModelProvider` 和 `tool-structured` Profile 为具备函数调用能力的无状态模型提供一次声明的对象 Schema。合法结果被直接采纳，原工具继续执行审批和效果管理。源码与隔离安装各 231 项通过，覆盖模型路由、主备、SQLite 重开和真实 Temporal Worker 替换。DeepSeek Chat 协议的本机安装 CLI 验证从一次 HTTP 请求取得对象，重复命令复用原 Run。[用法](model-adapters.md#用函数提交结构化结果) · [验收记录](../architecture/reviews/2026-12-02-tool-structured-output.md)
+
+**有界结构化输出纠正（框架对齐源码）。** `tool-structured` 可显式配置 `max_corrections`，为单个已完整收到的结果工具回复发送 Schema 校验反馈。每次纠正沿原 Model Action 重新检查准入，累计已知 token。源码和隔离安装各 242 项通过；真实 Temporal 验证取消后零新增模型调用。三份相同 History 在 SDK 1.35.0 和 1.37.0 回放通过。[用法](model-adapters.md#纠正不匹配-schema-的结果) · [验收记录](../architecture/reviews/2026-12-02-tool-output-correction.md)
+
+**RELF／LangChain／OpenAI Agents SDK 结构化输出对照。** 同一个离线库存任务在三套实际安装中核对六种场景，各重复三次。修复后原对照的 6 项错误等待均变为确定失败，其余 48 项结果一致。Local 与 Temporal 在原 Model Action 记录拒绝和用量，未收到完整响应的超时仍保留原尝试未知。源码与隔离安装各通过 254 项，同一组六份 History 通过 SDK 1.35.0 与 1.37.0 回放。[复现与结果](structured-output-comparison.md) · [修复与验收记录](../architecture/reviews/2026-12-02-structured-output-rejection.md)
+
+**原生结构化响应及受管理阶段拒绝回执（框架对齐源码）。** Claude Messages、Gemini 文本与函数、OpenAI Responses 的完整 Schema 拒绝在原 Action 保存证据和已知用量。摘要使用原回退，记忆选择结束且不写入 Facts。源码与隔离安装在真实本机 Temporal 上各通过 332 项相关回归。四份新原生拒绝 History 和四份已有函数式拒绝 History 通过双 SDK 回放。旧记忆夹具传入原 namespace 后，两种环境的 16 项记忆服务测试全部通过。首次通过结果与定向复验共覆盖每种环境的 360 项。[验收记录](../architecture/reviews/2026-12-02-native-model-rejection-receipts.md)
+
+**Harness 请求与决策校验（框架对齐源码）。** `GuardedHarness` 可组合已有策略和同步应用规则，检查准备好的主模型请求及待采纳的输出或工具提案。独立 Agent、Local／Temporal Runtime 与原 Profile 工厂均可装配。拒绝沿原 Run 记录，合法审批可在 SQLite 重开或 Worker 替换后继续。最终源码与隔离安装各通过 172 项，12 份相同 History 通过双 SDK 回放。[SDK 用法](harness-guards.md) · [验收记录](../architecture/reviews/2026-12-02-guarded-harness.md)
+
+**模型工具参数增量（框架对齐源码）。** Chat Completions 与 OpenAI Responses 可显式发布 `model_tool_call_delta`，复用原 Run 游标和文本展示额度。Local 和 Temporal 在首个参数片段之后重连，完整响应通过后才生成原审批，重复批准只执行一次。源码与隔离安装各通过 333 项，同一组四份新旧 History 通过双 SDK 回放。[SDK 用法](agent-stream-updates.md#观察模型工具参数) · [验收记录](../architecture/reviews/2026-12-02-model-tool-call-stream.md)
+
+**Anthropic Messages 工具参数增量（框架对齐源码）。** 普通 Messages 和自适应思考适配器复用 `model_tool_call_delta`、原游标与展示额度。完整响应继续由原执行权威采纳，思考内容和签名留在原续接证据中。[SDK 用法](agent-stream-updates.md#观察模型工具参数)
+
+**OpenAPI HTTP 工具导入（框架对齐源码）。** `compile_openapi_http` 和
+`openapi-http` Profile 适配器将显式选择的 GET、POST、PUT 和 PATCH 操作
+转换为原异步 HTTP 工具。宿主固定请求地址，可绑定或开放路径输入。JSON
+写入固定成功响应状态，沿用原审批、作用键、核验和恢复。
+幂等操作可将原作用键放入 JSON 请求体或显式选定的 HTTP 请求头。
+[接入与范围](managed-tools.md#从-openapi-导入选定的-http-工具)
+
+**共享 PostgreSQL Artifact（框架对齐源码）。** `PostgresArtifactStore`
+沿现有 AsyncArtifactStore 提供 Scope 隔离、不可变 JSON、读取限额与事务容量。
+可在 Local 和 Temporal 的受管理上下文中配置，支持每 Agent 绑定。
+[配置](context-artifacts.md#让-worker-共用-postgresql-artifact)
+
+**声明式模型增量（框架对齐源码）。** Local 和 Temporal 的异步 Profile 支持内置 `streamed` Provider，可从 TOML 或 JSON 装配响应流。原迭代器清理失败可在同一装配重试，且更早登记的客户端在清理成功后关闭。源码和隔离安装各通过 280 项，四份相同 History 通过 SDK 1.35.0 和 1.37.0 回放。同步 CLI 仍支持展示策略声明，流式 Provider 需使用异步装配。[配置用法](agent-stream-updates.md#在-profile-中启用模型增量) · [验收记录](../architecture/reviews/2026-12-02-streamed-profile.md)
+
+**HTTP Run 事件流（框架对齐源码）。** 现有 ASGI 服务可选开启同一 Scope 下的只读 SSE，按 `Last-Event-ID` 从原耐久事件续读。Local 通过真实 HTTP 验证模型运行中断线后继续执行；Temporal 通过 ASGI 验证审批后的 SSE 记录与原 History 投影一致。源码与隔离安装各通过 143 项，四份相同 History 在 SDK 1.35.0 和 1.37.0 均回放通过。[用法](http-events.md#follow-a-run-with-server-sent-events) · [验收记录](../architecture/reviews/2026-12-02-http-event-stream.md)
+
+**HTTP 事件流 Python 客户端（框架对齐源码）。** `A2AClient.subscribe_events()` 和 `stream_updates()` 返回与 Local／Temporal SDK 相同的事件类型。每个订阅绑定原 Scope、Run 与游标，校验 SSE ID 和连续序号，关闭失败保留原响应以供重试。源码与隔离安装各通过 180 项，覆盖真实 HTTP 断线和 Temporal Worker 替换后续读。同一组五份 History 在 SDK 1.35.0 和 1.37.0 上回放通过。[SDK 用法](http-events.md#consume-from-the-python-sdk) · [验收记录](../architecture/reviews/2026-12-02-a2a-stream-client.md)
+
+**原生 Session 图片 Turn（框架对齐源码）。** Local 与普通 Temporal Session 接收 `VisionInput`，图片参与原命令去重，审批恢复使用原图，后续 Turn 沿用普通文字会话记录。源码与隔离安装各通过 175 项及一项新旧 Worker 切换；五份相同 History 在 SDK 1.35.0 和 1.37.0 上均通过回放。[SDK 用法](vision-inputs.md#在-session-提交图片) · [验收记录](../architecture/reviews/2026-12-02-vision-session-turn.md)
+
+**图片 Artifact 跨轮复用（框架对齐源码）。** `ImageArtifacts` 使用既有 Scope 与命名空间绑定，支持按顺序将持久引用加载为有界 `VisionInput`。Local 与普通 Temporal 在接受后固定图片快照，删除外部 Artifact 后仍可继续原审批。源码和隔离安装各通过 219 项，相同五份 History 通过 SDK 1.35.0 和 1.37.0 回放。[用法](vision-inputs.md#用-artifact-在后续-turn-复用图片) · [验收记录](../architecture/reviews/2026-12-02-image-artifacts.md)
+
+**HTTP 内嵌图片提交（框架对齐源码）。** 原生 Agent 宿主可选启用图片入口，`A2AClient.send_message` 直接接收 `VisionInput`。真实 HTTP 验证图片、SSE 和原消息回执；Local 与 Temporal 验证 Inbox 未完成时重试、审批恢复及去重。源码和隔离安装各通过 129 项，五份相同 History 通过 SDK 1.35.0 和 1.37.0 回放。[用法](vision-inputs.md#通过-http-提交带图任务) · [验收记录](../architecture/reviews/2026-12-02-a2a-vision.md)
+
+**顺序 Workflow 图片输入（框架对齐源码）。** 根 Workflow 首步接收原图，后续步骤消费已采纳结果。Local 和显式开启的 Temporal Release 支持原审批及恢复。源码和隔离安装各通过 289 项。五份相同 History 在 SDK 1.35.0 和 1.37.0 上回放，包括上一版 wheel 生成的纯文本顺序 Workflow。[用法](vision-inputs.md#用顺序-workflow-检查图片并生成报告) · [验收记录](../architecture/reviews/2026-12-02-vision-workflow.md)
+
+**静态图 Workflow 图片路由（框架对齐源码）。** Local 串行／并行与显式开启的 Temporal Release 可按 `GraphNode.include_images` 把原图交给指定 Agent。其他节点继续使用文本和原有结果映射。恢复沿用原审批，重复批准只确认一次效果。源码与隔离安装各通过 248 项相关回归及 21 项定向复验，7 份相同 History 通过 temporalio 1.35.0 和 1.37.0 回放。[用法](vision-inputs.md#在图-workflow-中指定读图节点) · [验收记录](../architecture/reviews/2026-12-02-vision-graph.md)
+
+**Team 图片委派（框架对齐源码）。** 独立根 Team 通过 `image_members` 指定读图成员，原策略继续映射业务输入，读图成员沿原成员 Run 与审批恢复。Local 与显式开启的 Temporal Release 验证默认顺序 Team 和并行 Supervisor。源码与隔离安装各通过 160 项，12 份相同 History 通过 temporalio 1.35.0 和 1.37.0 回放。[用法](vision-inputs.md#在-team-中指定读图成员) · [验收记录](../architecture/reviews/2026-12-02-vision-team.md)
+
+**动态 Workflow 图片路由（框架对齐源码）。** Local 和显式开启的 Temporal 支持平面计划和动态 DAG 的 `image_members`。规划器和验证器接收文本任务和业务结果，读图成员复用重规划后的节点输入、原图和审批。源码与隔离安装各通过 145 项，另有两项 PostgreSQL 补偿用例因缺少服务跳过。16 份相同 History 通过 temporalio 1.35.0 和 1.37.0 回放。[用法](vision-inputs.md#在动态-workflow-中指定读图成员) · [验收记录](../architecture/reviews/2026-12-02-vision-dynamic.md)
+
+**HTTP 编排图片提交（框架对齐源码）。** A2A 宿主可为顺序 Workflow、静态图、Team 和动态 Workflow 开启 `enable_image_input`，沿原 Inbox、任务回执和控制 API 发现并批准原成员 Action。真实 HTTP 验证静态图的增量观察及 Team 跨进程重连。源码与隔离 wheel 各通过 100 项，另有两项 PostgreSQL 进程用例跳过。10 份相同 History 通过 temporalio 1.35.0 和 1.37.0 回放。[用法](vision-inputs.md#通过-http-提交带图任务) · [验收记录](../architecture/reviews/2026-12-02-a2a-vision-orchestration.md)
+
+**编排 Session 图片轮次（框架对齐源码）。** Local 和显式开启的普通 Temporal Session 支持带图顺序 Workflow、静态图、Team 与动态 Workflow。重连后继续原审批，会话完成后发布文本历史。源码与隔离 wheel 各通过 191 项，10 份相同 History 在 temporalio 1.35.0 和 1.37.0 上通过回放。[用法](vision-inputs.md#在-session-提交图片) · [验收记录](../architecture/reviews/2026-12-02-vision-composite-sessions.md)
+
+**部署准入 Session 图片轮次（框架对齐源码）。** 显式开启的 Temporal 部署准入 Session 支持原生 Agent、顺序 Workflow、静态图、Team 和动态 Workflow 的带图轮次。图片进入 Registry 原接受信封与 Turn 身份，恢复沿原根 Run 与原审批，原 Run 退休后释放额度。源码与隔离 wheel 各通过 177 项，12 份相同 History 在 temporalio 1.35.0 和 1.37.0 上通过回放。[用法](vision-inputs.md#部署准入型-temporal-session) · [验收记录](../architecture/reviews/2026-12-02-vision-deployment-sessions.md)
+
+**部署准入异步节点（框架对齐源码）。** 公共部署准入可显式接入自定义 executor 图及 Team／动态 Workflow 中的嵌套图。审批和回执延期时共享并保留原根额度，重启后按原子 Run 恢复。源码与隔离 wheel 各通过 192 项同组回归，12 份原 History 在 temporalio 1.35.0 和 1.37.0 上通过回放。[用法](temporal-managed-nodes.md#在部署准入下运行节点) · [验收记录](../architecture/reviews/2026-12-02-deployment-workflow-nodes.md)
+
+**History Session 异步节点（框架对齐源码）。** 普通和部署准入型 History Session 可显式开启 executor 静态图及 Team／动态 Workflow 嵌套。Worker 重启可恢复原审批与回执，成功轮次沿原树发布。隔离 wheel 串行通过 292 项，另有 21 份实际 History 在 temporalio 1.35.0 和 1.37.0 上通过回放。后续合并祖先核验与封存树读取，源码和隔离 wheel 并行各通过 345 项，原动态部署场景无 Activity 超时；同 28 份 History 在两个 SDK 版本回放通过。[配置](temporal-managed-nodes.md#在-history-session-中运行节点) · [最初验收](../architecture/reviews/2026-12-02-workflow-node-sessions.md) · [并行复验](../architecture/reviews/2026-12-02-workflow-node-session-concurrency.md)
+
+**外置 Session 树异步节点（框架对齐源码）。** SQLite 混合图在普通和部署准入 Session 中保留原根及成员保存协议，普通 Team 嵌套也已验收。executor 通过原父子 Run 参与发布，根和 Agent 按各自地址写入。源码与隔离 wheel 并行各通过 380 项，覆盖原 Team 部署取消与普通 History 节点回归。34 份相同 History 在 temporalio 1.35.0 和 1.37.0 上回放通过。[配置](temporal-managed-nodes.md#在外置-session-树中运行节点) · [验收记录](../architecture/reviews/2026-12-02-workflow-node-external-sessions.md)
+
+**混合图跨轮原生模型历史（框架对齐源码）。** 普通和部署准入 Session 的静态混合图支持 History 与 SQLite 会话树。Agent 续接完整签名和工具历史，下游 executor 沿原审批执行。固定子执行 epoch 后，executor 观察只读取一次原 Session 接纳 History。启动核验也在关联原 Registry 和启动记录后独立核验一次接纳证据。修正测试夹具关闭顺序后，源码和同一隔离 wheel 在本机并行各通过 13 项定向回归，覆盖部署准入 SQLite 的重连、取消与关闭，以及普通 SQLite 排除已保存的未发布历史。[配置](temporal-managed-nodes.md#在混合图中续接原生模型历史) · [验收记录](../architecture/reviews/2026-12-02-workflow-node-native-sessions.md)
+
+**有序数组绑定（框架对齐源码）。** 静态图和动态 DAG 共用 `InputList`，可按声明顺序组装节点输入与最终结果。有界分发可选用数组作为输出或汇总输入。源码与隔离 wheel 分别通过 217 项离线回归和 4 项本机 Temporal 测试，覆盖 SQLite 重开、Worker 更换和原审批回执。[数组绑定](static-workflows.md#按指定顺序组装数组) · [批量配置](fan-out-workflows.md#收集为有序数组) · [验收记录](../architecture/reviews/2026-12-02-array-workflow-bindings.md)
+
+**模型规划数组与结果采纳（框架对齐源码）。** `ModelDAGPlanner` 可显式启用递归数组绑定，提案评测逐项核对顺序和来源。Temporal 普通动态 DAG 现在把显式数组输出交给原完成校验，并保留旧 History 回放路径。源码与隔离 wheel 各通过 299 项离线回归及 3 项本机 Temporal 测试，包含 Worker 更换后继续原审批和无汇总节点的数组分发。[配置](dynamic-dag.md#模型规划中的有序数组) · [评测](planning-evaluation.md#评测有序数组) · [验收记录](../architecture/reviews/2026-12-02-model-array-bindings.md)
+
+**记录流多阶段 Operator（框架对齐源码）。** `RecordStreamPolicy(operator_graphs=True)` 可为每条记录运行独立的只读 executor 图。阶段输入、配置和 Schema 沿原图协议声明；原记录 ID 随最终值进入 Sink。源码与隔离 wheel 各通过 73 项定向回归和 3 项本机 Temporal 测试，覆盖窗口续接、原 Sink 审批、Worker 更换与既有单节点流取消。[配置](record-streams.md#每条记录使用多阶段-operator) · [验收记录](../architecture/reviews/2026-12-02-record-operator-graph.md)
+
+**记录流 PostgreSQL 写入恢复（本机真实服务）。** 多阶段 Operator 在 Redis、PostgreSQL 与 Temporal 的组合中通过两个 Worker 进程退出场景。没有处理器结束凭据时，数据库写入可核验，原窗口和额度仍受保护。已有结束凭据时，替换 Worker 结算原 Action 并从已采纳的游标继续。源码与同一隔离 wheel 各通过 8 项真实服务用例。[写入恢复验收](../architecture/reviews/2026-12-02-record-operator-write-recovery.md)
+
+**持续 Workflow 消息消费（框架对齐源码）。** 宿主可用 `WorkflowConsumerService` 持续消费固定 Broker 路由。运行和接管沿用持久 Inbox，原投递成功结算后才确认。关闭保留已接纳任务，已跟踪投递的轮询只观察原 Run。源码与隔离 wheel 各通过 28 项回归，包含本机 Redis／PostgreSQL／Temporal 组合。[配置](remote-handoff.md#持续消费消息) · [验收记录](../architecture/reviews/2026-12-02-workflow-consumer-service.md)
+
+**持续消费的投递续租。** 内存和 Redis Broker 可刷新仍归当前消费者的投递。观察原 Run 的异步操作暂时阻塞时，续租仍可进行。停止或失联后，替换消费者通过原 Inbox 接管。源码与隔离 wheel 各通过 34 项回归，包含本机 Redis／PostgreSQL／Temporal 组合。[配置](remote-handoff.md#观察期间维持投递所有权) · [验收记录](../architecture/reviews/2026-12-02-workflow-consumer-lease.md)
+
+**持续消费的失败转移。** 配置目标主题和持久 Outbox 后，服务会转移已结算的失败或取消投递，收到原确认后继续处理后续消息。仍待核验的投递保留原组容量。源码与隔离 wheel 各通过 38 项回归，包含发布或确认回包丢失，以及本机 Redis／PostgreSQL／Temporal 中的自动转移。[配置](remote-handoff.md#在持续消费中自动转移) · [验收记录](../architecture/reviews/2026-12-02-workflow-auto-dead-letter.md)
+
+**Kafka Workflow 消费（框架对齐源码）。** 可选 `kafka` extra 提供 Kafka 消费组输入。每分区按顺序保留一条待确认投递，分区交接沿用原 Inbox 和 Run，成功结算后提交下一偏移。偏移确认中断时提供独立错误码和待核对的下一偏移。适用范围为固定路由、预建 topic 和共享 Inbox 的经典消费组。[配置与边界](remote-handoff.md#kafka-消费组接入)
+
+**Kafka 失败投递与重放（框架对齐源码）。** 可注入发布端口，持久 Outbox 发布后再确认原偏移。原 Inbox 固定发布目标并将重复的重放记录接回同一个 Run。[接入](remote-handoff.md#kafka-失败转移与受控重放)
+
+**持续消费的接管保护。** 内存和 Redis Broker 的确认与续租校验领取代次。消息回到同名消费者时，旧投递已失效。接管后继续使用原 Inbox 回执与 Run；Redis 存量消息可由新版直接领取。[接入说明](remote-handoff.md#观察期间维持投递所有权) · [验收记录](../architecture/reviews/2026-12-02-workflow-lease-fencing.md)
+
+**Workflow 输入约束。** 静态图、Team 和动态 Workflow 可在定义中设置 JSON Schema `input_schema`。原权威在接纳任务与实际 Turn 前校验，嵌套成员检查实际绑定输入。当前验收覆盖 Local 与所选普通／部署准入 Temporal 组合。[配置](static-workflows.md#声明-workflow-输入-schema) · [验收记录](../architecture/reviews/2026-12-02-workflow-input-schema.md)
+
+**Workflow 节点输入约束。** `GraphNode` 与 `DAGNode` 可在绑定解析后校验实际业务输入，原执行权威在派发前复核。模型 Planner 显式配置后可提出带节点输入 Schema 的 DAG。[静态图](static-workflows.md#校验节点绑定后的输入) · [动态 DAG](dynamic-dag.md#validate-bound-node-input)
+
+**Workflow 节点输入诊断。** 原 Run 可持久化节点 ID 和绑定／Schema 失败阶段。Local CLI、原失败事件和 Local／Temporal SDK 的 `failure_trace()` 可在重连后读取。旧失败按原记录显示。[用法](agent-api.md#inspect-a-failed-run-after-reconnecting) · [验收记录](../architecture/reviews/2026-12-02-node-input-diagnostics.md)
+
+**HTTP 失败链读取。** 宿主可启用 A2A `tasks/failureTrace`，让已授权客户端按原 Task ID 读取失败节点、子任务路径及被拒绝的 Action ID。已验证本机回环 HTTP、Scope 拒绝和 Temporal Worker 更换。[接入](http-run-controls.md#read-the-original-failure-trace) · [验收](../architecture/reviews/2026-12-02-a2a-failure-trace.md)
+
+**自定义节点的父级完成验证（框架对齐源码）。** Local 和 Temporal 的 Team／动态 Workflow 可用同一逻辑路径校验成员图的 executor 回执。Temporal 核对原父 Release、实际子 Run、Action、输入、结果和效果键。源码与隔离 wheel 各通过 210 项本机回归，覆盖 Worker 重启、重复审批、Session 拒绝发布及旧恢复场景。[配置](parent-completion.md#校验自定义节点回执) · [验收记录](../architecture/reviews/2026-12-02-node-parent-completion.md)
+
+**只读执行器复核父级结果（框架对齐源码）。** Team／动态 Workflow 的纯 gate 通过后，可由一个注册的只读异步执行器复核冻结证据。Local 和 Temporal 复用原验证子 Run、独立 Action、预算及审批；Temporal 普通执行、外置 SQLite Session 和部署准入 History Session 已做本机验证。[配置](parent-completion.md#用只读执行器复核父级结果) · [验收记录](../architecture/reviews/2026-12-02-executor-parent-verification.md)
+
+**只读验证节点的 Worker 失联（普通 Temporal）。** 已验证执行中终止保留原义务、已结束但响应丢失时查询原回执，以及恢复原 `replan` 后为下一轮 DAG 单独审批。源码和隔离 wheel 各 68 项通过，两版 SDK 回放同一批 22 份 History。[验收记录](../architecture/reviews/2026-12-02-executor-verifier-worker-loss.md)
+
+**只读验证节点的 Worker 失联（无 Session 的公共部署准入）。** 同一根 Run
+保留未登记结束的部署 Activity。原回执和所有调用结束证据齐备时，Registry
+回收额度，后续根 Run 可重新使用。Team 和动态 DAG 的结果恢复用同一协议。
+[验收记录](../architecture/reviews/2026-12-02-deployment-verifier-worker-loss.md)
+
+**父级验证检查。** Local／Temporal SDK、本地 CLI 和可选 HTTP 扩展
+提供规划修订、裁决、来源摘要和原验证 Run 的只读视图。源码和隔离安装各
+覆盖 202 项，两版 Temporal SDK 回放同一批 69 份原 History。
+[使用方式](parent-completion.md#查看验证阶段和裁决) · [验收记录](../architecture/reviews/2026-12-02-parent-completion-inspection.md)
 
 **Claude 多文件受控回退（2026-11-29）。** 可从已结束的发布 Run 与原 Workspace 回执生成逆向 diff，逐文件批准并校验原发布版本。Local 和 Temporal 沿现有 Action、效果回执与 History 推进回退，原发布任务不自动重跑。[装配与验收](claude-file-rollback.md)
 

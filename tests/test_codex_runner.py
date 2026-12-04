@@ -120,7 +120,9 @@ def test_workspace_artifacts_use_fenced_owned_namespace_and_exclude_hidden_metad
     asyncio.run(scenario())
 
 
-def native_fixture(tmp_path, mode="completed", *, startup_delay=0, connection=None):
+def native_fixture(
+    tmp_path, mode="completed", *, startup_delay=0, connection=None, barrier_task=None
+):
     from tests.coding_cli_fixture import ready_cli
     from tests.test_codex_environment import FAKE_DOCKER
 
@@ -183,6 +185,7 @@ def native_fixture(tmp_path, mode="completed", *, startup_delay=0, connection=No
     startup = f" time.sleep({startup_delay!r})\n" if startup_delay else ""
     business = f"""
  control={control!r};thread_response={response!r};turn={turn!r};mode={mode!r}
+ barrier_task={barrier_task!r}
 {startup} counts=root/'native-submissions.jsonl'
  workspace=pathlib.Path(next(m['Source'] for m in s['containers'][cid]['Mounts'] if m['Destination']=='/workspace'))
  def send(value):print(json.dumps(value),flush=True)
@@ -221,6 +224,11 @@ def native_fixture(tmp_path, mode="completed", *, startup_delay=0, connection=No
     result=thread_response
     result['approvalPolicy']=message['params']['approvalPolicy']
    else:
+    if barrier_task is not None and message['params']['input'][0]['text']==barrier_task:
+     (root/'first-turn-entered').write_text(str(os.getpid()))
+     deadline=time.monotonic()+8
+     while not (root/'first-turn-release').exists() and time.monotonic()<deadline:time.sleep(.005)
+     assert (root/'first-turn-release').exists(), 'Original Turn barrier exceeded its bound'
     if not mode.startswith('bridge') and mode not in ['empty','file_approval','wrong_file_approval','file_approval_disconnect',
                     'file_approval_missing_timestamp','file_approval_extra_root']:
      (workspace/'answer.txt').write_text('fixture artifact\\n')

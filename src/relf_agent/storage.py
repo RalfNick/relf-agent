@@ -3,17 +3,21 @@
 import json
 import sqlite3
 import stat
+import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
 from .errors import BudgetExceeded, IdempotencyConflict, NotFound, ValidationError
+from .run_listing import STATUS_TIMESTAMP_KEY
+from .run_timing import TERMINAL_STATES, TIMING_KEY
 from .types import CommandReceipt, RunEvent, canonical, credits, digest
 
 
 class SQLiteStore:
     local_admission_version = 1
     local_deadline_version = 1
+    mcp_form_waits_version = 1
     delegated_execution_version = 1
     native_history_version = 1
     session_admission_version = 5
@@ -69,6 +73,7 @@ class SQLiteStore:
                     "14",
                     "15",
                     "16",
+                    "17",
                 }:
                     raise ValidationError("Unsupported execution database Schema")
             except (sqlite3.DatabaseError, ValidationError) as exc:
@@ -115,10 +120,14 @@ class SQLiteStore:
             "14",
             "15",
             "16",
+            "17",
         }:
             self.close()
             raise ValidationError("Unsupported execution database Schema")
         self.conn.execute("INSERT OR IGNORE INTO metadata VALUES ('schema_version','1')")
+        from .sqlite_run_pages import prepare
+
+        prepare(self.conn)
 
     @property
     def conn(self):
@@ -134,6 +143,18 @@ class SQLiteStore:
         self.conn.execute(
             "CREATE TABLE IF NOT EXISTS native_history_publications (workspace TEXT NOT NULL, principal TEXT NOT NULL, stream TEXT NOT NULL, seq INTEGER NOT NULL, message_id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(workspace,principal,stream,seq), UNIQUE(workspace,principal,stream,message_id))"
         )
+
+    def prepare_native_session_fork(self):
+        """Require a reader that can preserve inherited native Session history."""
+        from .sqlite_capacity import NATIVE_FORK_CAPACITY
+
+        self.prepare_native_history()
+        capacity_active = self.local_capacity_policy() is not None
+        self.conn.execute(
+            "INSERT OR IGNORE INTO metadata VALUES (?,?)",
+            (NATIVE_FORK_CAPACITY, "1" if capacity_active else "0"),
+        )
+        self.create_session_admission()._prepare(17)
 
     def prepare_delegated_execution(self):
         """Opt in atomically with first native release acceptance; base creation stays 1."""
@@ -206,7 +227,7 @@ class SQLiteStore:
 
     def native_history_publications(self, scope, stream):
         row = self.conn.execute("SELECT value FROM metadata WHERE key='schema_version'").fetchone()
-        if row[0] not in {"13", "14", "15", "16"}:
+        if row[0] not in {"13", "14", "15", "16", "17"}:
             return []
         rows = self.conn.execute(
             "SELECT data FROM native_history_publications WHERE workspace=? AND principal=? AND stream=? ORDER BY seq LIMIT 129",
@@ -367,19 +388,50 @@ class SQLiteStore:
                     error.add_note("Execution database close also failed; retry close")
             raise
 
+    def command_receipt(self, scope, command_id, kind, payload):
+        """Look up an exact accepted command without invoking its apply callback."""
+        return self.command_receipt_by_digest(
+            scope, command_id, digest({"kind": kind, "payload": payload})
+        )
+
+    def command_receipt_by_digest(self, scope, command_id, request_digest):
+        from .submission_evidence import submission_digest
+
+        if not isinstance(command_id, str) or not command_id:
+            raise ValidationError("A non-empty command_id is required")
+        return self._command_receipt(scope, command_id, submission_digest(request_digest))
+
+    def command_receipt_authority(self, scope):
+        self._assert_file_identity()
+        return digest(
+            [
+                "sqlite-command-v1",
+                self.backend_id,
+                self._path_identity,
+                scope.workspace,
+                scope.principal,
+            ]
+        )
+
+    def _command_receipt(self, scope, command_id, request_digest):
+        row = self.conn.execute(
+            "SELECT digest,receipt FROM commands WHERE workspace=? AND principal=? AND id=?",
+            (scope.workspace, scope.principal, command_id),
+        ).fetchone()
+        if row is None:
+            return None
+        if row["digest"] != request_digest:
+            raise IdempotencyConflict("command_id was already used for a different request")
+        return CommandReceipt(**json.loads(row["receipt"]))
+
     def command(self, scope, command_id, kind, payload, run_id, apply):
         if not isinstance(command_id, str) or not command_id:
             raise ValidationError("A non-empty command_id is required")
         request_digest = digest({"kind": kind, "payload": payload})
         with self.transaction():
-            row = self.conn.execute(
-                "SELECT digest,receipt FROM commands WHERE workspace=? AND principal=? AND id=?",
-                (scope.workspace, scope.principal, command_id),
-            ).fetchone()
-            if row:
-                if row["digest"] != request_digest:
-                    raise IdempotencyConflict("command_id was already used for a different request")
-                return CommandReceipt(**json.loads(row["receipt"]))
+            original = self._command_receipt(scope, command_id, request_digest)
+            if original is not None:
+                return original
             outcome = apply()
             state = "rejected" if outcome.pop("rejected", False) else "applied"
             receipt = CommandReceipt(command_id, run_id, kind, apply_state=state, outcome=outcome)
@@ -401,9 +453,14 @@ class SQLiteStore:
         from .sqlite_capacity import validate_insert
 
         validate_insert(self, data)
+        now = time.time_ns()
+        timing = {"accepted_at_ns": now, "terminal_at_ns": None}
+        stored = {**data, TIMING_KEY: timing, STATUS_TIMESTAMP_KEY: now}
         self.conn.execute(
-            "INSERT INTO runs VALUES (?,?,?)", (data["id"], data["revision"], canonical(data))
+            "INSERT INTO runs VALUES (?,?,?)", (data["id"], data["revision"], canonical(stored))
         )
+        data[TIMING_KEY] = timing
+        data[STATUS_TIMESTAMP_KEY] = now
 
     def run(self, run_id):
         row = self.conn.execute("SELECT data FROM runs WHERE id=?", (run_id,)).fetchone()
@@ -413,7 +470,15 @@ class SQLiteStore:
 
     def save_run(self, data):
         expected = data["revision"]
-        next_data = {**data, "revision": expected + 1}
+        now = max(time.time_ns(), data.get(STATUS_TIMESTAMP_KEY, 0))
+        next_data = {**data, "revision": expected + 1, STATUS_TIMESTAMP_KEY: now}
+        timing = data.get(TIMING_KEY)
+        if (
+            timing is not None
+            and data.get("state") in TERMINAL_STATES
+            and timing["terminal_at_ns"] is None
+        ):
+            next_data[TIMING_KEY] = {**timing, "terminal_at_ns": now}
         cursor = self.conn.execute(
             "UPDATE runs SET revision=?,data=? WHERE id=? AND revision=?",
             (next_data["revision"], canonical(next_data), data["id"], expected),
@@ -421,6 +486,19 @@ class SQLiteStore:
         if cursor.rowcount != 1:
             raise ValidationError("Run state revision conflict")
         data["revision"] = next_data["revision"]
+        data[STATUS_TIMESTAMP_KEY] = now
+        if timing is not None:
+            data[TIMING_KEY] = next_data[TIMING_KEY]
+
+    def page_root_runs(self, scope, query):
+        from .run_listing import RootRunQuery
+        from .sqlite_run_pages import page
+        from .types import Scope
+
+        if not isinstance(scope, Scope) or not isinstance(query, RootRunQuery):
+            raise ValidationError("Run listing requires an authorized Scope and query")
+        self._assert_file_identity()
+        return page(self.conn, scope, query)
 
     def _scoped_runs(self, scope):
         for row in self.conn.execute("SELECT data FROM runs"):
@@ -473,6 +551,7 @@ class SQLiteStore:
             "14",
             "15",
             "16",
+            "17",
         }:
             owner = self.create_session_admission().route_owner(scope, resource)
             if owner is not None:
@@ -498,7 +577,13 @@ class SQLiteStore:
                     and (
                         (
                             "delegated_execution" not in action
-                            and action["status"] in {"outcome_unknown", "executing"}
+                            and (
+                                action["status"] in {"outcome_unknown", "executing"}
+                                or (
+                                    "mcp_form_pending_id" in action
+                                    and action["status"] in {"waiting_input", "ready"}
+                                )
+                            )
                         )
                         or (
                             "delegated_execution" in action

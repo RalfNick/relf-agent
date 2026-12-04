@@ -85,6 +85,9 @@ def test_diagnosis_clarification_approval_and_cursor_reconnect(application, cras
         text = runtime.read_text(encoding="utf-8")
         needle = "    return result\n\n\ndef create_engine"
         assert text.count(needle) == 1
+        lookup = "def _lookup(ledger, effect_key):\n"
+        assert text.count(lookup) == 1
+        text = text.replace(lookup, lookup + "    import time\n    time.sleep(0.2)\n")
         runtime.write_text(
             text.replace(
                 needle,
@@ -182,5 +185,6 @@ def test_cancel_and_late_control_cannot_register(application, waiting_for):
     assert cancelled["kind"] == "cancel" and json.loads(call(*cancel)) == cancelled
     rejected = json.loads(call(*late))
     assert rejected["apply_state"] == "rejected"
-    assert json.loads(call("inspect", run_id))["state"] == "cancelled"
+    finished = json.loads(call("inspect", run_id))
+    assert finished["state"] == "cancelled" and finished["pending"] == []
     assert registrations(project) == []

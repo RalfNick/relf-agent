@@ -3,7 +3,17 @@
 from .errors import ValidationError
 from .remote_factories import _env
 from .rerank_http import HTTPReranker
-from .retrieval_ranking import PreserveOrderReranker, TokenOverlapReranker
+from .retrieval_ranking import (
+    DocumentDiversityReranker,
+    PreserveOrderReranker,
+    TokenOverlapReranker,
+)
+
+_BUILTINS = {
+    "preserve-order": PreserveOrderReranker,
+    "token-overlap": TokenOverlapReranker,
+    "document-diversity": DocumentDiversityReranker,
+}
 
 _FIELDS = {
     "model",
@@ -21,7 +31,7 @@ _FIELDS = {
 
 def reranker_options(declaration="preserve-order"):
     if isinstance(declaration, str):
-        if declaration not in {"preserve-order", "token-overlap"}:
+        if declaration not in _BUILTINS:
             raise ValidationError("Unknown default reranker")
         return declaration, {}
     if (
@@ -49,9 +59,7 @@ def reranker_options(declaration="preserve-order"):
 
 def configured_reranker(declaration="preserve-order", context=None):
     kind, options = reranker_options(declaration)
-    if kind == "token-overlap":
-        return TokenOverlapReranker()
-    if kind == "preserve-order":
-        return PreserveOrderReranker()
+    if kind in _BUILTINS:
+        return _BUILTINS[kind]()
     value = HTTPReranker(**options)
     return value if context is None else context.own_async(value)

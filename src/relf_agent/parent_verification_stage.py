@@ -1,4 +1,4 @@
-"""Tool-free managed verification; model I/O remains in the original child Run."""
+"""Managed verification declarations with execution in the original child Run."""
 
 from .binding_definitions import AgentDefinition
 from .binding_types import AgentBindingDescriptor, BindingSelection
@@ -10,6 +10,7 @@ from .parent_completion import (
     _json,
 )
 from .types import AgentSpec, canonical
+from .workflow import GraphNode, GraphWorkflowSpec, ValueRef
 
 _DISABLED = (
     "facts",
@@ -91,3 +92,57 @@ class ModelParentVerificationStage:
         from .parent_completion_protocol import validate_verdict
 
         return validate_verdict(request, ParentCompletionVerdict.from_dict(_json(output)))
+
+
+class ExecutorParentVerificationStage:
+    """One registered read-only node reviews the frozen parent evidence."""
+
+    def __init__(self, executor, *, config=None):
+        self._workflow = GraphWorkflowSpec(
+            "executor-verifier",
+            [
+                GraphNode(
+                    "verdict",
+                    executor=executor,
+                    config={} if config is None else config,
+                    output_schema=PARENT_COMPLETION_VERDICT_SCHEMA,
+                )
+            ],
+            output=ValueRef("verdict"),
+            output_schema=PARENT_COMPLETION_VERDICT_SCHEMA,
+        )
+
+    @property
+    def workflow(self):
+        return self._workflow
+
+    @property
+    def identity(self):
+        return {
+            "kind": "executor-parent-verification-stage",
+            "version": "1",
+            "workflow": self.workflow.to_dict(),
+        }
+
+    def prepare(self, request):
+        if type(request) is not ParentCompletionRequest:
+            raise ValidationError("Executor parent verification requires a frozen request")
+        return request.to_dict()
+
+    def interpret(self, request, output):
+        from .parent_completion_protocol import validate_verdict
+
+        return validate_verdict(request, ParentCompletionVerdict.from_dict(_json(output)))
+
+
+def original_executor_node(workflow):
+    if type(workflow) is not GraphWorkflowSpec or len(workflow.nodes) != 1:
+        raise ValidationError("Parent verifier requires one original executor node")
+    (node,) = workflow.nodes
+    if (
+        node.executor is None
+        or workflow.to_dict()
+        != ExecutorParentVerificationStage(node.executor, config=node.config).workflow.to_dict()
+    ):
+        raise ValidationError("Parent verifier Workflow differs from the original executor stage")
+    return node

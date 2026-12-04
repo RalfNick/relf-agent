@@ -46,6 +46,7 @@ class SQLiteSessionAdmission:
             "14",
             "15",
             "16",
+            "17",
         }
 
     def _writing(self):

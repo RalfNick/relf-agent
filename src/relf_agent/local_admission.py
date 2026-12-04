@@ -197,23 +197,36 @@ def validate(engine, run):
         raise DefinitionMismatch("Active Run lost its original root admission")
 
 
-def _tree(engine, root):
+def run_tree(engine, root):
+    from .capacity_rules import MAX_RUN_TREE
+
     todo, members = [root], {}
     while todo:
         run_id = todo.pop()
-        if run_id in members or len(members) >= 4096:
-            raise DefinitionMismatch("Admission tree is cyclic or exceeds original bound")
+        if run_id in members or len(members) >= MAX_RUN_TREE:
+            raise DefinitionMismatch("Local Run tree is cyclic or exceeds original bound")
         run = engine._authorized(run_id)
         members[run_id] = run
         for child in run.get("orchestration", {}).get("children", []):
             if engine.parent_run_id(child["run_id"]) != run_id:
-                raise DefinitionMismatch("Admission child lost its original owner")
+                raise DefinitionMismatch("Managed child lost its original owner")
             todo.append(child["run_id"])
     return members
 
 
-def release(engine, run_id):
+def tree_quiescent(engine, members):
     from .capacity_rules import capacity_obligations
+
+    return not any(
+        capacity_obligations(record)
+        or key in engine._active
+        or key in engine._drive_users
+        or engine._operation_active(key)
+        for key, record in members.items()
+    )
+
+
+def release(engine, run_id):
     from .node_coding_projection import original_engine
 
     owner = original_engine(engine)
@@ -226,13 +239,7 @@ def release(engine, run_id):
     with engine.store.transaction():
         if root not in _holders(engine):
             return False
-        members = _tree(engine, root)
-        if any(capacity_obligations(record) for record in members.values()):
-            return False
-        if any(
-            key in engine._active or key in engine._drive_users or engine._operation_active(key)
-            for key in members
-        ):
+        if not tree_quiescent(engine, run_tree(engine, root)):
             return False
         outcome = _call(engine, "local_capacity_release", engine.scope, root)
         if type(outcome) is not bool:

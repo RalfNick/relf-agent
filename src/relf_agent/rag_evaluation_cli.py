@@ -5,10 +5,11 @@ import os
 from contextlib import AsyncExitStack
 
 from .errors import ValidationError
+from .knowledge_factories import hybrid_options
 from .orchestration_evaluation_cli import _common_arguments, _configuration, _main, _own_client
 from .planning_evaluation_cli import _http_provider
 from .rag_evaluation import OfflineRAGProvider, evaluate_rag
-from .rag_evaluation_cases import load_rag_cases
+from .rag_evaluation_cases import _parse_json, load_rag_cases
 
 
 def arguments(argv):
@@ -26,6 +27,9 @@ def arguments(argv):
     )
     parser.add_argument("--embedding-dimensions", type=int)
     parser.add_argument(
+        "--fusion-json", help="Explicit RRF configuration matching a semantic Profile"
+    )
+    parser.add_argument(
         "--max-embedding-calls",
         type=int,
         default=128,
@@ -37,6 +41,17 @@ def arguments(argv):
         help="Use explicit scalar/object JSON answer instructions for the reference tasks",
     )
     return parser.parse_args(argv)
+
+
+def _fusion_json(value):
+    if value is None:
+        return None
+    try:
+        fusion = _parse_json(value)
+    except (ValueError, RecursionError):
+        raise ValidationError("Expected a valid JSON RRF configuration") from None
+    hybrid_options({"fusion": fusion})
+    return fusion
 
 
 def _embedding_provider(args, limits):
@@ -81,6 +96,7 @@ async def run(args):
     if args.embedding_dimensions is not None and not 1 <= args.embedding_dimensions <= 65536:
         raise ValidationError("Embedding dimensions must be bounded positive integer")
     cases = load_rag_cases(args.cases)
+    fusion = _fusion_json(getattr(args, "fusion_json", None))
     async with AsyncExitStack() as owned:
         provider, embedding, reason = None, None, None
         if args.offline:
@@ -103,6 +119,7 @@ async def run(args):
             offline=args.offline,
             prices=prices,
             max_embedding_calls=args.max_embedding_calls,
+            fusion=fusion,
             model_continuation=args.provider
             in {"gemini-functions", "deepseek-thinking", "openai-responses-reasoning"},
             **({"typed_answers": True} if typed_answers else {}),

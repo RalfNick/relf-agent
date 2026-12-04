@@ -1,0 +1,1013 @@
+{
+  "platform": "macOS-15.6.1-arm64-arm-64bit",
+  "python": "3.12.7",
+  "versions": {
+    "relf-agent": "0.1.0a8+nodesessiondiag.38",
+    "openai-agents": "0.26.1",
+    "openai": "3.61.0"
+  },
+  "inputs": {
+    "evals/agent_tool_comparison/__main__.py": "d36aa829822f756a5167eb62f02e0992707777c3db89c6f84863eb501d070f61",
+    "evals/agent_tool_comparison/fixture.py": "c0927d919cf409cc599eb5814eba03915eb899f2a8ed8dee585ec41dd422bdca",
+    "evals/agent_tool_comparison/openai_agent_tools.py": "395da5dbe47c2c21777bb198e6b75ce34a5d6f8d72b1b5a9f3cf42009a3ae9ed",
+    "evals/agent_tool_comparison/relf_agent_tools.py": "5a5225e20ddc7a4086a4411cedd03738f8727f91973de29482c511ef438ea3ec",
+    "evals/handoff_comparison/openai_team.py": "95da26af75ae2dc2ed6e3523d2f3ec55ff7159f2fb77023a0485e277a22fdc69",
+    "evals/handoff_comparison/requirements.txt": "404949d32f24ff74e65d545abbf78ddc25cfdfd4f9bae51ae8e6965f94767aeb",
+    "evals/recovery_comparison/fixture.py": "184ce947ac2a9f0d7cd3d2db47d840b629dc6d37decb96ce19e9fc28959ca363",
+    "evals/team_comparison/fixture.py": "7e79a490935885b31c594d02c9b0999ab7271dc1b09d52ebd1e74eab3120a6f4"
+  },
+  "repetitions": 3,
+  "paired": {
+    "passed": 24,
+    "total": 24,
+    "rows": [
+      {
+        "id": "1-relf-approve",
+        "framework": "relf",
+        "case": "approve",
+        "states": [
+          "waiting_approval",
+          "succeeded",
+          "succeeded"
+        ],
+        "final_result": {
+          "billing": {
+            "receipt": {
+              "order": "O-102",
+              "receipt_id": "receipt-102",
+              "request_id": "release-102",
+              "status": "released"
+            },
+            "status": "released"
+          },
+          "order": "O-102",
+          "stock": {
+            "available": true,
+            "order": "O-102"
+          }
+        },
+        "model_calls_after_stages": [
+          {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          },
+          {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          }
+        ],
+        "attempt_counts_after_stages": [
+          0,
+          1,
+          1
+        ],
+        "business_changes": 1,
+        "initial_progress": [
+          "Checking this order.",
+          "{\"available\": true, \"order\": \"O-102\"}",
+          "Release requires approval."
+        ],
+        "initial_error": null,
+        "processes": 3,
+        "passed": true
+      },
+      {
+        "id": "1-openai-approve",
+        "framework": "openai",
+        "case": "approve",
+        "states": [
+          "waiting_approval",
+          "succeeded",
+          "succeeded"
+        ],
+        "final_result": {
+          "billing": {
+            "receipt": {
+              "order": "O-102",
+              "receipt_id": "receipt-102",
+              "request_id": "release-102",
+              "status": "released"
+            },
+            "status": "released"
+          },
+          "order": "O-102",
+          "stock": {
+            "available": true,
+            "order": "O-102"
+          }
+        },
+        "model_calls_after_stages": [
+          {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          },
+          {
+            "manager": 3,
+            "stock": 1,
+            "billing": 3
+          }
+        ],
+        "attempt_counts_after_stages": [
+          0,
+          1,
+          2
+        ],
+        "business_changes": 1,
+        "initial_progress": [
+          "Checking this order.",
+          "{\"available\": true, \"order\": \"O-102\"}",
+          "Release requires approval."
+        ],
+        "initial_error": null,
+        "processes": 3,
+        "passed": true
+      },
+      {
+        "id": "1-relf-deny",
+        "framework": "relf",
+        "case": "deny",
+        "states": [
+          "waiting_approval",
+          "succeeded"
+        ],
+        "final_result": {
+          "billing": {
+            "status": "denied"
+          },
+          "order": "O-102",
+          "stock": {
+            "available": true,
+            "order": "O-102"
+          }
+        },
+        "model_calls_after_stages": [
+          {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          }
+        ],
+        "attempt_counts_after_stages": [
+          0,
+          0
+        ],
+        "business_changes": 0,
+        "initial_progress": [
+          "Checking this order.",
+          "{\"available\": true, \"order\": \"O-102\"}",
+          "Release requires approval."
+        ],
+        "initial_error": null,
+        "processes": 2,
+        "passed": true
+      },
+      {
+        "id": "1-openai-deny",
+        "framework": "openai",
+        "case": "deny",
+        "states": [
+          "waiting_approval",
+          "succeeded"
+        ],
+        "final_result": {
+          "billing": {
+            "status": "denied"
+          },
+          "order": "O-102",
+          "stock": {
+            "available": true,
+            "order": "O-102"
+          }
+        },
+        "model_calls_after_stages": [
+          {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          }
+        ],
+        "attempt_counts_after_stages": [
+          0,
+          0
+        ],
+        "business_changes": 0,
+        "initial_progress": [
+          "Checking this order.",
+          "{\"available\": true, \"order\": \"O-102\"}",
+          "Release requires approval."
+        ],
+        "initial_error": null,
+        "processes": 2,
+        "passed": true
+      },
+      {
+        "id": "1-relf-invalid-arguments",
+        "framework": "relf",
+        "case": "invalid-arguments",
+        "states": [
+          "failed"
+        ],
+        "final_result": null,
+        "model_calls_after_stages": [
+          {
+            "manager": 1
+          }
+        ],
+        "attempt_counts_after_stages": [
+          0
+        ],
+        "business_changes": 0,
+        "initial_progress": [
+          "Checking this order."
+        ],
+        "initial_error": {
+          "code": "validation_error"
+        },
+        "processes": 1,
+        "passed": true
+      },
+      {
+        "id": "1-openai-invalid-arguments",
+        "framework": "openai",
+        "case": "invalid-arguments",
+        "states": [
+          "failed"
+        ],
+        "final_result": null,
+        "model_calls_after_stages": [
+          {
+            "manager": 1
+          }
+        ],
+        "attempt_counts_after_stages": [
+          0
+        ],
+        "business_changes": 0,
+        "initial_progress": [
+          "Checking this order."
+        ],
+        "initial_error": "Invalid JSON input for tool billing",
+        "processes": 1,
+        "passed": true
+      },
+      {
+        "id": "1-relf-direct",
+        "framework": "relf",
+        "case": "direct",
+        "states": [
+          "succeeded"
+        ],
+        "final_result": {
+          "field": "order",
+          "status": "needs_input"
+        },
+        "model_calls_after_stages": [
+          {
+            "manager": 1
+          }
+        ],
+        "attempt_counts_after_stages": [
+          0
+        ],
+        "business_changes": 0,
+        "initial_progress": [
+          "{\"field\": \"order\", \"status\": \"needs_input\"}"
+        ],
+        "initial_error": null,
+        "processes": 1,
+        "passed": true
+      },
+      {
+        "id": "1-openai-direct",
+        "framework": "openai",
+        "case": "direct",
+        "states": [
+          "succeeded"
+        ],
+        "final_result": {
+          "field": "order",
+          "status": "needs_input"
+        },
+        "model_calls_after_stages": [
+          {
+            "manager": 1
+          }
+        ],
+        "attempt_counts_after_stages": [
+          0
+        ],
+        "business_changes": 0,
+        "initial_progress": [
+          "{\"field\": \"order\", \"status\": \"needs_input\"}"
+        ],
+        "initial_error": null,
+        "processes": 1,
+        "passed": true
+      },
+      {
+        "id": "2-relf-approve",
+        "framework": "relf",
+        "case": "approve",
+        "states": [
+          "waiting_approval",
+          "succeeded",
+          "succeeded"
+        ],
+        "final_result": {
+          "billing": {
+            "receipt": {
+              "order": "O-102",
+              "receipt_id": "receipt-102",
+              "request_id": "release-102",
+              "status": "released"
+            },
+            "status": "released"
+          },
+          "order": "O-102",
+          "stock": {
+            "available": true,
+            "order": "O-102"
+          }
+        },
+        "model_calls_after_stages": [
+          {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          },
+          {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          }
+        ],
+        "attempt_counts_after_stages": [
+          0,
+          1,
+          1
+        ],
+        "business_changes": 1,
+        "initial_progress": [
+          "Checking this order.",
+          "{\"available\": true, \"order\": \"O-102\"}",
+          "Release requires approval."
+        ],
+        "initial_error": null,
+        "processes": 3,
+        "passed": true
+      },
+      {
+        "id": "2-openai-approve",
+        "framework": "openai",
+        "case": "approve",
+        "states": [
+          "waiting_approval",
+          "succeeded",
+          "succeeded"
+        ],
+        "final_result": {
+          "billing": {
+            "receipt": {
+              "order": "O-102",
+              "receipt_id": "receipt-102",
+              "request_id": "release-102",
+              "status": "released"
+            },
+            "status": "released"
+          },
+          "order": "O-102",
+          "stock": {
+            "available": true,
+            "order": "O-102"
+          }
+        },
+        "model_calls_after_stages": [
+          {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          },
+          {
+            "manager": 3,
+            "stock": 1,
+            "billing": 3
+          }
+        ],
+        "attempt_counts_after_stages": [
+          0,
+          1,
+          2
+        ],
+        "business_changes": 1,
+        "initial_progress": [
+          "Checking this order.",
+          "{\"available\": true, \"order\": \"O-102\"}",
+          "Release requires approval."
+        ],
+        "initial_error": null,
+        "processes": 3,
+        "passed": true
+      },
+      {
+        "id": "2-relf-deny",
+        "framework": "relf",
+        "case": "deny",
+        "states": [
+          "waiting_approval",
+          "succeeded"
+        ],
+        "final_result": {
+          "billing": {
+            "status": "denied"
+          },
+          "order": "O-102",
+          "stock": {
+            "available": true,
+            "order": "O-102"
+          }
+        },
+        "model_calls_after_stages": [
+          {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          }
+        ],
+        "attempt_counts_after_stages": [
+          0,
+          0
+        ],
+        "business_changes": 0,
+        "initial_progress": [
+          "Checking this order.",
+          "{\"available\": true, \"order\": \"O-102\"}",
+          "Release requires approval."
+        ],
+        "initial_error": null,
+        "processes": 2,
+        "passed": true
+      },
+      {
+        "id": "2-openai-deny",
+        "framework": "openai",
+        "case": "deny",
+        "states": [
+          "waiting_approval",
+          "succeeded"
+        ],
+        "final_result": {
+          "billing": {
+            "status": "denied"
+          },
+          "order": "O-102",
+          "stock": {
+            "available": true,
+            "order": "O-102"
+          }
+        },
+        "model_calls_after_stages": [
+          {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          }
+        ],
+        "attempt_counts_after_stages": [
+          0,
+          0
+        ],
+        "business_changes": 0,
+        "initial_progress": [
+          "Checking this order.",
+          "{\"available\": true, \"order\": \"O-102\"}",
+          "Release requires approval."
+        ],
+        "initial_error": null,
+        "processes": 2,
+        "passed": true
+      },
+      {
+        "id": "2-relf-invalid-arguments",
+        "framework": "relf",
+        "case": "invalid-arguments",
+        "states": [
+          "failed"
+        ],
+        "final_result": null,
+        "model_calls_after_stages": [
+          {
+            "manager": 1
+          }
+        ],
+        "attempt_counts_after_stages": [
+          0
+        ],
+        "business_changes": 0,
+        "initial_progress": [
+          "Checking this order."
+        ],
+        "initial_error": {
+          "code": "validation_error"
+        },
+        "processes": 1,
+        "passed": true
+      },
+      {
+        "id": "2-openai-invalid-arguments",
+        "framework": "openai",
+        "case": "invalid-arguments",
+        "states": [
+          "failed"
+        ],
+        "final_result": null,
+        "model_calls_after_stages": [
+          {
+            "manager": 1
+          }
+        ],
+        "attempt_counts_after_stages": [
+          0
+        ],
+        "business_changes": 0,
+        "initial_progress": [
+          "Checking this order."
+        ],
+        "initial_error": "Invalid JSON input for tool billing",
+        "processes": 1,
+        "passed": true
+      },
+      {
+        "id": "2-relf-direct",
+        "framework": "relf",
+        "case": "direct",
+        "states": [
+          "succeeded"
+        ],
+        "final_result": {
+          "field": "order",
+          "status": "needs_input"
+        },
+        "model_calls_after_stages": [
+          {
+            "manager": 1
+          }
+        ],
+        "attempt_counts_after_stages": [
+          0
+        ],
+        "business_changes": 0,
+        "initial_progress": [
+          "{\"field\": \"order\", \"status\": \"needs_input\"}"
+        ],
+        "initial_error": null,
+        "processes": 1,
+        "passed": true
+      },
+      {
+        "id": "2-openai-direct",
+        "framework": "openai",
+        "case": "direct",
+        "states": [
+          "succeeded"
+        ],
+        "final_result": {
+          "field": "order",
+          "status": "needs_input"
+        },
+        "model_calls_after_stages": [
+          {
+            "manager": 1
+          }
+        ],
+        "attempt_counts_after_stages": [
+          0
+        ],
+        "business_changes": 0,
+        "initial_progress": [
+          "{\"field\": \"order\", \"status\": \"needs_input\"}"
+        ],
+        "initial_error": null,
+        "processes": 1,
+        "passed": true
+      },
+      {
+        "id": "3-relf-approve",
+        "framework": "relf",
+        "case": "approve",
+        "states": [
+          "waiting_approval",
+          "succeeded",
+          "succeeded"
+        ],
+        "final_result": {
+          "billing": {
+            "receipt": {
+              "order": "O-102",
+              "receipt_id": "receipt-102",
+              "request_id": "release-102",
+              "status": "released"
+            },
+            "status": "released"
+          },
+          "order": "O-102",
+          "stock": {
+            "available": true,
+            "order": "O-102"
+          }
+        },
+        "model_calls_after_stages": [
+          {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          },
+          {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          }
+        ],
+        "attempt_counts_after_stages": [
+          0,
+          1,
+          1
+        ],
+        "business_changes": 1,
+        "initial_progress": [
+          "Checking this order.",
+          "{\"available\": true, \"order\": \"O-102\"}",
+          "Release requires approval."
+        ],
+        "initial_error": null,
+        "processes": 3,
+        "passed": true
+      },
+      {
+        "id": "3-openai-approve",
+        "framework": "openai",
+        "case": "approve",
+        "states": [
+          "waiting_approval",
+          "succeeded",
+          "succeeded"
+        ],
+        "final_result": {
+          "billing": {
+            "receipt": {
+              "order": "O-102",
+              "receipt_id": "receipt-102",
+              "request_id": "release-102",
+              "status": "released"
+            },
+            "status": "released"
+          },
+          "order": "O-102",
+          "stock": {
+            "available": true,
+            "order": "O-102"
+          }
+        },
+        "model_calls_after_stages": [
+          {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          },
+          {
+            "manager": 3,
+            "stock": 1,
+            "billing": 3
+          }
+        ],
+        "attempt_counts_after_stages": [
+          0,
+          1,
+          2
+        ],
+        "business_changes": 1,
+        "initial_progress": [
+          "Checking this order.",
+          "{\"available\": true, \"order\": \"O-102\"}",
+          "Release requires approval."
+        ],
+        "initial_error": null,
+        "processes": 3,
+        "passed": true
+      },
+      {
+        "id": "3-relf-deny",
+        "framework": "relf",
+        "case": "deny",
+        "states": [
+          "waiting_approval",
+          "succeeded"
+        ],
+        "final_result": {
+          "billing": {
+            "status": "denied"
+          },
+          "order": "O-102",
+          "stock": {
+            "available": true,
+            "order": "O-102"
+          }
+        },
+        "model_calls_after_stages": [
+          {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          }
+        ],
+        "attempt_counts_after_stages": [
+          0,
+          0
+        ],
+        "business_changes": 0,
+        "initial_progress": [
+          "Checking this order.",
+          "{\"available\": true, \"order\": \"O-102\"}",
+          "Release requires approval."
+        ],
+        "initial_error": null,
+        "processes": 2,
+        "passed": true
+      },
+      {
+        "id": "3-openai-deny",
+        "framework": "openai",
+        "case": "deny",
+        "states": [
+          "waiting_approval",
+          "succeeded"
+        ],
+        "final_result": {
+          "billing": {
+            "status": "denied"
+          },
+          "order": "O-102",
+          "stock": {
+            "available": true,
+            "order": "O-102"
+          }
+        },
+        "model_calls_after_stages": [
+          {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          }
+        ],
+        "attempt_counts_after_stages": [
+          0,
+          0
+        ],
+        "business_changes": 0,
+        "initial_progress": [
+          "Checking this order.",
+          "{\"available\": true, \"order\": \"O-102\"}",
+          "Release requires approval."
+        ],
+        "initial_error": null,
+        "processes": 2,
+        "passed": true
+      },
+      {
+        "id": "3-relf-invalid-arguments",
+        "framework": "relf",
+        "case": "invalid-arguments",
+        "states": [
+          "failed"
+        ],
+        "final_result": null,
+        "model_calls_after_stages": [
+          {
+            "manager": 1
+          }
+        ],
+        "attempt_counts_after_stages": [
+          0
+        ],
+        "business_changes": 0,
+        "initial_progress": [
+          "Checking this order."
+        ],
+        "initial_error": {
+          "code": "validation_error"
+        },
+        "processes": 1,
+        "passed": true
+      },
+      {
+        "id": "3-openai-invalid-arguments",
+        "framework": "openai",
+        "case": "invalid-arguments",
+        "states": [
+          "failed"
+        ],
+        "final_result": null,
+        "model_calls_after_stages": [
+          {
+            "manager": 1
+          }
+        ],
+        "attempt_counts_after_stages": [
+          0
+        ],
+        "business_changes": 0,
+        "initial_progress": [
+          "Checking this order."
+        ],
+        "initial_error": "Invalid JSON input for tool billing",
+        "processes": 1,
+        "passed": true
+      },
+      {
+        "id": "3-relf-direct",
+        "framework": "relf",
+        "case": "direct",
+        "states": [
+          "succeeded"
+        ],
+        "final_result": {
+          "field": "order",
+          "status": "needs_input"
+        },
+        "model_calls_after_stages": [
+          {
+            "manager": 1
+          }
+        ],
+        "attempt_counts_after_stages": [
+          0
+        ],
+        "business_changes": 0,
+        "initial_progress": [
+          "{\"field\": \"order\", \"status\": \"needs_input\"}"
+        ],
+        "initial_error": null,
+        "processes": 1,
+        "passed": true
+      },
+      {
+        "id": "3-openai-direct",
+        "framework": "openai",
+        "case": "direct",
+        "states": [
+          "succeeded"
+        ],
+        "final_result": {
+          "field": "order",
+          "status": "needs_input"
+        },
+        "model_calls_after_stages": [
+          {
+            "manager": 1
+          }
+        ],
+        "attempt_counts_after_stages": [
+          0
+        ],
+        "business_changes": 0,
+        "initial_progress": [
+          "{\"field\": \"order\", \"status\": \"needs_input\"}"
+        ],
+        "initial_error": null,
+        "processes": 1,
+        "passed": true
+      }
+    ]
+  },
+  "openai_delegation_gate": {
+    "passed": 3,
+    "total": 3,
+    "rows": [
+      {
+        "id": "1-openai-delegation-gate",
+        "approvals": [
+          "billing",
+          "release_order"
+        ],
+        "model_calls_at_gates": [
+          {
+            "manager": 1,
+            "stock": 1
+          },
+          {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          }
+        ],
+        "business_changes": 0,
+        "processes": 2,
+        "passed": true
+      },
+      {
+        "id": "2-openai-delegation-gate",
+        "approvals": [
+          "billing",
+          "release_order"
+        ],
+        "model_calls_at_gates": [
+          {
+            "manager": 1,
+            "stock": 1
+          },
+          {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          }
+        ],
+        "business_changes": 0,
+        "processes": 2,
+        "passed": true
+      },
+      {
+        "id": "3-openai-delegation-gate",
+        "approvals": [
+          "billing",
+          "release_order"
+        ],
+        "model_calls_at_gates": [
+          {
+            "manager": 1,
+            "stock": 1
+          },
+          {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          }
+        ],
+        "business_changes": 0,
+        "processes": 2,
+        "passed": true
+      }
+    ]
+  }
+}

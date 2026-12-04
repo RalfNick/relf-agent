@@ -2,7 +2,13 @@
 
 from .errors import ValidationError
 from .http_tools import HTTPToolSource
-from .tool_sources import ToolDescriptor, ToolPolicy, _caller_schema, register_tool_source
+from .tool_sources import (
+    DECLARATIVE_POLICY_FIELDS,
+    ToolDescriptor,
+    ToolPolicy,
+    _caller_schema,
+    register_tool_source,
+)
 from .tools import ToolRegistry, ToolSpec
 
 SOURCE_FIELDS = frozenset(
@@ -13,10 +19,12 @@ SOURCE_FIELDS = frozenset(
         "max_output_bytes",
         "method",
         "query_parameters",
+        "path_parameters",
         "allow_empty_204",
+        "success_statuses",
+        "effect_key_header",
     }
 )
-POLICY_FIELDS = frozenset({"version", "effect", "requires_approval", "cost", "effect_key_argument"})
 
 
 def _entry(value):
@@ -29,7 +37,7 @@ def _entry(value):
     if (
         type(value["descriptor"]) is not dict
         or type(value["policy"]) is not dict
-        or set(value["policy"]) - POLICY_FIELDS
+        or set(value["policy"]) - DECLARATIVE_POLICY_FIELDS
     ):
         raise ValidationError("HTTP declaration requires explicit descriptor and policy fields")
     prefix = value.get("prefix", "")
@@ -40,7 +48,8 @@ def _entry(value):
     except (TypeError, KeyError):
         raise ValidationError("HTTP descriptor or policy fields are incomplete") from None
     options = {field: value[field] for field in SOURCE_FIELDS if field in value}
-    HTTPToolSource(descriptor, value["url"], version=value["version"], **options)
+    source = HTTPToolSource(descriptor, value["url"], version=value["version"], **options)
+    source.validate_tool_policy(descriptor, policy)
     ToolSpec(
         prefix + descriptor.name,
         descriptor.description,
@@ -49,6 +58,7 @@ def _entry(value):
         policy.effect,
         policy.requires_approval,
         policy.cost,
+        approval_rejection=policy.approval_rejection,
     )
     return descriptor, policy, prefix, options
 

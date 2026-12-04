@@ -3,6 +3,7 @@
 import copy
 
 from .errors import DefinitionMismatch
+from .workflow import is_parallel_plan
 
 
 def validate_frames(engine, run):
@@ -38,7 +39,7 @@ def validate_frames(engine, run):
 
 
 def query(engine, run, field, validator):
-    parallel = run.get("plan", {}).get("schema_version") == 3
+    parallel = is_parallel_plan(run.get("plan"))
     validator(engine, {**run, "actions": []} if parallel else run)
     records = copy.deepcopy(list(run.get(field, {}).values()))
     if parallel:

@@ -19,6 +19,7 @@ def execute(
     method="POST",
     query=None,
     allow_empty_204=False,
+    success_statuses=None,
 ):
     deadline = time.monotonic() + timeout
 
@@ -28,6 +29,8 @@ def execute(
 
     try:
         check()
+        if query:
+            url = url + "?" + query
         with httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False) as client:
             if method in {"POST", "PUT", "PATCH"}:
                 options = {
@@ -39,7 +42,6 @@ def execute(
                     },
                 }
             else:
-                url = url + ("?" + query if query else "")
                 options = {"headers": {**headers, "Accept-Encoding": "identity"}}
             with client.stream(
                 method,
@@ -49,6 +51,10 @@ def execute(
                 check()
                 if not 200 <= response.status_code < 300:
                     raise ToolSourceError("HTTP tool request returned an unsuccessful status")
+                if success_statuses is not None and response.status_code not in success_statuses:
+                    raise ToolSourceError(
+                        "HTTP tool response status differs from the pinned contract"
+                    )
                 if response.headers.get("Content-Encoding", "identity").lower() != "identity":
                     raise ToolSourceError("HTTP tool response requires identity encoding")
                 if response.status_code == 204:

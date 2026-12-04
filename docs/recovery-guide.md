@@ -83,7 +83,19 @@ M1 尚未实现“已证明未执行／仍在处理中”的丰富核验结果�
 
 ### 本地所有者提交人工核验证据
 
-CLI 尚无 `reconcile` 子命令，使用 SDK，并加载原可信配置工厂：
+先用 `inspect` 找到原 Action 和 `effect_key`，在业务系统核对该次操作的实际结果。
+把已核实的工具返回 JSON 保存到 `verified-result.json`，再用原可信工厂或配置目录
+记录到执行库。
+
+```sh
+relf --db .ralf/runs.sqlite --factory agent_app.runtime:create_engine inspect RUN_ID
+relf --db .ralf/runs.sqlite --factory agent_app.runtime:create_engine reconcile RUN_ID ACTION_ID \
+  --result-file verified-result.json --command-id reconcile-001
+relf --db .ralf/runs.sqlite --factory agent_app.runtime:create_engine resume RUN_ID
+```
+
+`reconcile` 返回原命令回执。相同命令 ID 和相同 JSON 可安全重提。
+已终止的 Run 可以补充核验证据，终态保持。SDK 也可通过同一执行入口记录证据。
 
 ```python
 import asyncio

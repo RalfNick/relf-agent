@@ -126,7 +126,8 @@ def test_real_worker_restarts_without_repeating_selector_or_cas(tmp_path, kind, 
                 assert info.workflow["quiescent"]
                 run_ids.extend(c["run_id"] for c in info.workflow.get("children", []))
                 await replay_temporal_history(
-                    await client.get_workflow_handle(run_id).fetch_history()
+                    await client.get_workflow_handle(run_id).fetch_history(),
+                    namespace=client.namespace,
                 )
             facts = memory.facts(Scope("temporal-memory", queue), "two")
             assert len(facts) == 1 and facts[0]["value"]["value"] == "second-result"
@@ -177,7 +178,8 @@ def test_real_cancel_during_fact_read_never_dispatches_selector_or_cas(tmp_path)
             assert counts(tmp_path) == {"business": 1, "selector": 1}
             assert memory.facts(Scope("temporal-memory", queue), "two") == []
             await replay_temporal_history(
-                await client.get_workflow_handle(handle.run_id).fetch_history()
+                await client.get_workflow_handle(handle.run_id).fetch_history(),
+                namespace=client.namespace,
             )
         finally:
             await workers.close()
@@ -264,7 +266,8 @@ def test_explicit_root_resume_recovers_original_terminal_child_facts(tmp_path, n
             assert counts(tmp_path) == before == {"business": 1, "dispatch": 1}
             for run_id in [h.run_id, leaf]:
                 await replay_temporal_history(
-                    await client.get_workflow_handle(run_id).fetch_history()
+                    await client.get_workflow_handle(run_id).fetch_history(),
+                    namespace=client.namespace,
                 )
         finally:
             await workers.close()
@@ -334,7 +337,8 @@ def test_cas_worker_timeout_keeps_parent_allowance_despite_fact_proof(tmp_path):
             assert counts(tmp_path) == {"business": 1, "cas": 1}
             assert len(memory.facts(scope, "one")) == 1
             await replay_temporal_history(
-                await client.get_workflow_handle(child_id).fetch_history()
+                await client.get_workflow_handle(child_id).fetch_history(),
+                namespace=client.namespace,
             )
         finally:
             await workers.close()

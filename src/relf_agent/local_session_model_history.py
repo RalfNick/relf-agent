@@ -106,12 +106,13 @@ def current_native_task(run):
     return None if stage is None else stage["current_task"]
 
 
-def record_native_message(engine, run, action):
+def record_native_message(engine, run, action, *, messages=None):
     """Record adoption order in the original Action, before the episode resets."""
     if engine._step_manifest(run, action["node"]).get("model_history_protocol") != 2:
         return
+    log = run["messages"] if messages is None else messages
     action.setdefault("native_history_messages", []).append(
-        {"order": len(run["messages"]) - 1, "message": copy.deepcopy(run["messages"][-1])}
+        {"order": len(log) - 1, "message": copy.deepcopy(log[-1])}
     )
 
 
@@ -136,6 +137,7 @@ def native_history_frame(engine, run):
 
 
 async def prepare_native_history(engine, run_id):
+    from .local_native_session_fork import original_streams, storage_release, stored_recall
     from .native_session_history import read_native_history
 
     run = engine._authorized(run_id)
@@ -151,19 +153,28 @@ async def prepare_native_history(engine, run_id):
         return
     original, root = _root(engine, run)
     turn = TurnAdmission.from_dict(root["session_turn"]) if "session_turn" in root else None
-    stream = digest(
-        [
-            "native-model-stream-v1",
-            asdict(engine.scope),
-            target,
-            root["session_id"],
-            0 if turn is None else turn.session.binding_revision,
-            root["release_digest"],
-            run["session_id"],
-            _node(run),
-            engine._step_manifest(run)["providers"],
-            engine._agent_step(run)["instructions"],
-        ]
+
+    def stream_for(root_address, revision, release, owner_address):
+        return digest(
+            [
+                "native-model-stream-v1",
+                asdict(engine.scope),
+                target,
+                root_address,
+                revision,
+                release,
+                owner_address,
+                _node(run),
+                engine._step_manifest(run)["providers"],
+                engine._agent_step(run)["instructions"],
+            ]
+        )
+
+    stream = stream_for(
+        root["session_id"],
+        0 if turn is None else turn.session.binding_revision,
+        storage_release(root, turn),
+        run["session_id"],
     )
     address = native_history_address(stream)
     view = registration.resource.select({"namespace": namespace}, engine.scope)
@@ -178,6 +189,19 @@ async def prepare_native_history(engine, run_id):
     from .local_native_history_publication import published_turns
 
     expected = published_turns(original, stream, snapshot)
+    if turn is not None and root["definition"]["kind"] in {"graph", "dynamic"}:
+        from .local_sessions import LocalSessionAuthority
+
+        authority = LocalSessionAuthority(original, turn.run.authority_locator)
+        entries = stored_recall(authority, authority.validate(turn.session), turn)
+        records, groups = original_streams(entries, turn, run["session_id"], stream_for)
+        if groups:
+            expected = records + expected
+            snapshot.update(kind="local-session-history", inherited_streams=groups)
+            if len(expected) >= 128:
+                raise ValidationError(
+                    "Native history stream has no capacity for another complete Turn"
+                )
     current = engine._authorized(run_id)
     engine._check_release(current)
     if current["state"] in {"succeeded", "failed", "cancelled", "cancelling"}:

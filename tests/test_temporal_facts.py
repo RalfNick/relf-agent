@@ -18,6 +18,7 @@ from relf_agent import (
     ModelResponse,
     Scope,
     ToolRegistry,
+    retract_fact,
 )
 from relf_agent.temporal_activities import TemporalRuntime
 from relf_agent.temporal_bindings import normalize_request
@@ -99,7 +100,8 @@ def test_scoped_facts_are_adopted_once_and_survive_restore(managed):
 
 
 @pytest.mark.parametrize("managed", [False, True])
-def test_changed_facts_block_fresh_model_dispatch(managed):
+@pytest.mark.parametrize("retraction", [False, True], ids=["updated", "retracted"])
+def test_changed_facts_block_fresh_model_dispatch(managed, retraction):
     async def run():
         runtime, state, memory, provider, scope = setup(managed)
         for _ in range(12):
@@ -107,7 +109,12 @@ def test_changed_facts_block_fresh_model_dispatch(managed):
                 break
             await advance(runtime, state)
         assert state.context_snapshot is not None
-        memory.put_fact(scope, "allowed", "preference", "likes coffee", expected_version=1)
+        if retraction:
+            assert (
+                await retract_fact(memory, scope, "allowed", "preference", expected_version=1) == 2
+            )
+        else:
+            memory.put_fact(scope, "allowed", "preference", "likes coffee", expected_version=1)
         await advance(runtime, copy.deepcopy(state))
         assert provider.messages == []
 

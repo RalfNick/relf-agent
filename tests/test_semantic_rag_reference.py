@@ -303,3 +303,36 @@ def test_closed_owner_releases_original_model_receiver(controlled_cpu_owner):
     gc.collect()
     assert reference() is None, "A retained closed owner still owns the original model weights"
     assert owner._encode_pin is None
+
+
+@pytest.mark.parametrize("module_name", ["rag_evaluation_cli", "semantic_rag_reference"])
+def test_cli_accepts_explicit_fusion_without_changing_unconfigured_behavior(module_name, capsys):
+    app = importlib.import_module(f"relf_agent.{module_name}")
+    result = app.main(["--fusion-json", '{"rank_constant":1,"weights":{"vector":2}}'])
+    assert result == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["status"] == "not_run" and report["calls"] == 0
+    assert report["fusion"] == {
+        "kind": "rrf",
+        "version": "1",
+        "rank_constant": 1,
+        "weights": {"vector": 2},
+    }
+
+
+@pytest.mark.parametrize("module_name", ["rag_evaluation_cli", "semantic_rag_reference"])
+@pytest.mark.parametrize("invalid", ['{"rank_constant":1,"rank_constant":2}', "null"])
+def test_invalid_cli_fusion_rejected_before_live_client(module_name, invalid, monkeypatch, capsys):
+    app = importlib.import_module(f"relf_agent.{module_name}")
+    provider_module = (
+        app
+        if module_name == "rag_evaluation_cli"
+        else importlib.import_module("relf_agent.planning_evaluation_cli")
+    )
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Invalid fusion must be rejected before constructing a client")
+
+    monkeypatch.setattr(provider_module, "_http_provider", forbidden)
+    assert app.main(["--provider", "openai", "--fusion-json", invalid]) == 2
+    assert json.loads(capsys.readouterr().out)["reason"] == "configuration_invalid"

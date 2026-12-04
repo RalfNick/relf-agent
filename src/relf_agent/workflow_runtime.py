@@ -5,7 +5,8 @@ import inspect
 from dataclasses import asdict
 
 from .errors import DefinitionMismatch, RalfError, ValidationError
-from .types import RunSnapshot, digest
+from .tool_output_policy import tool_result_for_consumer
+from .types import RunSnapshot, canonical, digest
 from .workflow import (
     ExecutionPlan,
     GraphWorkflowSpec,
@@ -13,11 +14,25 @@ from .workflow import (
     StaticWorkflowCompiler,
     StaticWorkflowInterpreter,
     WorkflowSelection,
+    is_parallel_plan,
     validate_output,
     validate_selection,
 )
 
 CLOSED = {"succeeded", "failed", "cancelled", "cancelling"}
+
+
+def record_skipped_nodes(store, run, skipped):
+    from .workflow_events import node_transition
+
+    transitions = []
+    for node_id in skipped:
+        nodes = run["workflow"]["nodes"]
+        if nodes[node_id]["state"] != "skipped":
+            nodes[node_id] = {"state": "skipped"}
+            store.emit(run["id"], "workflow_node_skipped", {"node_id": node_id})
+            transitions.append(node_transition(node_id, "skipped"))
+    return transitions
 
 
 def is_graph(run):
@@ -84,13 +99,10 @@ class StaticWorkflowRuntime:
     def compile(self, definition):
         engine, compiler = self.engine, self.engine.workflow_compiler
         identity = engine._component_identity(compiler, ("compile",), True, "Workflow compiler")
+        graph = definition.get("binding_definition", {}).get("definition", definition)
         try:
             result = engine._component_result(
-                compiler.compile(
-                    GraphWorkflowSpec.from_dict(
-                        definition.get("binding_definition", {}).get("definition", definition)
-                    )
-                ),
+                compiler.compile(GraphWorkflowSpec.from_dict(graph)),
                 ExecutionPlan,
                 "WorkflowCompiler.compile",
             )
@@ -99,6 +111,18 @@ class StaticWorkflowRuntime:
             raise
         except Exception as exc:
             raise ValidationError("Workflow compiler failed") from exc
+        declared_schemas = {
+            node["id"]: node["input_schema"]
+            for node in graph["nodes"]
+            if node.get("input_schema") is not None
+        }
+        if declared_schemas:
+            compiled_schemas = {node["id"]: node.get("input_schema") for node in plan["nodes"]}
+            for node_id, schema in declared_schemas.items():
+                if canonical(compiled_schemas.get(node_id)) != canonical(schema):
+                    raise ValidationError(
+                        f"Compiler changed Workflow node {node_id!r} input Schema"
+                    )
         if digest(identity) != digest(
             engine._component_identity(compiler, ("compile",), True, "Workflow compiler")
         ) or digest(identity) != digest(
@@ -140,6 +164,12 @@ class StaticWorkflowRuntime:
 
         selected_tools, selected_nodes, public_names = node_manifests(engine, tool_names)
         base["tools"].update(selected_tools)
+        if value["schema_version"] in (5, 6):
+            from .workflow_compensation import validate_compensation_tools
+            from .workflow_join import validate_alternative_tools
+
+            validate_alternative_tools(value["nodes"], base["tools"])
+            validate_compensation_tools(value["nodes"], base["tools"])
         from .local_delegated_coding import manifest_tools as coding_tools
 
         merge_coding_manifests(
@@ -169,7 +199,7 @@ class StaticWorkflowRuntime:
                             engine.workflow_scheduler, ("select",), True, "Workflow scheduler"
                         )
                     }
-                    if value["schema_version"] == 3
+                    if is_parallel_plan(value)
                     else {}
                 ),
             },
@@ -253,15 +283,13 @@ class StaticWorkflowRuntime:
             if current["state"] in CLOSED:
                 return False
             engine._check_release(current)
-            for node_id in selection.skipped:
-                if current["workflow"]["nodes"][node_id]["state"] != "skipped":
-                    current["workflow"]["nodes"][node_id] = {"state": "skipped"}
-                    engine.store.emit(run_id, "workflow_node_skipped", {"node_id": node_id})
+            skipped = record_skipped_nodes(engine.store, current, selection.skipped)
             if selection.done:
                 from .session_composites import save_composite_turn_result
 
                 save_composite_turn_result(engine, current, selection.result)
                 current["state"], current["result"] = "succeeded", selection.result
+                engine._capture_graph_checkpoint(current, skipped)
                 engine._commit(current, "run_succeeded")
                 return False
             current["node"] = index
@@ -271,6 +299,7 @@ class StaticWorkflowRuntime:
                 "input": copy.deepcopy(selection.input),
             }
             current["messages"], current["decisions"] = messages, 0
+            engine._capture_graph_checkpoint(current, skipped)
             engine._commit(
                 current, "workflow_node_started", {"node_id": selection.node_id, "node": index}
             )
@@ -281,9 +310,6 @@ class StaticWorkflowRuntime:
         state = run["workflow"]["nodes"][node["id"]]
         if state["state"] != "running" or run["workflow"]["current"] != node["id"]:
             raise ValidationError("Cannot complete an inactive Workflow node")
-        from .local_workflow_nodes import validate_output as validate_node_output
-
-        validate_node_output(self.engine, node, result)
         value = validate_output(result, node["output_schema"])
         state.update(state="completed", result=value)
         index = run["node"]
@@ -366,5 +392,8 @@ class StaticWorkflowRuntime:
             engine._check_release(current)
             completed = next(item for item in current["actions"] if item["id"] == action["id"])
             if current["state"] not in CLOSED and completed["status"] == "completed":
-                self.complete(current, completed["result"])
+                from .local_workflow_nodes import validate_output as validate_node_output
+
+                validate_node_output(engine, node, completed["result"])
+                self.complete(current, tool_result_for_consumer(completed))
         return True

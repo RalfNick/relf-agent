@@ -22,7 +22,16 @@ LOCAL_COMPONENTS = frozenset(
 EXECUTION_FLAGS = frozenset(
     {
         "enable_sessions",
+        "enable_vision_workflows",
+        "enable_vision_graphs",
+        "enable_vision_teams",
+        "enable_vision_dynamic_workflows",
+        "enable_vision_session_workflows",
+        "enable_vision_deployment_sessions",
         "deployment_sessions",
+        "enable_deployment_workflow_nodes",
+        "enable_workflow_node_sessions",
+        "enable_workflow_tools",
         "session_writes",
         "composite_sessions",
         "context_reads",
@@ -71,10 +80,6 @@ class TemporalProfile:
                 key: value for key, value in components.items() if key not in temporal_components
             }
         original = RuntimeProfile(name, version, providers, components, binding_components)
-        if not original.providers and "workflow_executors" not in original.components:
-            raise ValidationError(
-                "A Temporal profile requires a provider or explicit Workflow nodes"
-            )
         if set(original.components) & LOCAL_COMPONENTS:
             raise ValidationError("Local execution components cannot configure Temporal authority")
         execution = {} if execution is None else execution
@@ -84,6 +89,13 @@ class TemporalProfile:
             or any(type(value) is not bool for value in execution.values())
         ):
             raise ValidationError("Temporal execution options require declared boolean flags")
+        if not original.providers and (
+            "workflow_executors" not in original.components
+            and not execution.get("enable_workflow_tools", False)
+        ):
+            raise ValidationError(
+                "A Temporal profile requires a provider or explicit Workflow nodes"
+            )
         flags = {
             name: execution.get(name, False)
             for name in sorted(EXECUTION_FLAGS)
@@ -94,6 +106,15 @@ class TemporalProfile:
                 "coding_execution",
                 "coding_composition",
                 "deployment_sessions",
+                "enable_deployment_workflow_nodes",
+                "enable_workflow_node_sessions",
+                "enable_workflow_tools",
+                "enable_vision_workflows",
+                "enable_vision_graphs",
+                "enable_vision_teams",
+                "enable_vision_dynamic_workflows",
+                "enable_vision_session_workflows",
+                "enable_vision_deployment_sessions",
             }
             or execution.get(name, False)
         }

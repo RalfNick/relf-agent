@@ -2,11 +2,14 @@
 
 import json
 import math
+import re
 from dataclasses import asdict, dataclass, field
 
 from .errors import ValidationError
 from .event_records import EventEnvelope
+from .model_protocol import ModelToolCallDelta
 from .types import canonical
+from .workflow_events import WorkflowNodeTransition, node_transitions
 
 
 @dataclass(frozen=True)
@@ -15,6 +18,7 @@ class StreamUpdatePolicy:
     max_bytes: int = 65536
     max_payload_bytes: int = 4096
     publish_timeout: float = 0.25
+    include_tool_arguments: bool = False
 
     def __post_init__(self):
         if (
@@ -27,22 +31,28 @@ class StreamUpdatePolicy:
             or type(self.publish_timeout) not in (int, float)
             or not 0 < self.publish_timeout <= 2
             or not math.isfinite(self.publish_timeout)
+            or type(self.include_tool_arguments) is not bool
         ):
             raise ValidationError("Invalid stream update limits")
 
     @property
     def identity(self):
-        return {"version": 1, **asdict(self)}
+        fields = asdict(self)
+        if self.include_tool_arguments:
+            return {"version": 2, **fields}
+        fields.pop("include_tool_arguments")
+        return {"version": 1, **fields}
 
     @classmethod
     def from_identity(cls, value):
-        if (
-            type(value) is not dict
-            or set(value)
-            != {"version", "max_deltas", "max_bytes", "max_payload_bytes", "publish_timeout"}
-            or type(value["version"]) is not int
-            or value["version"] != 1
-        ):
+        if type(value) is not dict or type(value.get("version")) is not int:
+            raise ValidationError("Unsupported stream update policy")
+        fields = {"version", "max_deltas", "max_bytes", "max_payload_bytes", "publish_timeout"}
+        if value["version"] == 2 and value.get("include_tool_arguments") is True:
+            fields.add("include_tool_arguments")
+        elif value["version"] != 1:
+            raise ValidationError("Unsupported stream update policy")
+        if set(value) != fields:
             raise ValidationError("Unsupported stream update policy")
         return cls(**{name: value[name] for name in value if name != "version"})
 
@@ -78,7 +88,10 @@ def update_value(value, policy=None):
         or type(value["operation"]) is not str
         or value["operation"] not in {"model", "tool"}
         or type(value["kind"]) is not str
-        or value["kind"] not in {value["operation"] + "_delta", "gap"}
+        or (
+            value["kind"] not in {value["operation"] + "_delta", "gap"}
+            and (value["operation"], value["kind"]) != ("model", "model_tool_call_delta")
+        )
         or type(value["payload"]) is not dict
     ):
         raise ValidationError("Invalid Agent update identity or payload")
@@ -86,6 +99,12 @@ def update_value(value, policy=None):
         set(value["payload"]) != {"text"} or type(value["payload"]["text"]) is not str
     ):
         raise ValidationError("Model delta requires text")
+    if value["kind"] == "model_tool_call_delta":
+        if policy is not None and not policy.include_tool_arguments:
+            raise ValidationError("Tool call deltas require the original policy opt-in")
+        if set(value["payload"]) != {"index", "arguments", "call_id", "name"}:
+            raise ValidationError("Invalid model tool call delta fields")
+        ModelToolCallDelta(**value["payload"])
     try:
         encoded = canonical(value)
         payload_bytes = len(canonical(value["payload"]).encode("utf-8"))
@@ -104,14 +123,25 @@ class AgentStreamEvent:
     action_id: str | None
     attempt_id: str | None
     sequence: int | None
+    workflow_node: str | None
+    workflow_nodes: tuple[WorkflowNodeTransition, ...]
     _data_json: str = field(repr=False)
 
     def __init__(self, envelope):
         if not isinstance(envelope, EventEnvelope):
             raise ValidationError("Agent stream requires an original EventEnvelope")
         event = envelope.event
+        node = event.data.get("workflow_node")
+        if "workflow_node" in event.data and (
+            type(node) is not str or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]{0,63}", node)
+        ):
+            raise ValidationError("Invalid stream Workflow node identity")
         if event.kind == "agent_update":
-            value = update_value(event.data)
+            # Local parallel frames keep node attribution in the event envelope.
+            # Producers and the original delta protocol still validate exact fields.
+            evidence = dict(event.data)
+            evidence.pop("workflow_node", None)
+            value = update_value(evidence)
             kind, authoritative, data = value["kind"], False, value["payload"]
         elif "stream_end" in event.data:
             value = event.data["stream_end"]
@@ -132,6 +162,8 @@ class AgentStreamEvent:
             "action_id": value.get("action_id"),
             "attempt_id": value.get("attempt_id"),
             "sequence": value.get("sequence"),
+            "workflow_node": node,
+            "workflow_nodes": node_transitions(event),
             "_data_json": canonical(data),
         }.items():
             object.__setattr__(self, key, item)
@@ -157,6 +189,12 @@ class AgentStreamEvent:
             "sequence": self.sequence,
             "data": self.data,
             "source": self.envelope.to_dict(),
+            **({"workflow_node": self.workflow_node} if self.workflow_node is not None else {}),
+            **(
+                {"workflow_nodes": [asdict(node) for node in self.workflow_nodes]}
+                if self.workflow_nodes
+                else {}
+            ),
         }
 
 

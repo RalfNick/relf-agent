@@ -14,9 +14,12 @@ from .errors import (
 )
 from .session_types import SessionKey, SessionRef, SessionSnapshot
 from .temporal import _raise_code, _sdk
+from .temporal_absolute_deadlines import TURN_COMMAND as DEADLINE_TURN_COMMAND
+from .temporal_absolute_deadlines import TURN_UPDATE as DEADLINE_TURN_UPDATE
 from .temporal_bindings import normalize_request
 from .temporal_session_state import (
     SESSION_WORKFLOW,
+    command_identity,
     detached,
     resource_id,
     validate_binding,
@@ -70,14 +73,19 @@ class TemporalSessionClient:
         }
 
     async def _reserve(self, key, payload):
+        from .vision import VISION_TURN_COMMAND
+
         command = payload.get("command_id")
         if type(command) is not str or not command.strip() or len(command) > 1024:
             raise ValidationError("Session command requires a bounded stable ID")
-        identity = detached(payload)
-        if "binding" in identity:
-            identity["binding"] = {"request": identity["binding"]["request"]}
+        identity = command_identity(payload)
+        kind = (
+            "submit"
+            if payload["kind"] in {VISION_TURN_COMMAND, DEADLINE_TURN_COMMAND}
+            else payload["kind"]
+        )
         await self.engine._guard(
-            "session_" + payload["kind"], payload["command_id"], workflow_id(key), identity
+            "session_" + kind, payload["command_id"], workflow_id(key), identity
         )
 
     async def command(self, key, payload):
@@ -86,21 +94,31 @@ class TemporalSessionClient:
         return await self._apply(key, payload)
 
     async def _apply(self, key, payload):
+        from .vision import VISION_TURN_COMMAND
+
         sdk = _sdk()
+        kind = payload["kind"]
+        update = {
+            VISION_TURN_COMMAND: VISION_TURN_COMMAND,
+            DEADLINE_TURN_COMMAND: DEADLINE_TURN_UPDATE,
+        }.get(kind, "command")
         try:
-            value = await self.engine._handle(workflow_id(key)).execute_update("command", payload)
+            value = await self.engine._handle(workflow_id(key)).execute_update(update, payload)
         except sdk[1] as exc:
             if isinstance(exc.cause, sdk[4]):
                 if exc.cause.type == "session_history_admission_capacity":
                     raise CapacityExceeded(
                         "Session History is near its service limit; open a new Session"
                     ) from None
+                if exc.cause.type == "session_handoff_schema":
+                    raise ValidationError(exc.cause.message) from None
                 _raise_code(exc.cause.type)
             raise
         receipt = CommandReceipt(**value)
+        kind = "submit" if kind in {VISION_TURN_COMMAND, DEADLINE_TURN_COMMAND} else kind
         if (
             receipt.command_id != payload["command_id"]
-            or receipt.kind != "session_" + payload["kind"]
+            or receipt.kind != "session_" + kind
             or receipt.record_state != "durably_recorded"
         ):
             raise ValidationError("Session authority returned another command receipt")
@@ -112,15 +130,30 @@ class TemporalSessionClient:
             raise ValidationError("Session command is not fully applied")
         return receipt
 
-    async def open(self, definition, session_id, *, command_id, namespace=None):
-        from .temporal_session_deployment_state import selected
+    async def _read_receipt(self, key, payload):
+        from .temporal_deployment_submissions import _query
 
-        if selected(self.engine.release):
-            from .temporal_session_deployment_client import DeploymentSessionClient
-
-            return await DeploymentSessionClient(self).open(
-                definition, session_id, command_id=command_id, namespace=namespace
+        client = self.engine.client
+        sdk = _sdk()
+        try:
+            value = await _query(
+                self.engine._handle(workflow_id(key)),
+                {
+                    "kind": "session_command_receipt",
+                    "scope": asdict(self.engine.scope),
+                    "command_id": payload["command_id"],
+                    "request_digest": digest(command_identity(payload)),
+                },
             )
+        except sdk[6] as exc:
+            if exc.status == sdk[7].NOT_FOUND:
+                return None
+            raise
+        if self.engine._closed or self.engine.client is not client:
+            raise DefinitionMismatch("Original Temporal Session observer changed")
+        return None if value is None else CommandReceipt(**value)
+
+    def _opening(self, definition, session_id, command_id, namespace):
         binding = detached(self.binding(definition))
         from .temporal_session_identity import data_resource_id, selected_namespace, selected_source
 
@@ -140,6 +173,30 @@ class TemporalSessionClient:
                 "binding": binding,
             }
         )
+        return key, payload
+
+    async def open_receipt(self, definition, session_id, *, command_id, namespace=None):
+        from .temporal_session_deployment_state import selected
+
+        if selected(self.engine.release):
+            from .temporal_session_deployment_client import DeploymentSessionClient
+
+            return await DeploymentSessionClient(self).open_receipt(
+                definition, session_id, command_id=command_id, namespace=namespace
+            )
+        key, payload = self._opening(definition, session_id, command_id, namespace)
+        return await self._read_receipt(key, payload)
+
+    async def open(self, definition, session_id, *, command_id, namespace=None):
+        from .temporal_session_deployment_state import selected
+
+        if selected(self.engine.release):
+            from .temporal_session_deployment_client import DeploymentSessionClient
+
+            return await DeploymentSessionClient(self).open(
+                definition, session_id, command_id=command_id, namespace=namespace
+            )
+        key, payload = self._opening(definition, session_id, command_id, namespace)
         if type(command_id) is not str or not command_id.strip() or len(command_id) > 1024:
             raise ValidationError("Session command requires a bounded stable ID")
         sdk = _sdk()
@@ -150,7 +207,7 @@ class TemporalSessionClient:
                 raise
             # Validate before reserving a new Workflow ID. Existing Sessions
             # replay their original receipts without re-resolving old releases.
-            validate_binding(binding, asdict(self.engine.scope))
+            validate_binding(payload["binding"], asdict(self.engine.scope), fresh_handoffs=True)
         # A conflicting global command must not create or fix a Session binding.
         await self._reserve(key, payload)
         # Creation records the original open command before a caller can lose
@@ -161,10 +218,10 @@ class TemporalSessionClient:
                 {
                     "scope": asdict(self.engine.scope),
                     "namespace_id": self.namespace_id,
-                    "session_namespace": namespace,
+                    "session_namespace": key.namespace,
                     "session_id": session_id,
                     "command_id": command_id,
-                    **binding,
+                    **payload["binding"],
                 },
                 id=workflow_id(key),
                 task_queue=self.engine.task_queue,
@@ -175,27 +232,60 @@ class TemporalSessionClient:
             pass
         return await self._apply(key, payload)
 
-    async def submit(self, ref, input, *, command_id, budget):
+    def _submit_payload(self, ref, input, command_id, budget, deadline_at):
+        from .vision import VISION_TURN_COMMAND, VisionInput, turn_input_fields
+
+        vision = type(input) is VisionInput
+        deadline = {}
+        if deadline_at is not None:
+            from .local_deadlines import epoch
+            from .temporal_absolute_deadlines import registered
+
+            deadline["deadline_at"] = epoch(deadline_at)
+            manifest = self.engine.release
+            if manifest.get("session_protocol") != 1 or not registered(manifest):
+                raise ValidationError(
+                    "Absolute deadlines require an upgraded scoped Session Worker"
+                )
+        fields = turn_input_fields(input) if vision else {"input": input}
+        self.validate(ref)
+        return {
+            "kind": DEADLINE_TURN_COMMAND
+            if deadline
+            else VISION_TURN_COMMAND
+            if vision
+            else "submit",
+            "scope": asdict(self.engine.scope),
+            "command_id": command_id,
+            "session_ref": ref.to_dict(),
+            **fields,
+            **deadline,
+            "budget": budget,
+        }
+
+    async def submit_receipt(self, ref, input, *, command_id, budget):
+        from .temporal_session_deployment_state import selected
+
+        if selected(self.engine.release):
+            from .temporal_session_deployment_client import DeploymentSessionClient
+
+            return await DeploymentSessionClient(self).submit_receipt(
+                ref, input, command_id=command_id, budget=budget
+            )
+        payload = self._submit_payload(ref, input, command_id, budget, None)
+        return await self._read_receipt(ref.key, payload)
+
+    async def submit(self, ref, input, *, command_id, budget, deadline_at=None):
         from .temporal_session_deployment_state import selected
 
         if selected(self.engine.release):
             from .temporal_session_deployment_client import DeploymentSessionClient
 
             return await DeploymentSessionClient(self).submit(
-                ref, input, command_id=command_id, budget=budget
+                ref, input, command_id=command_id, budget=budget, deadline_at=deadline_at
             )
-        self.validate(ref)
-        receipt = await self.command(
-            ref.key,
-            {
-                "kind": "submit",
-                "scope": asdict(self.engine.scope),
-                "command_id": command_id,
-                "session_ref": ref.to_dict(),
-                "input": input,
-                "budget": budget,
-            },
-        )
+        payload = self._submit_payload(ref, input, command_id, budget, deadline_at)
+        receipt = await self.command(ref.key, payload)
         run_id = receipt.outcome["turn"]["run"]["run_id"]
         await self.engine._handle(workflow_id(ref.key)).execute_update(
             "start_receipt", {"scope": asdict(self.engine.scope), "run_id": run_id}

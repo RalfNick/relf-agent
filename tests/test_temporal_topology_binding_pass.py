@@ -15,6 +15,7 @@ from relf_agent import (
 from relf_agent.binding_paths import agent_paths
 from relf_agent.binding_types import AgentBindingDescriptor
 from relf_agent.errors import AuthorizationDenied, DefinitionMismatch, ValidationError
+from relf_agent.teams import SequentialTeam
 from relf_agent.temporal_coding_composition_protocol import validate_topology
 from relf_agent.temporal_state import validate_request
 from relf_agent.types import canonical, submission_request
@@ -25,7 +26,7 @@ from tests.test_temporal_session_deployment_coding_configuration import coding_s
 def inputs(kind="graph"):
     manifest = json.loads(canonical(coding_session_manifest(composition=True)))
     manifest["orchestration"] = {
-        "teams": {"sequential": {}},
+        "teams": {"sequential": {"identity": SequentialTeam.identity}},
         "planners": {"rule": {}, "dag-rule": {}},
         "verifiers": {"complete": {}},
     }
