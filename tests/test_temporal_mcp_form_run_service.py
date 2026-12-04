@@ -22,6 +22,50 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+def _form_runtime(url):
+    factories = r.ComponentRegistry()
+    factories.register("provider", "fixture", lambda config, context: Provider())
+
+    async def tools(config, context):
+        wire = context.own_async(
+            r.MCPHTTPTransport(url, version="fixture", protocol_version=REVISION)
+        )
+        source = r.MCPToolSource(
+            wire,
+            durable_forms=r.MCPFormPolicy(version="fixture", allowed_fields=["region", "zone"]),
+        )
+        registry = r.ToolRegistry()
+        await r.register_tool_source(
+            registry,
+            source,
+            policies={
+                "apply": r.ToolPolicy(
+                    "fixture", effect="idempotent_write", effect_key_argument="effect_key"
+                ),
+            },
+        )
+        return registry
+
+    factories.register_async("tools", "forms", tools)
+    profile = r.TemporalProfile(
+        "forms",
+        "1",
+        {"default": {"adapter": "fixture"}},
+        {
+            "tools": {"adapter": "forms"},
+            "effect_journal": {
+                "adapter": "postgres",
+                "config": {
+                    "dsn_env": "RALF_TEST_POSTGRES_DSN",
+                    "backend_id": "mcp-native-effects",
+                    "initialize": True,
+                },
+            },
+        },
+    )
+    return r.TemporalRuntimeBuilder(factories), profile
+
+
 @pytest.mark.parametrize(
     "mode",
     [
@@ -51,47 +95,7 @@ def test_temporal_mcp_managed_forms_survive_worker_replacement(tmp_path, monkeyp
         client = await Client.connect(os.environ["RALF_TEST_TEMPORAL_ADDRESS"])
         queue = "managed-forms-" + uuid.uuid4().hex
         scope = r.Scope("managed-forms", queue)
-        factories = r.ComponentRegistry()
-        factories.register("provider", "fixture", lambda config, context: Provider())
-
-        async def tools(config, context):
-            wire = context.own_async(
-                r.MCPHTTPTransport(url, version="fixture", protocol_version=REVISION)
-            )
-            source = r.MCPToolSource(
-                wire,
-                durable_forms=r.MCPFormPolicy(version="fixture", allowed_fields=["region", "zone"]),
-            )
-            registry = r.ToolRegistry()
-            await r.register_tool_source(
-                registry,
-                source,
-                policies={
-                    "apply": r.ToolPolicy(
-                        "fixture", effect="idempotent_write", effect_key_argument="effect_key"
-                    ),
-                },
-            )
-            return registry
-
-        factories.register_async("tools", "forms", tools)
-        profile = r.TemporalProfile(
-            "forms",
-            "1",
-            {"default": {"adapter": "fixture"}},
-            {
-                "tools": {"adapter": "forms"},
-                "effect_journal": {
-                    "adapter": "postgres",
-                    "config": {
-                        "dsn_env": "RALF_TEST_POSTGRES_DSN",
-                        "backend_id": "mcp-native-effects",
-                        "initialize": True,
-                    },
-                },
-            },
-        )
-        builder = r.TemporalRuntimeBuilder(factories)
+        builder, profile = _form_runtime(url)
         spec = r.AgentSpec("write", "Use the registered tool", tools=("apply",))
         original = first = last_receipt = None
         for phase in (
@@ -269,4 +273,74 @@ def test_temporal_mcp_managed_forms_survive_worker_replacement(tmp_path, monkeyp
                 await assembly.aclose(wait_timeout=30)
 
     with peer(tmp_path, "write" if mode == "initial-denied" else mode) as url:
+        asyncio.run(run(url))
+
+
+def test_initial_mcp_form_activity_expires_before_history_claim(tmp_path):
+    async def run(url):
+        from temporalio.client import Client
+        from temporalio.worker import Worker
+
+        from relf_agent.temporal import TemporalEngine, _workflow_runner
+        from relf_agent.temporal_workflow import (
+            TemporalCommandRegistryWorkflow,
+            TemporalRunWorkflow,
+        )
+
+        client = await Client.connect(os.environ["RALF_TEST_TEMPORAL_ADDRESS"])
+        queue = "managed-forms-" + uuid.uuid4().hex
+        scope = r.Scope("managed-forms", queue)
+        builder, profile = _form_runtime(url)
+        spec = r.AgentSpec("write", "Use the registered tool", tools=("apply",))
+        assembly = await builder.abuild(profile, scope=scope)
+        release = assembly.release
+        try:
+            await assembly.start_worker(client, task_queue=queue)
+            engine = assembly.create_engine(client, task_queue=queue, activity_timeout=2)
+            run_id = (await engine.submit(spec, "write", command_id="same", budget=3)).run_id
+            status = await engine.drive(run_id, wait_seconds=20)
+            assert status.state == "waiting_approval", status
+            (approval,) = status.pending
+        finally:
+            await assembly.aclose(wait_timeout=30)
+
+        async with Worker(
+            client,
+            task_queue=queue,
+            workflow_runner=_workflow_runner(),
+            workflows=[TemporalCommandRegistryWorkflow, TemporalRunWorkflow],
+        ):
+            engine = TemporalEngine(
+                client, task_queue=queue, scope=scope, release=release, activity_timeout=2
+            )
+            await engine.approve(
+                run_id, approval["action_id"], approval["digest"], command_id="approve"
+            )
+            diagnostics = await _eventually(
+                lambda: engine.diagnostics(run_id),
+                lambda value: value.snapshot.state in {"failed", "waiting_reconciliation"},
+            )
+            history = await client.get_workflow_handle(run_id).fetch_history()
+            (tmp_path / "mcp-unclaimed-timeout-history.json").write_text(history.to_json())
+            timeouts = [
+                event["activityTaskTimedOutEventAttributes"]["failure"]["timeoutFailureInfo"][
+                    "timeoutType"
+                ]
+                for event in json.loads(history.to_json())["events"]
+                if "activityTaskTimedOutEventAttributes" in event
+            ]
+            assert len(timeouts) == 1 and timeouts[0] in {
+                "TIMEOUT_TYPE_SCHEDULE_TO_START",
+                "TIMEOUT_TYPE_SCHEDULE_TO_CLOSE",
+            }, timeouts
+            assert diagnostics.snapshot.state == "failed"
+            assert diagnostics.snapshot.error == {"code": "mcp_form_not_started"}
+            action = next(item for item in diagnostics.snapshot.actions if item["kind"] == "tool")
+            assert action["attempts"][0]["status"] == "not_dispatched"
+            assert diagnostics.workflow["quiescent"]
+            assert diagnostics.budget["unknown"] == 0
+            assert not operations(tmp_path)
+            await r.replay_temporal_history(history, namespace=client.namespace)
+
+    with peer(tmp_path, "write") as url:
         asyncio.run(run(url))

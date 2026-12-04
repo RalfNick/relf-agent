@@ -191,9 +191,9 @@ def test_unified_staging_checks_candidate_namespace(staging, inputs, tmp_path, t
 @pytest.mark.parametrize(
     ("tag", "distribution_name", "allowed"),
     [
-        ("relf-alignment-20261204-90-private-stage-qa", "relf-agent", True),
+        ("relf-alignment-20261204-91-private-stage-qa", "relf-agent", True),
         ("relf-unified-private-stage-qa", "relf-agent", False),
-        ("relf-alignment-20261204-90-private-stage-qa", "ralf-agent", False),
+        ("relf-alignment-20261204-91-private-stage-qa", "ralf-agent", False),
     ],
 )
 def test_alignment_candidate_requires_its_private_namespace(
@@ -201,7 +201,7 @@ def test_alignment_candidate_requires_its_private_namespace(
 ):
     spec, release, blobs = inputs
     spec.update(
-        version="0.1.0a8+alignment.20261204.90",
+        version="0.1.0a8+alignment.20261204.91",
         distribution_name=distribution_name,
         python_module="relf_agent",
         cli_name="relf",

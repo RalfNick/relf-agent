@@ -1125,7 +1125,8 @@ class TemporalRunWorkflow:
                     self.state.mcp_form_round_evidence
                     and temporal_mcp_forms.ROUND in request
                     and context_timeout
-                    and exc.cause.type == TimeoutType.SCHEDULE_TO_CLOSE
+                    and exc.cause.type
+                    in {TimeoutType.SCHEDULE_TO_START, TimeoutType.SCHEDULE_TO_CLOSE}
                     and temporal_mcp_forms.accept_round_failure(
                         self.state, action, request, "activity_outcome_unknown"
                     )

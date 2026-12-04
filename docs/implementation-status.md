@@ -383,7 +383,7 @@ Scope、Inbox 和执行权威。其他传输按能力清单继续验收。
 
 **有界模型重试（框架对齐源码）。** `RetryModelProvider` 可显式启用，在已确认拒绝后按固定间隔重发原请求。Local 和 Temporal 分别查验原 Run 和 Workflow 后再重试，原 Action 负责回执与恢复。源码和隔离 wheel 各通过 738 项离线回归及同组 257 项本机 Temporal 相关测试（SDK 1.37.0），同一个 wheel 在 SDK 1.35.0 下通过 16 项重试测试，包含审批恢复和退避取消。两版 SDK 回放同一组 3 份原 DAG History 通过。隔离安装还验证了本机 HTTP SSE 的 429 和部分输出、SDK 和 Profile 装配。中间版本的 Local 取消后二次发送和 Temporal 旧请求缺少作用域记录保留。最终实现保留原路由和有序切换组件指纹，旧 Coding Release 需匹配其固定源码和 Worker。已校验两批原制品，真实厂商限流组合仍待验证。[装配和范围](model-adapters.md#对同一模型做有界重试)
 
-**框架对齐审查修订（.90 候选）。** Local 并行审批拒绝保留待答写入的原效果义务，SQLite
+**框架对齐审查修订（.91 候选）。** Local 并行审批拒绝保留待答写入的原效果义务，SQLite
 按规范 JSON 匹配同参数写入。Temporal 表单区分首轮准入、实际处理结束和业务核验。
 运行树按交付推进游标，并在执行结清及末次扫描后确认结束。SDK 与资料助手从同一份源码
 构建配套制品。发布边界见[当前交付](current-delivery.md#框架对齐本机试用)。

@@ -23,8 +23,8 @@ Ubuntu 固定门禁待重验。
 
 ## 框架对齐本机试用
 
-本地审查修订候选使用 SDK `0.1.0a8+alignment.20261204.90` 和资料助手
-`0.1.0+alignment.20261204.90`。SDK sdist 内的资料助手源码和独立资料助手制品
+本地审查修订候选使用 SDK `0.1.0a8+alignment.20261204.91` 和资料助手
+`0.1.0+alignment.20261204.91`。SDK sdist 内的资料助手源码和独立资料助手制品
 使用同一精确 SDK 依赖。四份制品的 SHA-256 和源码提交见
 [固定门禁清单](../tools/unified_candidate_artifacts.json)。按
 [资料助手安装教程](../examples/local_documents/README.md#1-从空目录安装)
