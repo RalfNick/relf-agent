@@ -12,6 +12,7 @@ from relf_agent.errors import AuthorizationDenied
 from relf_agent.handoff import SQLiteInbox
 
 from .test_run_tree_stream import Provider, collect, definition, key, open_local
+from .test_workflow_async_cancellation import nodes
 
 URL = "http://test/rpc"
 LOCATOR = "tree-service"
@@ -89,6 +90,89 @@ def test_remote_tree_pagination_reconnects_after_authority_reopen(tmp_path):
                         )
                     with pytest.raises(AuthorizationDenied):
                         await client.get_tree_events(task_id, scope=r.Scope("foreign", "reader"))
+        finally:
+            inbox.close()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("remote", [False, True], ids=["local", "a2a"])
+def test_tree_drains_active_sibling_after_parallel_failure(tmp_path, remote):
+    async def run():
+        entered, failed, finish = (asyncio.Event() for _ in range(3))
+
+        class Store(r.SQLiteStore):
+            def emit(self, run_id, kind, data=None):
+                super().emit(run_id, kind, data)
+                if kind == "run_failed":
+                    failed.set()
+
+        class Component:
+            identity = {"kind": "tree-parallel-node", "version": "1"}
+
+            async def execute(self, input, config, context):
+                if input == "bad":
+                    await entered.wait()
+                    return "invalid-output"
+                entered.set()
+                await finish.wait()
+                return input
+
+        plan = r.GraphWorkflowSpec(
+            "parallel",
+            [
+                r.GraphNode(
+                    "bad",
+                    executor="business",
+                    input=r.Literal("bad"),
+                    output_schema={"type": "integer"},
+                ),
+                r.GraphNode("slow", executor="business", input=r.Literal(None)),
+            ],
+            max_concurrency=2,
+        )
+        engine = r.LocalEngine(
+            Store(tmp_path / "tree.sqlite"),
+            providers={},
+            tools=r.ToolRegistry(),
+            workflow_executors=nodes(Component()),
+        )
+        inbox = SQLiteInbox(tmp_path / "inbox.sqlite")
+        try:
+            async with r.Runtime(engine, owned=True) as runtime:
+                handle = await runtime.create_agent(plan).submit("q", command_id="one")
+                reading = None
+                try:
+                    await asyncio.wait_for(failed.wait(), 5)
+                    assert (await handle.status()).state == "failed"
+                    if remote:
+                        transport = httpx.ASGITransport(app=app_for(engine, inbox))
+                        async with httpx.AsyncClient(transport=transport) as http:
+                            client = client_for(http)
+                            run_id, scope = handle.ref.run_id, runtime.scope
+                            page = await client.get_tree_events(run_id, scope=scope, limit=128)
+                            assert any(row.event.source_kind == "run_failed" for row in page.events)
+                            assert not page.terminal
+                            finish.set()
+                            stream = client.stream_tree_updates(
+                                run_id, scope=scope, after=page.cursor, poll_interval=0.01
+                            )
+                            tail = await asyncio.wait_for(collect(stream), 5)
+                    else:
+                        stream = handle.stream_tree_updates(poll_interval=0.01)
+                        reading = asyncio.create_task(collect(stream))
+                        with pytest.raises(TimeoutError):
+                            await asyncio.wait_for(asyncio.shield(reading), 0.05)
+                        finish.set()
+                        tail = await asyncio.wait_for(reading, 5)
+                    assert stream.terminal
+                    kinds = [row.event.source_kind for row in tail]
+                    assert "tool_receipt_recorded" in kinds
+                    assert kinds[-1] == "workflow_quiesced"
+                finally:
+                    finish.set()
+                    if reading is not None:
+                        await asyncio.gather(reading, return_exceptions=True)
         finally:
             inbox.close()
 

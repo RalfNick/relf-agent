@@ -1494,8 +1494,10 @@ class LocalEngine:
             if not approved and not feedback:
                 run["error"] = {"code": "approval_rejected"}
                 if is_parallel_plan(run.get("plan")):
+                    from .local_user_input import retire
                     from .workflow_parallel import close_nodes
 
+                    retire(self, run)
                     close_nodes(run, action["node"])
                     self.store.emit(run_id, "run_failed", {"code": "approval_rejected"})
             self.store.save_run(run)

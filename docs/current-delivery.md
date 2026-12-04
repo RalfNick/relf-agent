@@ -23,11 +23,14 @@ Ubuntu 固定门禁待重验。
 
 ## 框架对齐本机试用
 
-最新本机配套诊断包使用 SDK `0.1.0a8+alignment.20261204.59` 和资料助手
-`0.1.0+alignment.20261204.59`。按[完整性清单](../architecture/reviews/2026-12-04-paired-local-delivery.md)
-选择同批两份 wheel 和应用 sdist，再按[资料助手安装教程](../examples/local_documents/README.md#1-从空目录安装)
-校验、安装并提取配置与演示资料。证据覆盖 macOS ARM64 与 Python 3.12。
-原 Ubuntu 五组门禁继续独立验收。
+本地审查修订候选使用 SDK `0.1.0a8+alignment.20261204.90` 和资料助手
+`0.1.0+alignment.20261204.90`。SDK sdist 内的资料助手源码和独立资料助手制品
+使用同一精确 SDK 依赖。四份制品的 SHA-256 和源码提交见
+[固定门禁清单](../tools/unified_candidate_artifacts.json)。按
+[资料助手安装教程](../examples/local_documents/README.md#1-从空目录安装)
+校验同批制品，安装两个 wheel 后运行 `pip check`。Ubuntu 五组门禁待独立运行。
+
+较早的 .59 SDK／资料助手配套包见[完整性清单](../architecture/reviews/2026-12-04-paired-local-delivery.md)。
 
 较早的 .11 SDK／资料助手配套包见[当时的交付验收](../architecture/reviews/2026-12-03-integrated-alignment.md#sdk-与资料助手配套交付)。
 统一候选和公开 Alpha 的入口见各自版本记录。

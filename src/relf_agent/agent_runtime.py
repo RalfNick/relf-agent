@@ -658,6 +658,11 @@ class _RunEventSource:
             raise AuthorizationDenied("Event observation belongs to another Run")
         return await self._runtime._aobserve(self._ref, "status")
 
+    async def diagnostics(self, run_id):
+        if run_id != self._ref.run_id:
+            raise AuthorizationDenied("Event observation belongs to another Run")
+        return await self._runtime._aobserve(self._ref, "diagnostics")
+
     async def events(self, run_id, *, after=0, limit=1000):
         if run_id != self._ref.run_id:
             raise AuthorizationDenied("Event observation belongs to another Run")

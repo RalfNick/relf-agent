@@ -567,13 +567,13 @@ class SQLiteStore:
         return None
 
     def unresolved_effect(self, scope, tool, arguments, exclude_action_id):
+        argument_identity = canonical(arguments)
         for run in self._scoped_runs(scope):
             for action in run["actions"]:
                 if (
                     action["kind"] == "tool"
                     and action["id"] != exclude_action_id
                     and action["tool"] == tool
-                    and action["arguments"] == arguments
                     and (
                         (
                             "delegated_execution" not in action
@@ -593,6 +593,7 @@ class SQLiteStore:
                             )
                         )
                     )
+                    and canonical(action["arguments"]) == argument_identity
                 ):
                     return {"run_id": run["id"], "action_id": action["id"]}
         return None

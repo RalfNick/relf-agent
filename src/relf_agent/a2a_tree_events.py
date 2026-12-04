@@ -137,19 +137,20 @@ class _BoundRunReader:
     def scope(self):
         return self.controls.scope
 
-    async def _verify(self, run_id):
+    async def diagnostics(self, run_id):
         if run_id != self.ref.run_id:
             raise AuthorizationDenied("Tree read belongs to another Run")
         current = await self.controls.input_diagnostics(run_id)
         if current.release_digest != self.ref.release_digest:
             raise DefinitionMismatch("Run tree reader release changed")
+        return current
 
     async def events(self, run_id, *, after=0, limit=1000):
-        await self._verify(run_id)
+        await self.diagnostics(run_id)
         return await self.controls.events(run_id, after=after, limit=limit)
 
     async def status(self, run_id):
-        await self._verify(run_id)
+        await self.diagnostics(run_id)
         return await self.controls.status(run_id)
 
 

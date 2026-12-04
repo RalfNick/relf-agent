@@ -636,6 +636,7 @@ class TemporalRunState:
         self.active_read_tools = ()
         self.parallel_read_sequence = False
         self.tool_end_evidence_version = 0  # Workflow patch preserves old History replay.
+        self.mcp_form_round_evidence = False
         self.reconcile_requests = []
         self.active_reconciliation = None
         self.active_evidence_ack = None
@@ -942,6 +943,13 @@ class TemporalRunState:
             and not self.active_read_tools
             and not self.remote_uncertain
             and not any(a.get("execution_unconfirmed", False) for a in self.actions)
+            and not (
+                self.mcp_form_round_evidence
+                and any(
+                    a["status"] == "outcome_unknown" and a["id"] in self.mcp_form_intents
+                    for a in self.actions
+                )
+            )
             and all(value["execution_stopped"] for value in self.tool_executions.values())
             and (
                 self.manifest["kernel"] != "temporal-3"
@@ -1471,7 +1479,7 @@ class TemporalRunState:
 
         return admit_history(self, payload)
 
-    def operation_unknown(self, action_id, code):
+    def operation_unknown(self, action_id, code, *, execution_stopped=False):
         action = next(a for a in self.actions if a["id"] == action_id)
         from .temporal_tool_execution_state import unknown
 
@@ -1480,14 +1488,16 @@ class TemporalRunState:
 
         coding_unknown(self, action_id)
         action["status"], action["attempts"][0]["status"] = "outcome_unknown", "unknown"
-        if (
-            getattr(self, "tool_end_evidence_version", 0) == 1
-            and action["kind"] == "tool"
-            and "tool_execution_protocol" not in self.manifest
-        ):
-            action["execution_unconfirmed"] = True
+        if not execution_stopped:
+            if (
+                getattr(self, "tool_end_evidence_version", 0) == 1
+                and action["kind"] == "tool"
+                and "tool_execution_protocol" not in self.manifest
+            ):
+                action["execution_unconfirmed"] = True
+            self.remote_uncertain = True
         self.reservations[action["attempts"][0]["id"]]["status"] = "unknown"
-        self.active_action, self.remote_uncertain = None, True
+        self.active_action = None
         if action_id in self.tool_executions:
             from .temporal_tool_execution_state import refresh
 
@@ -1553,7 +1563,7 @@ class TemporalRunState:
 
         return accept_stop(self, action_id, response)
 
-    def accept_failure(self, action_id, response):
+    def accept_failure(self, action_id, response, *, undispatched_usage=None):
         from .temporal_stream_updates import remember_observation
 
         remember_observation(self, action_id, response)
@@ -1561,7 +1571,7 @@ class TemporalRunState:
             self.operation_unknown(action_id, response.get("code", "activity_failed"))
             return
         action = next(a for a in self.actions if a["id"] == action_id)
-        self._settle(action, undispatched=True)
+        self._settle(action, undispatched_usage, undispatched=True)
         if response.get("blocked"):
             action["status"] = "blocked"
             if self.state not in TERMINAL:

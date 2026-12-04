@@ -186,3 +186,32 @@ def test_unified_staging_checks_candidate_namespace(staging, inputs, tmp_path, t
         with pytest.raises(RuntimeError, match="private_staging_release_mismatch"):
             staging.stage(17, out, spec, lambda _: release, blobs.__getitem__)
         assert not (out / "candidate").exists()
+
+
+@pytest.mark.parametrize(
+    ("tag", "distribution_name", "allowed"),
+    [
+        ("relf-alignment-20261204-90-private-stage-qa", "relf-agent", True),
+        ("relf-unified-private-stage-qa", "relf-agent", False),
+        ("relf-alignment-20261204-90-private-stage-qa", "ralf-agent", False),
+    ],
+)
+def test_alignment_candidate_requires_its_private_namespace(
+    staging, inputs, tmp_path, tag, distribution_name, allowed
+):
+    spec, release, blobs = inputs
+    spec.update(
+        version="0.1.0a8+alignment.20261204.90",
+        distribution_name=distribution_name,
+        python_module="relf_agent",
+        cli_name="relf",
+    )
+    release["tag_name"] = tag
+    out = tmp_path / "alignment-90"
+    if allowed:
+        result = staging.stage(17, out, spec, lambda _: release, blobs.__getitem__)
+        assert result["artifacts"] == spec["artifacts"]
+    else:
+        with pytest.raises(RuntimeError, match="private_staging_release_mismatch"):
+            staging.stage(17, out, spec, lambda _: release, blobs.__getitem__)
+        assert not (out / "candidate").exists()

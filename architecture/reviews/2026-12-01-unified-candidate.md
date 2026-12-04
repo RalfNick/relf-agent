@@ -7,7 +7,7 @@ SDK `0.1.0a8+unified.20261201.1` 和资料助手 `0.1.0+unified.20261201.1` 共�
 ## 冻结制品
 
 库外安装与验证使用 `dist/unified-candidate-20261201/artifacts/` 中的以下四份文件。资料助手固定依赖同批 SDK。
-维护[制品清单](../../tools/unified_candidate_artifacts.json)的提交同时更新官网源码锁定，网站检查按源码提交读取固定文档。源码、wheel、sdist 和隔离安装目录中的 SDK 486 项及应用 8 项产品文件逐字节一致。
+维护[当时的制品清单](https://github.com/RalfNick/relf-agent/blob/862453f/tools/unified_candidate_artifacts.json)的提交同时更新官网源码锁定，网站检查按源码提交读取固定文档。源码、wheel、sdist 和隔离安装目录中的 SDK 486 项及应用 8 项产品文件逐字节一致。
 
 | 制品 | SHA256 |
 | --- | --- |

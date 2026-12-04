@@ -14,6 +14,7 @@ import relf_agent as r
 from .mcp_form_fixture import STATE, peer
 from .test_mcp_form_elicitation import REVISION, operations
 from .test_mcp_http_temporal_service import Provider
+from .test_temporal_deployment_dispatch_service import _eventually
 
 pytestmark = pytest.mark.skipif(
     not (os.getenv("RALF_TEST_TEMPORAL_ADDRESS") and os.getenv("RALF_TEST_POSTGRES_DSN")),
@@ -21,11 +22,32 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-@pytest.mark.parametrize("mode", ["write-twice", "write-continuation-lost", "write"])
-def test_temporal_mcp_managed_forms_survive_worker_replacement(tmp_path, mode):
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "write-twice",
+        "write-continuation-lost",
+        "write-continuation-blocked",
+        "write",
+        "initial-denied",
+    ],
+)
+def test_temporal_mcp_managed_forms_survive_worker_replacement(tmp_path, monkeypatch, mode):
     async def run(url):
         from temporalio.client import Client
 
+        from relf_agent import temporal_mcp_form_activity
+
+        approaching_admission, proceed = asyncio.Event(), asyncio.Event()
+        if mode == "initial-denied":
+            execute = temporal_mcp_form_activity.execute
+
+            async def pause_before_admission(*args):
+                approaching_admission.set()
+                await proceed.wait()
+                return await execute(*args)
+
+            monkeypatch.setattr(temporal_mcp_form_activity, "execute", pause_before_admission)
         client = await Client.connect(os.environ["RALF_TEST_TEMPORAL_ADDRESS"])
         queue = "managed-forms-" + uuid.uuid4().hex
         scope = r.Scope("managed-forms", queue)
@@ -89,8 +111,37 @@ def test_temporal_mcp_managed_forms_survive_worker_replacement(tmp_path, mode):
                     await engine.approve(
                         run_id, approval["action_id"], approval["digest"], command_id="approve"
                     )
+                    if mode == "initial-denied":
+                        try:
+                            await asyncio.wait_for(approaching_admission.wait(), 10)
+                            await engine.cancel(run_id, command_id="cancel-before-admission")
+                        finally:
+                            proceed.set()
+                        diagnostics = await _eventually(
+                            lambda e=engine, rid=run_id: e.diagnostics(rid),
+                            lambda value: value.workflow["active_action"] is None,
+                        )
+                        assert diagnostics.workflow["quiescent"], diagnostics
+                        assert diagnostics.snapshot.state == "cancelled"
+                        action = next(
+                            item for item in diagnostics.snapshot.actions if item["kind"] == "tool"
+                        )
+                        assert action["attempts"][0]["status"] == "not_dispatched"
+                        assert diagnostics.budget["unknown"] == 0
+                        assert not operations(tmp_path)
+                        import psycopg
+
+                        async with await psycopg.AsyncConnection.connect(
+                            os.environ["RALF_TEST_POSTGRES_DSN"]
+                        ) as connection:
+                            rows = await connection.execute(
+                                "SELECT count(*) FROM ralf_temporal_effects WHERE run_id = %s",
+                                (run_id,),
+                            )
+                            assert await rows.fetchone() == (0,)
+                        return
                     status = await engine.drive(run_id, wait_seconds=20)
-                    assert status.state == "waiting_input", status
+                    assert status.state == "waiting_input", status.error
                     (first,) = status.pending
                     original = next(a for a in status.actions if a["kind"] == "tool")
                     assert first["source"]["kind"] == "mcp-form"
@@ -125,6 +176,13 @@ def test_temporal_mcp_managed_forms_survive_worker_replacement(tmp_path, mode):
                         == "outcome_unknown"
                     )
                     assert len(operations(tmp_path)) == 1
+                    await engine.reconcile(
+                        run_id, original["id"], {"applied": False}, command_id="confirm-cancelled"
+                    )
+                    diagnostics = await engine.diagnostics(run_id)
+                    assert diagnostics.snapshot.state == "cancelled"
+                    assert diagnostics.workflow["quiescent"]
+                    assert len(operations(tmp_path)) == 1
                     continue
                 key = "zone" if last_receipt is not None else "region"
                 if last_receipt is None:
@@ -155,8 +213,18 @@ def test_temporal_mcp_managed_forms_survive_worker_replacement(tmp_path, mode):
                     assert status.state == "waiting_input", status
                     assert status.pending[0]["pending_id"] != first["pending_id"]
                     continue
-                if mode == "write-continuation-lost":
+                if mode in {"write-continuation-lost", "write-continuation-blocked"}:
+                    activity_timed_out = mode == "write-continuation-blocked"
+                    if activity_timed_out:
+                        assert (tmp_path / "effect-committed").exists()
+                        (tmp_path / "release-effect").touch()
                     assert status.state == "waiting_reconciliation", status
+                    if activity_timed_out:
+                        assert status.error["code"] == "activity_outcome_unknown"
+                    diagnostics = await engine.diagnostics(run_id)
+                    assert diagnostics.budget["unknown"] == 1
+                    assert diagnostics.workflow["unknown_remote_execution"] is activity_timed_out
+                    assert not diagnostics.workflow["quiescent"]
                     await engine.reconcile(
                         run_id,
                         original["id"],
@@ -167,6 +235,8 @@ def test_temporal_mcp_managed_forms_survive_worker_replacement(tmp_path, mode):
                         command_id="confirm",
                     )
                     status = await engine.drive(run_id, wait_seconds=20)
+                    diagnostics = await engine.diagnostics(run_id)
+                    assert diagnostics.workflow["quiescent"] is not activity_timed_out
                 assert status.state == "succeeded" and status.result == "done", status
                 action = next(a for a in status.actions if a["kind"] == "tool")
                 assert (action["id"], action["effect_key"]) == (
@@ -198,5 +268,5 @@ def test_temporal_mcp_managed_forms_survive_worker_replacement(tmp_path, mode):
             finally:
                 await assembly.aclose(wait_timeout=30)
 
-    with peer(tmp_path, mode) as url:
+    with peer(tmp_path, "write" if mode == "initial-denied" else mode) as url:
         asyncio.run(run(url))

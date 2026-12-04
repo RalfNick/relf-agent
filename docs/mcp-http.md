@@ -186,8 +186,11 @@ Run、`pending_id` 与 `target_digest` 调用 `await engine.send_input(...)`。
 业务最终回执仍进入原 EffectJournal。续传已派发但响应丢失时，等待效果核验。
 
 待答期间，同 Scope 的同工具同参数写入仍由 PostgreSQL 日志拦截。取消写入等待会
-结束表单并保留原核验义务。表单续传令牌保存在 Activity 的 History 中，不出现在
-公共待答表单和 Action 结果中。请沿用既有 Temporal History 的访问控制和保留策略。
+结束表单并保留原核验义务。新 Run 的 History 分别记录派发许可、可知的处理结束状态
+和业务效果。首轮确定未获准派发时释放原额度。续传响应丢失时，原 Activity 返回的结束
+证据与业务核验分别处理，实际超时仍需要核对执行状态。旧 History 沿用原回放规则。
+表单续传令牌保存在 Activity 的 History 中，公共待答表单和 Action 结果只包含其对应的
+交互和结果证据。请沿用既有 Temporal History 的访问控制和保留策略。
 
 ## 订阅工具与资源目录变更
 

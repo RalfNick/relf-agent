@@ -14,6 +14,7 @@ PROTOCOL = "mcp_form_protocol"
 ROUND = "mcp_form_round"
 PENDING = "mcp_form_pending_id"
 ADMIT = "admit_mcp_form_round"
+ENDED_INVOCATION = "mcp_form_ended_invocation"
 
 CLOSED = {"succeeded", "failed", "cancelled", "cancelling"}
 
@@ -102,6 +103,36 @@ def admit(state, payload):
     intent["invocation"] = payload["invocation"]
     state._emit("mcp_form_round_admitted", {"action_id": action_id})
     return {"allowed": True}
+
+
+def accept_round_failure(state, action, request, code, *, response=None):
+    action_id = action["id"]
+    intent = state.mcp_form_intents.get(action_id)
+    if (
+        state.active_action != action_id
+        or action["status"] != "executing"
+        or intent is None
+        or intent["digest"] != digest(request)
+    ):
+        return False
+    invocation = intent["invocation"]
+    if request[ROUND]["number"] == 0 and invocation is None:
+        # Starting the journal or wire call requires a grant from this History.
+        # Settlement clears the active intent before any delayed Update can claim it.
+        state.accept_failure(
+            action_id,
+            {"ok": False, "code": "mcp_form_not_started", "dispatched": False},
+            undispatched_usage={"dispatch": "mcp_form_not_started", "code": code},
+        )
+        return True
+    if (
+        response is not None
+        and invocation is not None
+        and response.get(ENDED_INVOCATION) == invocation
+    ):
+        state.operation_unknown(action_id, code, execution_stopped=True)
+        return True
+    return False
 
 
 def _record(state, action, checkpoint, ordinal):
@@ -206,5 +237,8 @@ def retire(state):
             state._settle(action, {"dispatch": "form_cancelled"})
             action["status"] = "cancelled"
         else:
-            state.operation_unknown(action["id"], "mcp_form_cancelled")
-            action.pop("execution_unconfirmed", None)
+            if getattr(state, "mcp_form_round_evidence", False):
+                state.operation_unknown(action["id"], "mcp_form_cancelled", execution_stopped=True)
+            else:
+                state.operation_unknown(action["id"], "mcp_form_cancelled")
+                action.pop("execution_unconfirmed", None)

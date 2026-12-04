@@ -288,6 +288,71 @@ def test_local_mcp_parked_write_blocks_same_arguments_until_effect_settles(tmp_p
         asyncio.run(run(url))
 
 
+@pytest.mark.parametrize("answered", [False, True])
+def test_local_mcp_sibling_approval_rejection_preserves_uncertain_write(tmp_path, answered):
+    async def run(url):
+        path = tmp_path / "execution.sqlite"
+        spec = r.GraphWorkflowSpec(
+            "parallel-write",
+            [
+                r.GraphNode("apply", tool="apply"),
+                r.GraphNode("sibling", tool="apply", input=r.Literal({"value": 8})),
+            ],
+            max_concurrency=2,
+        )
+        async with engine_at(path, url) as engine:
+            first = engine.submit(spec, {"value": 7}, command_id="first", budget=1).run_id
+            approvals = {
+                entry["arguments"]["value"]: entry for entry in (await engine.drive(first)).pending
+            }
+            engine.approve(
+                first, approvals[7]["action_id"], approvals[7]["digest"], command_id="approve"
+            )
+            parked = await engine.drive(first)
+            request = next(entry for entry in parked.pending if entry.get("kind") == "input")
+            assert request["source"]["action_id"] == approvals[7]["action_id"]
+            if answered:
+                assert (
+                    deliver(engine, first, request, answer("region"), "reply").apply_state
+                    == "applied"
+                )
+
+            engine.approve(
+                first,
+                approvals[8]["action_id"],
+                approvals[8]["digest"],
+                command_id="reject",
+                approved=False,
+            )
+            failed = engine.status(first)
+            assert failed.state == "failed" and failed.error == {"code": "approval_rejected"}
+            action = next(
+                item for item in failed.actions if item["id"] == approvals[7]["action_id"]
+            )
+            assert action["status"] == "outcome_unknown"
+            assert action["attempts"][0]["status"] == "unknown"
+            assert engine.store.budget(first) == {"limit": 1, "spent": 0, "held": 1}
+            record = engine.store.run(first)["workflow"]["nodes"]["apply"]["execution"][
+                "input_requests"
+            ][request["pending_id"]]
+            assert record["state"] == ("answered" if answered else "cancelled")
+
+        async with engine_at(path, url) as engine:
+            second = engine.submit(graph(), {"value": 7}, command_id="second", budget=1).run_id
+            blocked = await engine.drive(second)
+            assert blocked.state == "waiting_reconciliation"
+            assert blocked.error == {
+                "code": "prior_effect_unknown",
+                "run_id": first,
+                "action_id": action["id"],
+            }
+            assert blocked.actions[0]["attempts"] == []
+            assert len(operations(tmp_path)) == 1
+
+    with peer(tmp_path, "write") as url:
+        asyncio.run(run(url))
+
+
 async def drive_worker(path, url, run_id):
     async with engine_at(path, url) as engine:
         await engine.drive(run_id)

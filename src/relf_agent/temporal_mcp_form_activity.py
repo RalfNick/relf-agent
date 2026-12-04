@@ -4,7 +4,7 @@ import uuid
 
 from .errors import DefinitionMismatch, ValidationError
 from .mcp_form_checkpoint import MCPFormCheckpoint, form_policy_from_identity
-from .temporal_mcp_forms import ADMIT, PROTOCOL, ROUND, activity_id
+from .temporal_mcp_forms import ADMIT, ENDED_INVOCATION, PROTOCOL, ROUND, activity_id
 from .tool_sources import execute_mcp_form, mcp_form_config
 from .types import digest
 
@@ -15,6 +15,7 @@ async def execute(runtime, client, request, info, tree_guard):
     round_data = request[ROUND]
     continuing = round_data.get("number") != 0
     started, admission_requested = continuing, False
+    admitted_invocation = None
     try:
         await tree_guard(request)
         if (
@@ -56,6 +57,7 @@ async def execute(runtime, client, request, info, tree_guard):
         )
         if grant != {"allowed": True}:
             return {"ok": False, "code": "mcp_form_not_admitted", "dispatched": True}
+        admitted_invocation = invocation
         if continuing:
             observation = await runtime.journal.mcp_form_observation(envelope)
         else:
@@ -89,4 +91,5 @@ async def execute(runtime, client, request, info, tree_guard):
             "ok": False,
             "code": _code(exc, "tool_error"),
             "dispatched": started or admission_requested,
+            **({ENDED_INVOCATION: admitted_invocation} if admitted_invocation is not None else {}),
         }

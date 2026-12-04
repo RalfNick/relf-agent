@@ -10,7 +10,7 @@ from datetime import timedelta
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
-from temporalio.exceptions import ActivityError, ApplicationError
+from temporalio.exceptions import ActivityError, ApplicationError, TimeoutType
 from temporalio.exceptions import TimeoutError as ActivityTimeoutError
 
 with workflow.unsafe.imports_passed_through():
@@ -772,6 +772,8 @@ class TemporalRunWorkflow:
             self.state.tool_end_evidence_version = (
                 1 if workflow.patched("ralf-unowned-tool-end-evidence-v1") else 0
             )
+        if self.state.manifest.get(temporal_mcp_forms.PROTOCOL) == 1:
+            self.state.mcp_form_round_evidence = workflow.patched("ralf-mcp-form-round-evidence-v1")
         policy = self.state.manifest.get("execution_policy", {})
         if policy.get("run_timeout_seconds") is not None:
             asyncio.create_task(self._deadline(policy["run_timeout_seconds"]))
@@ -1041,6 +1043,16 @@ class TemporalRunWorkflow:
                 elif action["kind"] == "model":
                     self.state.accept_model(action["id"], response)
                 else:
+                    if (
+                        self.state.mcp_form_round_evidence
+                        and temporal_mcp_forms.ROUND in request
+                        and response.get("ok") is False
+                        and response.get("dispatched") is True
+                        and temporal_mcp_forms.accept_round_failure(
+                            self.state, action, request, response["code"], response=response
+                        )
+                    ):
+                        continue
                     self.state.accept_tool(action["id"], response)
             except ActivityError as exc:
                 complete_history_read = (
@@ -1109,6 +1121,16 @@ class TemporalRunWorkflow:
                     self.state.accept_model_adoption(
                         action["id"], {"ok": False, "code": "activity_outcome_unknown"}
                     )
+                elif (
+                    self.state.mcp_form_round_evidence
+                    and temporal_mcp_forms.ROUND in request
+                    and context_timeout
+                    and exc.cause.type == TimeoutType.SCHEDULE_TO_CLOSE
+                    and temporal_mcp_forms.accept_round_failure(
+                        self.state, action, request, "activity_outcome_unknown"
+                    )
+                ):
+                    continue
                 else:
                     if not temporal_node_capacity.fail_unadmitted(
                         self.state, action, "activity_outcome_unknown"

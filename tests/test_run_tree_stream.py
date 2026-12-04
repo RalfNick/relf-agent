@@ -126,6 +126,40 @@ def test_cancelling_pending_tree_read_keeps_execution_and_cursor(tmp_path):
     asyncio.run(run())
 
 
+def test_cancelling_after_tree_read_completion_replays_undelivered_child_link(
+    tmp_path, monkeypatch
+):
+    async def run():
+        async with open_local(tmp_path / "handoff.sqlite", Provider()) as runtime:
+            handle = await runtime.create_agent(definition()).submit("q", command_id="one")
+            await handle.wait(wait_timeout=5, terminal_only=True)
+            full = await collect(handle.stream_tree_updates(follow=False))
+            index = next(
+                i for i, row in enumerate(full) if row.event.source_kind == "child_submitted"
+            )
+            checkpoint, child_link = full[index - 1].cursor, full[index]
+            stream = handle.stream_tree_updates(after=checkpoint, follow=False)
+            read_next = stream._next
+
+            async def cancel_before_handoff():
+                row = await read_next()
+                # Queue cancellation before the shield can wake the consumer.
+                asyncio.get_running_loop().call_soon(reading.cancel)
+                return row
+
+            monkeypatch.setattr(stream, "_next", cancel_before_handoff)
+            async with aclosing(stream):
+                reading = asyncio.create_task(anext(stream))
+                with pytest.raises(asyncio.CancelledError):
+                    await reading
+            assert stream.cursor == checkpoint
+            resumed = await collect(handle.stream_tree_updates(after=stream.cursor, follow=False))
+            assert resumed[0] == child_link
+            assert {key(row) for row in resumed} == {key(row) for row in full[index:]}
+
+    asyncio.run(run())
+
+
 def test_parallel_tree_keeps_run_sequences_and_approval_authority(tmp_path):
     class ToolProvider(Provider):
         identity = {"kind": "tree-tool-fixture", "version": "1"}

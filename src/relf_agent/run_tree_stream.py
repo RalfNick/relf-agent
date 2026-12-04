@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, replace
 from .agent_run import RunRef
 from .errors import AuthorizationDenied, DefinitionMismatch, ValidationError
 from .event_stream import _TERMINAL, RunEventSubscription, _seconds
+from .run_supervisor import settled_run
 from .stream_updates import AgentStreamEvent
 from .types import canonical
 
@@ -247,22 +248,17 @@ class RunTreeSubscription:
             await self._attach(position)
         self._ready = True
 
-    async def _record(self, event):
+    async def _prepare(self, event):
         row = _advance(self._cursor, event, self._max_runs)
         if len(row.cursor.positions) > len(self._cursor.positions):
-            child = row.cursor.positions[-1]
-            await self._attach(child)
-            self._order.append(child.run_id)
-        self._cursor = row.cursor
-        self._positions = {position.run_id: position for position in row.cursor.positions}
-        self._emitted += 1
+            await self._attach(row.cursor.positions[-1])
         return row
 
     async def _terminal(self):
         for run_id in self._order:
             async with asyncio.timeout(self._timeout):
-                status = await self._event_source(self._refs[run_id]).status(run_id)
-            if status.state not in _TERMINAL:
+                details = await self._event_source(self._refs[run_id]).diagnostics(run_id)
+            if details.snapshot.state not in _TERMINAL or not settled_run(details):
                 return False
         return True
 
@@ -276,7 +272,7 @@ class RunTreeSubscription:
                 self._order.append(run_id)
                 event = await self._pull(run_id, self._positions[run_id].after)
                 if event is not None:
-                    return await self._record(event)
+                    return await self._prepare(event)
             if final_scan:
                 self._terminal_observed = True
                 raise StopAsyncIteration
@@ -291,7 +287,7 @@ class RunTreeSubscription:
                     continue  # Deliver committed events before exposing a control.
             if not self._follow and not self._check_terminal_on_idle:
                 raise StopAsyncIteration
-            # Re-read after terminal status to catch the original final commit.
+            # Re-read after settlement to catch the original final commits.
             final_scan = await self._terminal()
             if not final_scan:
                 if not self._follow:
@@ -310,7 +306,16 @@ class RunTreeSubscription:
             raise ValidationError("Run tree observer allows one consumer")
         task = self._read = asyncio.create_task(self._next(), name="relf:run-tree-read")
         try:
-            return await asyncio.shield(task)
+            row = await asyncio.shield(task)
+            if self._closed:
+                raise StopAsyncIteration
+            # The checkpoint covers only rows handed to the consumer.
+            if len(row.cursor.positions) > len(self._cursor.positions):
+                self._order.append(row.cursor.positions[-1].run_id)
+            self._cursor = row.cursor
+            self._positions = {position.run_id: position for position in row.cursor.positions}
+            self._emitted += 1
+            return row
         except asyncio.CancelledError:
             if self._closed and not asyncio.current_task().cancelling():
                 raise StopAsyncIteration from None
