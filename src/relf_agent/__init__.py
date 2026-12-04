@@ -565,7 +565,7 @@ from .workflow_state_reducer import (
     state_reducer_node,
 )
 
-__version__ = "0.1.0a8+alignment.20261204.91"
+__version__ = "0.1.0a8+alignment.20261204.92"
 from .binding_artifacts import ArtifactBindingResource, ArtifactView
 from .binding_sandbox import SandboxBindingResource
 from .docker_sandbox import DockerSandbox

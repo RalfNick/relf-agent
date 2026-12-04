@@ -27,6 +27,53 @@ def test_temporal_backend_exposes_explicit_async_network_controls():
         assert inspect.iscoroutinefunction(getattr(TemporalEngine, name)), name
 
 
+@pytest.mark.parametrize(
+    ("workflow_type", "expected"),
+    [
+        ("ralf.temporal.run.v1", "TemporalRunWorkflow"),
+        ("ralf.temporal.commands.v1", "TemporalCommandRegistryWorkflow"),
+        ("ralf.temporal.parent.v1", "TemporalParentWorkflow"),
+        ("ralf.temporal.graph-fork.v1", "TemporalGraphForkWorkflow"),
+        ("ralf.temporal.sessions.v1", "TemporalSessionWorkflow"),
+    ],
+)
+def test_replay_prepares_only_the_recorded_workflow_type(monkeypatch, workflow_type, expected):
+    pytest.importorskip("temporalio")
+    from temporalio.api.common.v1 import WorkflowType
+    from temporalio.api.history.v1 import HistoryEvent, WorkflowExecutionStartedEventAttributes
+    from temporalio.api.taskqueue.v1 import TaskQueue
+    from temporalio.client import WorkflowHistory
+
+    from relf_agent import temporal
+
+    history = WorkflowHistory(
+        "original-id",
+        [
+            HistoryEvent(
+                workflow_execution_started_event_attributes=WorkflowExecutionStartedEventAttributes(
+                    workflow_type=WorkflowType(name=workflow_type),
+                    task_queue=TaskQueue(name="original-queue"),
+                ),
+            ),
+        ],
+    )
+    observed = []
+
+    class Replayer:
+        def __init__(self, *, workflows, namespace, workflow_runner):
+            observed.append(([cls.__name__ for cls in workflows], namespace, workflow_runner))
+
+        async def replay_workflow(self, received):
+            assert received is history
+
+    monkeypatch.setattr("temporalio.worker.Replayer", Replayer)
+    monkeypatch.setattr(
+        temporal, "_workflow_runner", lambda *, replay_task_queue: replay_task_queue
+    )
+    asyncio.run(temporal.replay_temporal_history(history, namespace="original-namespace"))
+    assert observed == [([expected], "original-namespace", "original-queue")]
+
+
 def test_detach_copies_native_evidence_without_generic_deepcopy(monkeypatch):
     pytest.importorskip("temporalio")
     from relf_agent import temporal_state

@@ -23,12 +23,13 @@ Ubuntu 固定门禁待重验。
 
 ## 框架对齐本机试用
 
-本地审查修订候选使用 SDK `0.1.0a8+alignment.20261204.91` 和资料助手
-`0.1.0+alignment.20261204.91`。SDK sdist 内的资料助手源码和独立资料助手制品
+本地审查修订候选使用 SDK `0.1.0a8+alignment.20261204.92` 和资料助手
+`0.1.0+alignment.20261204.92`。SDK sdist 内的资料助手源码和独立资料助手制品
 使用同一精确 SDK 依赖。四份制品的 SHA-256 和源码提交见
 [固定门禁清单](../tools/unified_candidate_artifacts.json)。按
 [资料助手安装教程](../examples/local_documents/README.md#1-从空目录安装)
-校验同批制品，安装两个 wheel 后运行 `pip check`。Ubuntu 五组门禁待独立运行。
+校验同批制品，安装两个 wheel 后运行 `pip check`。修订候选待远端按原五组门禁复验。原 .91 的失败和超时按原制品归档。
+[原 .91 验收和本轮修订](../architecture/reviews/2026-12-04-ubuntu-91-follow-up.md)
 
 较早的 .59 SDK／资料助手配套包见[完整性清单](../architecture/reviews/2026-12-04-paired-local-delivery.md)。
 

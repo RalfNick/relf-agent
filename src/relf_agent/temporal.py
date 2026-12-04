@@ -1179,8 +1179,11 @@ async def replay_temporal_history(history, *, namespace=None):
     _sdk()
     from temporalio.worker import Replayer
 
+    from .temporal_graph_fork import WORKFLOW as GRAPH_FORK_WORKFLOW
     from .temporal_graph_fork_workflow import TemporalGraphForkWorkflow
+    from .temporal_parent_state import PARENT_WORKFLOW_NAME
     from .temporal_parent_workflow import TemporalParentWorkflow
+    from .temporal_session_state import SESSION_WORKFLOW
     from .temporal_session_workflow import TemporalSessionWorkflow
     from .temporal_workflow import TemporalCommandRegistryWorkflow, TemporalRunWorkflow
 
@@ -1188,20 +1191,24 @@ async def replay_temporal_history(history, *, namespace=None):
     if namespace is not None:
         text(namespace, "Original Temporal namespace")
         options["namespace"] = namespace
-    task_queue = (
-        history.events[0].workflow_execution_started_event_attributes.task_queue.name
-        if history.events
-        else None
+    known = {
+        WORKFLOW_NAME: TemporalRunWorkflow,
+        COMMAND_REGISTRY_NAME: TemporalCommandRegistryWorkflow,
+        PARENT_WORKFLOW_NAME: TemporalParentWorkflow,
+        GRAPH_FORK_WORKFLOW: TemporalGraphForkWorkflow,
+        SESSION_WORKFLOW: TemporalSessionWorkflow,
+    }
+    started = (
+        history.events[0].workflow_execution_started_event_attributes if history.events else None
     )
+    recorded = known.get(started.workflow_type.name) if started is not None else None
+    # Replay consumes one Workflow's History. Child commands and their recorded
+    # results are compared without preparing the children's Workflow implementations.
     await Replayer(
-        workflows=[
-            TemporalRunWorkflow,
-            TemporalCommandRegistryWorkflow,
-            TemporalParentWorkflow,
-            TemporalGraphForkWorkflow,
-            TemporalSessionWorkflow,
-        ],
-        workflow_runner=_workflow_runner(replay_task_queue=task_queue),
+        workflows=[recorded] if recorded is not None else list(known.values()),
+        workflow_runner=_workflow_runner(
+            replay_task_queue=started.task_queue.name if started is not None else None
+        ),
         **options,
     ).replay_workflow(history)
 

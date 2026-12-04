@@ -1234,6 +1234,7 @@ def test_actual_zero_cost_commit_manual_evidence_and_ack_do_not_replace_real_end
                     write.release.set,
                     lambda: setattr(journal, "block_ack", False),
                     lambda: setattr(fault, "block_end", False),
+                    lambda: setattr(fault, "block_release", False),
                 ]
             )
             async with system.worker(client=fault):
@@ -1275,7 +1276,7 @@ def test_actual_zero_cost_commit_manual_evidence_and_ack_do_not_replace_real_end
                 assert await asyncio.to_thread(write.ended.wait, 10)
                 if obligation == "effect-ack":
                     await asyncio.wait_for(journal.ack_attempted.wait(), 15)
-                    await _eventually(
+                    events = await _eventually(
                         lambda: system.engine.events(original.run_id),
                         lambda events: any(
                             event.kind == "effect_journal_ack_deferred" for event in events
@@ -1285,8 +1286,41 @@ def test_actual_zero_cost_commit_manual_evidence_and_ack_do_not_replace_real_end
                     assert deferred.workflow["deferred_evidence_acks"] == 1
                     await system.count(1)
                     assert (await system.closure(original.run_id))["seal"] is None
+                    fault.block_release = True
                     journal.block_ack = False
+                    cursor = events[-1].seq
                     await system.engine.drive(original.run_id, wait_seconds=0)
+
+                    async def observe_retirement():
+                        nonlocal cursor
+                        view = await system.engine.deployment_diagnostics()
+                        if view["counts"]["held_root_runs"] == 0:
+                            return True
+                        events = await system.engine.events(original.run_id, after=cursor)
+                        if not events:
+                            return False
+                        cursor = events[-1].seq
+                        if any(
+                            event.kind
+                            in {"effect_journal_ack_deferred", "deployment_retirement_deferred"}
+                            for event in events
+                        ):
+                            closure = await system.closure(original.run_id)
+                            if "deferred_acks" in closure["reasons"] or closure["seal"] is not None:
+                                # A finished business ACK and sealed Registry retirement
+                                # are separate. Recover only an observed deferred attempt.
+                                if closure["seal"] is not None and fault.release_attempted.is_set():
+                                    fault.block_release = False
+                                await system.engine.drive(original.run_id, wait_seconds=0)
+                        return False
+
+                    await _eventually(observe_retirement, bool)
+                    assert fault.release_attempted.is_set()
+                    assert any(
+                        event.kind == "effect_journal_acknowledged"
+                        and event.data["action_id"] == action["id"]
+                        for event in await system.engine.events(original.run_id)
+                    )
                 if obligation == "call-end-ack":
                     await asyncio.wait_for(fault.end_attempted.wait(), 15)
                     await system.count(1)

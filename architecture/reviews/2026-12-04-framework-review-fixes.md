@@ -4,7 +4,7 @@
 
 SDK 为 `0.1.0a8+alignment.20261204.91`，资料助手为 `0.1.0+alignment.20261204.91`。
 四份制品来自源码提交 `01fdc5bbcae20754822e21ea28b9fe7cde989ab0`，
-名称与 SHA-256 见[固定门禁清单](../../tools/unified_candidate_artifacts.json)。
+名称与 SHA-256 见[固定门禁清单](https://github.com/RalfNick/relf-agent/blob/1233a1e/tools/unified_candidate_artifacts.json)。
 SDK 的 621 个文件及资料助手的 8 个文件均与源码和 SDK sdist 中的对应内容一致。
 两个 sdist 重建的 wheel 与原 wheel 字节一致，从 SDK sdist 内嵌源码构建的资料助手 wheel
 也得到了相同结果。两套 Python 3.12 隔离安装均通过 `pip check`，两个 CLI 可以启动。
@@ -42,5 +42,5 @@ SDK 打包、发布门禁和私有取包测试通过 117 项。下表为 macOS A
 `waiting_reconciliation`，该定向用例在 `.91` 确认 `mcp_form_not_started`、零未知额度及结清。
 基线失败及完整日志保存在本机制品目录。该目录另有可机读的验收结果 `verification.json`。
 
-Ubuntu 的 Data、History、Deployment、Composition 和 Installed 五组待在远端对同包运行。
+该候选随后已在 Ubuntu 按原条件运行。结果见[.91 远端验收与修订](2026-12-04-ubuntu-91-follow-up.md)。
 本地私有草稿夹具已验证制品名、版本、来源提交和四个摘要。
