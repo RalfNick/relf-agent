@@ -100,6 +100,24 @@ def test_turn_receipt_and_busy_rejection_survive_restore():
     assert len(restored.turns(after=0, limit=10)) == 1
 
 
+def test_native_turn_shares_owned_publication_until_building_start_intent():
+    from relf_agent import CompleteModelHistory
+    from relf_agent.temporal_session_model_history import publication
+
+    state, _ = session(model_continuation=True, model_history=CompleteModelHistory(scope="session"))
+    owned = {"stream": [{"history": [{"role": "assistant", "content": "first reply"}]}]}
+    state.native_history = owned
+    assert submit(state)["apply_state"] == "applied"
+    active = state.active["request"]["session_native_history"]
+
+    assert active["published"] is owned
+    assert active["publication_digest"] == publication(active)
+    intent = state.start_intent()["request"]["session_native_history"]
+    intent["published"]["stream"].clear()
+    assert active["published"]["stream"] == owned["stream"]
+    assert len(owned["stream"]) == 1
+
+
 def nested_proof():
     from relf_agent import TeamSpec
     from relf_agent.temporal_parent_state import TemporalParentState

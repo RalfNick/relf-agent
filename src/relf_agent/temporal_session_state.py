@@ -586,7 +586,9 @@ class TemporalSessionState:
                         "turn_seq": seq,
                         "root_run_id": run_id,
                         "path": [],
-                        "published": detached(self.native_history),
+                        # Publication replaces the owned bundle. The start
+                        # intent detaches it before leaving this state.
+                        "published": self.native_history,
                     }
                     native["publication_digest"] = publication(native)
                     run_request["session_native_history"] = native

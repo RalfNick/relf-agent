@@ -383,7 +383,7 @@ jobs:
         if: matrix.shard == 'composition'
         run: |
           : "${RALF_TEST_NATIVE_REDIS_URL:?Native Session Redis is required}"
-          python -m pytest -v -W error --durations=20 tests/test_temporal_deepseek_thinking_service.py tests/test_temporal_responses_reasoning_service.py tests/test_temporal_session_model_history_service.py
+          python -m pytest -v -W error --durations=20 -p tests.temporal_ci_failure_log tests/test_temporal_deepseek_thinking_service.py tests/test_temporal_responses_reasoning_service.py tests/test_temporal_session_model_history_service.py
       - name: Actual parent completion Worker recovery and History replay
         if: matrix.shard == 'composition'
         run: python -m pytest -q -W error tests/test_temporal_parent_completion_service.py

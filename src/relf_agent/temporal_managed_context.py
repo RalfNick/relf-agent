@@ -701,6 +701,7 @@ def accept_stage(state, action_id, response):
                 "context_failed", {"action_id": action_id, "code": "context_artifact_unavailable"}
             )
     elif phase == "finalize":
+        step = state.step
         if (
             response.get("references") != stage["prepared"]["references"]
             or any(
@@ -715,49 +716,51 @@ def accept_stage(state, action_id, response):
                 )
             )
             or not isinstance(response.get("messages"), list)
-            or len(canonical(response["messages"])) > state.step["max_context_chars"]
+            or len(canonical(response["messages"])) > step["max_context_chars"]
         ):
             raise ValidationError("Invalid adopted context snapshot")
+        step_manifest = state.step_manifest
+        context_fields = state.session_context_fields()
         from .temporal_facts_state import validate_snapshot
 
-        validate_snapshot(response, state.step_manifest)
+        validate_snapshot(response, step_manifest)
         from .temporal_knowledge_state import validate_snapshot as validate_knowledge_snapshot
 
-        validate_knowledge_snapshot(response, state.step_manifest, state.scope)
+        validate_knowledge_snapshot(response, step_manifest, state.scope)
         from .temporal_session_state import validate_context_evidence
 
-        validate_context_evidence(response, {**state.request, **state.session_context_fields()})
+        validate_context_evidence(response, {**state.request, **context_fields})
         from .temporal_session_data_state import validate_snapshot as validate_session_snapshot
 
         validate_session_snapshot(
             response,
-            state.step_manifest,
+            step_manifest,
             {
                 "scope": state.scope,
                 "run_id": state.run_id,
                 "session_data_node": state.node,
-                "step": state.step,
-                **state.session_context_fields(),
+                "step": step,
+                **context_fields,
             },
         )
-        if state.step_manifest.get("model_history_protocol") == 2:
+        if step_manifest.get("model_history_protocol") == 2:
             from .session_model_history import validate_model_history_frame
             from .temporal_session_model_history import frame
 
             validate_model_history_frame(
                 frame(state),
                 response["messages"],
-                allow_tool_result_projection=state.step_manifest["model_history"]["identity"].get(
+                allow_tool_result_projection=step_manifest["model_history"]["identity"].get(
                     "allow_tool_result_projection", False
                 ),
             )
-        elif state.step_manifest.get("model_history_protocol") == 1:
+        elif step_manifest.get("model_history_protocol") == 1:
             from .model_history import validate_model_history
 
             validate_model_history(
                 state.messages,
                 response["messages"],
-                allow_tool_result_projection=state.step_manifest["model_history"]["identity"].get(
+                allow_tool_result_projection=step_manifest["model_history"]["identity"].get(
                     "allow_tool_result_projection", False
                 ),
             )
@@ -766,12 +769,12 @@ def accept_stage(state, action_id, response):
 
         validate_native_snapshot(
             response,
-            state.step_manifest,
+            step_manifest,
             {
                 **state.request,
                 "scope": state.scope,
                 "messages": state.messages,
-                **state.session_context_fields(),
+                **context_fields,
             },
         )
         state.context_snapshot = response

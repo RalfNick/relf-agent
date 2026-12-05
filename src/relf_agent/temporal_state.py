@@ -1384,49 +1384,52 @@ class TemporalRunState:
             self._emit("context_failed", {"action_id": action_id})
             return
         canonical(response)
+        step = self.step
         if (
             not isinstance(response.get("references"), list)
             or not isinstance(response.get("messages"), list)
-            or len(canonical(response["messages"])) > self.step["max_context_chars"]
+            or len(canonical(response["messages"])) > step["max_context_chars"]
         ):
             raise ValidationError("Invalid received model context")
-        validate_facts_snapshot(response, self.step_manifest)
-        validate_knowledge_snapshot(response, self.step_manifest, self.scope)
+        step_manifest = self.step_manifest
+        context_fields = self.session_context_fields()
+        validate_facts_snapshot(response, step_manifest)
+        validate_knowledge_snapshot(response, step_manifest, self.scope)
         from .temporal_session_state import validate_context_evidence
 
-        validate_context_evidence(response, {**self.request, **self.session_context_fields()})
+        validate_context_evidence(response, {**self.request, **context_fields})
         validate_session_snapshot(
             response,
-            self.step_manifest,
+            step_manifest,
             {
                 "scope": self.scope,
                 "run_id": self.run_id,
                 "session_data_node": self.node,
-                "step": self.step,
-                **self.session_context_fields(),
+                "step": step,
+                **context_fields,
             },
         )
         from .temporal_session_tree_reads import adopt
 
         adopt(self, response)
-        if self.step_manifest.get("model_history_protocol") == 2:
+        if step_manifest.get("model_history_protocol") == 2:
             from .session_model_history import validate_model_history_frame
             from .temporal_session_model_history import frame
 
             validate_model_history_frame(
                 frame(self),
                 response["messages"],
-                allow_tool_result_projection=self.step_manifest["model_history"]["identity"].get(
+                allow_tool_result_projection=step_manifest["model_history"]["identity"].get(
                     "allow_tool_result_projection", False
                 ),
             )
-        elif self.step_manifest.get("model_history_protocol") == 1:
+        elif step_manifest.get("model_history_protocol") == 1:
             from .model_history import validate_model_history
 
             validate_model_history(
                 self.messages,
                 response["messages"],
-                allow_tool_result_projection=self.step_manifest["model_history"]["identity"].get(
+                allow_tool_result_projection=step_manifest["model_history"]["identity"].get(
                     "allow_tool_result_projection", False
                 ),
             )
@@ -1434,7 +1437,7 @@ class TemporalRunState:
 
         validate_native_snapshot(
             response,
-            self.step_manifest,
+            step_manifest,
             {
                 **self.request,
                 "scope": self.scope,

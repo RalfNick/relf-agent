@@ -90,6 +90,24 @@ def observe(state, action, response):
     return method(action["id"], response)
 
 
+@pytest.mark.parametrize("phase,field_reads", [("context", 2), ("finalize", 1)])
+def test_context_adoption_reuses_projection_before_state_changes(monkeypatch, phase, field_reads):
+    state, action, request = state_for(phase)
+    state.admit_context_dispatch(admission(request))
+    original = TemporalRunState.session_context_fields
+    calls = []
+
+    def project(run):
+        calls.append(run.node)
+        return original(run)
+
+    monkeypatch.setattr(TemporalRunState, "session_context_fields", project)
+    observe(state, action, response_for(state, phase))
+
+    assert state.context_snapshot["ok"] is True
+    assert calls == [0] * field_reads
+
+
 @pytest.mark.parametrize("phase", ["context", "plan", "read", "verify", "finalize"])
 @pytest.mark.parametrize("end_first", [False, True])
 def test_original_read_requires_response_and_actual_end_in_either_order(phase, end_first):
