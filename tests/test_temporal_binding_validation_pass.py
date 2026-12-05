@@ -112,6 +112,24 @@ def test_default_binding_release_keeps_both_validation_passes():
     assert calls == 3
 
 
+def test_step_bindings_copy_the_selected_or_default_descriptor_without_rebuilding(monkeypatch):
+    from relf_agent import temporal_bindings as bindings
+
+    default = AgentBindingDescriptor().to_dict()
+    selected = AgentBindingDescriptor(provider=BindingSelection.ref("secondary", "1")).to_dict()
+    request = {"definition": {"kind": "sequence"}, "agent_bindings": {"sequence/steps/0": selected}}
+
+    def unexpected():
+        pytest.fail("Plain History rebuilt all default role bindings during a step read")
+
+    monkeypatch.setattr(bindings, "AgentBindingDescriptor", unexpected)
+    for node, expected in ((0, selected), (1, default)):
+        actual = bindings.step_descriptor(request, node)
+        assert actual == expected
+        actual["provider"]["mode"] = "disabled"
+        assert bindings.step_descriptor(request, node) == expected
+
+
 @pytest.mark.parametrize("where", ["request", "manifest", "selections", "descriptor"])
 def test_custom_dict_inputs_keep_the_original_observable_validation_path(where):
     observed = []

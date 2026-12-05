@@ -5,6 +5,7 @@ import copy
 import threading
 import time
 from dataclasses import FrozenInstanceError
+from types import SimpleNamespace
 
 import pytest
 
@@ -62,6 +63,20 @@ async def eventually(predicate, *, max_wait_seconds=3):
         if asyncio.get_running_loop().time() >= expires:
             pytest.fail("Original authority did not reach the expected deadline checkpoint")
         await asyncio.sleep(0.002)
+
+
+@pytest.fixture
+def advance_deadline_clock(monkeypatch):
+    from relf_agent import local_deadlines
+
+    now = time.time()
+
+    def advance(timestamp):
+        nonlocal now
+        now = timestamp
+
+    monkeypatch.setattr(local_deadlines, "time", SimpleNamespace(time=lambda: now))
+    return advance
 
 
 @pytest.mark.parametrize("field", ["run_timeout_seconds", "approval_timeout_seconds"])
@@ -480,7 +495,9 @@ def selected_definition(kind):
 
 
 @pytest.mark.parametrize("kind", ["sequence", "graph", "parallel", "team", "dynamic", "nested"])
-def test_original_parent_deadline_stops_successors_and_is_inherited(tmp_path, kind):
+def test_original_parent_deadline_stops_successors_and_is_inherited(
+    tmp_path, kind, advance_deadline_clock
+):
     async def scenario():
         started, release = asyncio.Event(), asyncio.Event()
 
@@ -506,6 +523,7 @@ def test_original_parent_deadline_stops_successors_and_is_inherited(tmp_path, ki
             root_expiry = engine.store.run(handle.run_id)["local_deadlines"]["run_expires_at"]
             task = asyncio.create_task(engine.drive(handle.run_id))
             await asyncio.wait_for(started.wait(), 2)
+            advance_deadline_clock(root_expiry)
             await eventually(lambda: engine.status(handle.run_id).error is not None)
             assert engine.status(handle.run_id).error["code"] == "deadline_exceeded"
             assert not task.done()
@@ -532,7 +550,9 @@ def test_original_parent_deadline_stops_successors_and_is_inherited(tmp_path, ki
     asyncio.run(scenario())
 
 
-def test_parallel_deadline_retains_both_active_branches_and_never_starts_join(tmp_path):
+def test_parallel_deadline_retains_both_active_branches_and_never_starts_join(
+    tmp_path, advance_deadline_clock
+):
     async def scenario():
         both_started, release = asyncio.Event(), asyncio.Event()
 
@@ -567,6 +587,8 @@ def test_parallel_deadline_retains_both_active_branches_and_never_starts_join(tm
             handle = engine.submit(definition, "task", command_id="s")
             task = asyncio.create_task(engine.drive(handle.run_id))
             await asyncio.wait_for(both_started.wait(), 2)
+            root_expiry = engine.store.run(handle.run_id)["local_deadlines"]["run_expires_at"]
+            advance_deadline_clock(root_expiry)
             await eventually(lambda: engine.status(handle.run_id).error is not None)
             assert engine.status(handle.run_id).state == "cancelling"
             assert engine.store.budget(handle.run_id)["held"] == 2
@@ -662,7 +684,9 @@ def test_composite_final_adoption_rechecks_after_a_synchronous_policy(tmp_path, 
         assert not any(event.kind == "run_succeeded" for event in engine.events(handle.run_id))
 
 
-def test_run_expiry_wins_when_approval_is_capped_to_the_same_absolute_time(tmp_path):
+def test_run_expiry_wins_when_approval_is_capped_to_the_same_absolute_time(
+    tmp_path, advance_deadline_clock
+):
     async def scenario():
         engine = make_engine(
             tmp_path / "same-time.sqlite",
@@ -682,6 +706,7 @@ def test_run_expiry_wins_when_approval_is_capped_to_the_same_absolute_time(tmp_p
                 run["actions"][-1]["approval_expires_at"]
                 == run["local_deadlines"]["run_expires_at"]
             )
+            advance_deadline_clock(run["local_deadlines"]["run_expires_at"])
             await eventually(lambda: engine.status(handle.run_id).state in {"failed", "cancelled"})
             snapshot = engine.status(handle.run_id)
             assert snapshot.state == "cancelled"

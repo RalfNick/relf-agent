@@ -30,6 +30,7 @@ ROLES = frozenset(
         "runner",
     }
 )
+_DEFAULT_STEP_BINDINGS = AgentBindingDescriptor()
 
 
 def key(role, selection):
@@ -82,7 +83,12 @@ def normalize_request(request, manifest=None):
 
 def step_descriptor(request, node):
     path = "agent" if request["definition"]["kind"] == "agent" else f"sequence/steps/{node}"
-    return detached(request.get("agent_bindings", {}).get(path, AgentBindingDescriptor().to_dict()))
+    selections = request.get("agent_bindings", {})
+    if type(selections) is dict:
+        if path in selections:
+            return detached(selections[path])
+        return _DEFAULT_STEP_BINDINGS.to_dict()
+    return detached(selections.get(path, AgentBindingDescriptor().to_dict()))
 
 
 def validate_descriptor(manifest, descriptor, scope=None):
