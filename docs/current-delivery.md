@@ -1,10 +1,17 @@
 # 当前本地交付
 
+## 0.1.0a20
+
+SDK 和资料助手均为 `0.1.0a20`。源码提交和四份原制品的 SHA-256 见
+[固定门禁清单](../tools/unified_candidate_artifacts.json)，验收按
+[发行说明](releases/0.1.0a20.md)的同包门禁执行。
+
 ## 0.1.0a19
 
-SDK 和资料助手均为 `0.1.0a19`。源码提交和四份原制品的 SHA-256 见
-[固定门禁清单](../tools/unified_candidate_artifacts.json)，验收按
-[发行说明](releases/0.1.0a19.md)的同包门禁执行。
+保留 a19 的[原清单](https://github.com/RalfNick/relf-agent/blob/cf1077260202d934e9dde7b05bd1aec98f4edff0/tools/unified_candidate_artifacts.json)
+和原制品。资料助手原包的导入版本常量偏差由原构建测试复现，现已纳入发行前核对。
+[原门禁](https://github.com/RalfNick/relf-agent/actions/runs/47511455030) ·
+[发行说明](releases/0.1.0a19.md)
 
 ## 0.1.0a18
 
