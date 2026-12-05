@@ -404,9 +404,9 @@ def test_original_journal_rejects_malformed_saved_authority(tmp_path, mutation):
 
 
 def test_policy_registry_requires_named_mapping_before_any_dispatch(tmp_path):
-    with pytest.raises(ValidationError):
+    with SQLiteStore(tmp_path / "mapping.sqlite") as store, pytest.raises(ValidationError):
         LocalEngine(
-            SQLiteStore(tmp_path / "mapping.sqlite"),
+            store,
             providers={"default": Provider()},
             tools=tools([]),
             parent_completion_policies=["business"],

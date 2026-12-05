@@ -5,6 +5,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -63,7 +64,7 @@ def evidence(directory, run_id):
             tuple(row)
             for row in store.conn.execute("SELECT id,digest,receipt FROM commands ORDER BY id")
         ]
-    with sqlite3.connect(directory / "sessions.sqlite") as connection:
+    with closing(sqlite3.connect(directory / "sessions.sqlite")) as connection, connection:
         counts = dict(connection.execute("SELECT kind,count FROM audit"))
         messages = list(
             connection.execute(

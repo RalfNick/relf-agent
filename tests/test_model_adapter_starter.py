@@ -6,6 +6,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -100,7 +101,7 @@ def test_same_business_data_has_four_modes_and_provider_only_replacements(tmp_pa
         assert actual["adapter_module"] == "agent_app.adapter"
         runs.append(actual["run_id"])
     assert len(set(runs)) == 4
-    with sqlite3.connect(project / ".ralf/business.sqlite") as connection:
+    with closing(sqlite3.connect(project / ".ralf/business.sqlite")) as connection, connection:
         assert connection.execute("SELECT count(*) FROM business_documents").fetchone()[0] == 1
     copied = (project / "agent_app/adapter.py").read_text()
     assert "relf_agent.model_adapter_contract_reference" not in copied
@@ -132,7 +133,7 @@ def test_observation_factory_never_opens_or_seeds_business_source(tmp_path):
     assert result.returncode == 1, result.stderr
     actual = json.loads(result.stdout)
     assert actual["state"] == "failed"
-    with sqlite3.connect(project / ".ralf/business.sqlite") as connection:
+    with closing(sqlite3.connect(project / ".ralf/business.sqlite")) as connection, connection:
         assert connection.execute("SELECT count(*) FROM business_documents").fetchone()[0] == 0
 
 
@@ -484,9 +485,9 @@ def test_actual_installed_app_process_windows_preserve_original_authority(tmp_pa
     refs = json.loads((project / "refs.json").read_text())
     marker = json.loads((project / "window.json").read_text())
     assert marker["pid"] == refs["pid"] == child.pid
-    with sqlite3.connect(project / ".ralf/business.sqlite") as connection:
+    with closing(sqlite3.connect(project / ".ralf/business.sqlite")) as connection, connection:
         before_calls = connection.execute("SELECT count(*) FROM supplier_requests").fetchone()[0]
-    with sqlite3.connect(project / ".ralf/runs.sqlite") as connection:
+    with closing(sqlite3.connect(project / ".ralf/runs.sqlite")) as connection, connection:
         before_record = json.loads(
             connection.execute("SELECT data FROM runs WHERE id=?", (refs["run_id"],)).fetchone()[0]
         )
@@ -535,12 +536,12 @@ asyncio.run(run())
     assert resumed.returncode == 0, resumed.stderr + resumed.stdout
     result = json.loads(resumed.stdout)
     assert result["run_id"] == refs["run_id"]
-    with sqlite3.connect(project / ".ralf/business.sqlite") as connection:
+    with closing(sqlite3.connect(project / ".ralf/business.sqlite")) as connection, connection:
         after_calls = connection.execute("SELECT count(*) FROM supplier_requests").fetchone()[0]
         write_count = connection.execute("SELECT count(*) FROM business_effects").fetchone()[0]
     assert after_calls == before_calls + int(window == "approved-effect")
     assert write_count == int(window == "approved-effect")
-    with sqlite3.connect(project / ".ralf/runs.sqlite") as connection:
+    with closing(sqlite3.connect(project / ".ralf/runs.sqlite")) as connection, connection:
         after_record = json.loads(
             connection.execute("SELECT data FROM runs WHERE id=?", (refs["run_id"],)).fetchone()[0]
         )

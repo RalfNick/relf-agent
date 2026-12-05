@@ -4,6 +4,7 @@ import asyncio
 import importlib
 import os
 import sqlite3
+from contextlib import closing
 
 import pytest
 
@@ -142,7 +143,7 @@ def test_pinned_supplier_rejects_physical_and_dataset_replacement(tmp_path):
     api = reference()
     source = api.ReferenceModelSource(tmp_path / "supplier.sqlite")
     try:
-        with sqlite3.connect(source.path) as connection:
+        with closing(sqlite3.connect(source.path)) as connection, connection:
             connection.execute("UPDATE model_resource SET dataset_id='changed'")
         with pytest.raises(DefinitionMismatch):
             source.record_request([], [])
@@ -156,7 +157,7 @@ def test_actual_business_task_selects_incident_instead_of_fixed_fixture_prompt(t
         source = api.ReferenceModelSource(tmp_path / "supplier.sqlite")
         try:
             source.seed()
-            with sqlite3.connect(source.path) as connection:
+            with closing(sqlite3.connect(source.path)) as connection, connection:
                 connection.execute(
                     "INSERT INTO business_documents VALUES ('default','local-owner','database','Read the actual database runbook.','business://runbooks/database',1)"
                 )
@@ -204,7 +205,7 @@ def test_original_run_rejects_actual_receipt_for_a_different_requested_incident(
         api = reference()
         source = api.ReferenceModelSource(tmp_path / "supplier.sqlite")
         source.seed()
-        with sqlite3.connect(source.path) as connection:
+        with closing(sqlite3.connect(source.path)) as connection, connection:
             connection.execute(
                 "INSERT INTO business_documents VALUES ('default','local-owner','database','Read the actual database runbook.','business://runbooks/database',1)"
             )
@@ -276,7 +277,7 @@ def test_original_parent_rejects_consistent_child_receipts_for_a_different_paren
         api = reference()
         source = api.ReferenceModelSource(tmp_path / "supplier.sqlite")
         source.seed()
-        with sqlite3.connect(source.path) as connection:
+        with closing(sqlite3.connect(source.path)) as connection, connection:
             connection.execute(
                 "INSERT INTO business_documents VALUES ('default','local-owner','database','Read the actual database runbook.','business://runbooks/database',1)"
             )
@@ -363,7 +364,7 @@ def test_original_run_accepts_requested_incident_in_object_string_and_child_wrap
         api = reference()
         source = api.ReferenceModelSource(tmp_path / "supplier.sqlite")
         source.seed()
-        with sqlite3.connect(source.path) as connection:
+        with closing(sqlite3.connect(source.path)) as connection, connection:
             connection.execute(
                 "INSERT INTO business_documents VALUES ('default','local-owner','database','Read the actual database runbook.','business://runbooks/database',1)"
             )

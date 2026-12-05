@@ -1,6 +1,7 @@
 import asyncio
 import dataclasses
 import importlib
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -397,7 +398,7 @@ def test_cancelled_managed_setup_retains_and_cancels_already_admitted_original_r
         import json
         import sqlite3
 
-        with sqlite3.connect(tmp_path / "consumer.sqlite") as connection:
+        with closing(sqlite3.connect(tmp_path / "consumer.sqlite")) as connection, connection:
             rows = list(connection.execute("SELECT data FROM runs"))
         assert len(rows) == 1
         original_run = json.loads(rows[0][0])
@@ -772,7 +773,7 @@ def test_valid_maximum_namespace_runs_original_consumers_and_pipeline_command(ca
     assert (result.status, result.code) == ("passed", "verified"), result.to_dict()
     source = changed.prepared.resources[0].resource
     assert source._closed and result.observations["cleanup_complete"]
-    with sqlite3.connect(source.path) as connection:
+    with closing(sqlite3.connect(source.path)) as connection, connection:
         rows = list(connection.execute("SELECT namespace,key,version FROM facts"))
     assert all(len(namespace) <= 128 for namespace, _, _ in rows)
     if case_id == "F14":
@@ -873,14 +874,14 @@ def test_cancellation_during_real_read_calibration_retains_admitted_run_and_seed
             await task
         source = changed.prepared.resources[0].resource
         assert source._closed
-        with sqlite3.connect(source.path) as connection:
+        with closing(sqlite3.connect(source.path)) as connection, connection:
             assert (
                 connection.execute(
                     "SELECT count(*) FROM facts WHERE key='await-expiry'"
                 ).fetchone()[0]
                 == 0
             )
-        with sqlite3.connect(tmp_path / "consumer.sqlite") as connection:
+        with closing(sqlite3.connect(tmp_path / "consumer.sqlite")) as connection, connection:
             rows = list(connection.execute("SELECT data FROM runs"))
         assert len(rows) == 1
         original = json.loads(rows[0][0])
@@ -994,7 +995,7 @@ def test_derived_pipeline_namespace_retains_nonwhitespace_at_valid_bound(tmp_pat
     assert (result.status, result.code) == ("passed", "verified"), result.to_dict()
     source = changed.prepared.resources[0].resource
     assert source._closed
-    with sqlite3.connect(source.path) as connection:
+    with closing(sqlite3.connect(source.path)) as connection, connection:
         namespaces = [row[0] for row in connection.execute("SELECT DISTINCT namespace FROM facts")]
     assert len(namespaces) == 2
     assert all(namespace.strip() and len(namespace) <= 128 for namespace in namespaces)

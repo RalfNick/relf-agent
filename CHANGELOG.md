@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a17
+
+- 复用模型派发的原 JSON，避免反复序列化和复制长 Session 证据。
+- 显式关闭安装回归夹具的 SQLite 连接，保留原事务和断言。[发行说明](docs/releases/0.1.0a17.md)
+
 ## 0.1.0a16
 
 - 在测试 Worker 退出前等待 Context 结束回执，并在已完成前置 Turn 后验证 Local Session 端口。

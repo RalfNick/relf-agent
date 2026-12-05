@@ -5,6 +5,7 @@ import importlib
 import inspect
 import os
 import sqlite3
+from contextlib import closing
 from dataclasses import asdict
 
 import pytest
@@ -68,7 +69,7 @@ def test_fixture_independently_isolates_both_scope_fields_across_eight_real_addr
                 )
                 assert receipt["scope"] == asdict(address.scope)
                 assert receipt["receipt"] == {"revision": 1, "message": message}
-            with sqlite3.connect(session.store.source.path) as connection:
+            with closing(sqlite3.connect(session.store.source.path)) as connection, connection:
                 rows = list(
                     connection.execute("SELECT workspace,principal,address FROM session_messages")
                 )
@@ -170,7 +171,7 @@ def test_live_same_path_database_replacement_is_refused_and_close_never_writes_r
     other_identity = api.ReferenceSQLiteReceiptSessionStore(alternate).backend_id
     alternate.close()
     os.replace(alternate.path, path)
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         before = list(connection.execute("SELECT kind,count FROM audit"))
     try:
         with pytest.raises(DefinitionMismatch):
@@ -185,7 +186,7 @@ def test_live_same_path_database_replacement_is_refused_and_close_never_writes_r
     assert source._closed and source._file_descriptor is None
     with pytest.raises(OSError):
         os.fstat(descriptor)
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         assert list(connection.execute("SELECT kind,count FROM audit")) == before
     reopened = api.ReferenceSessionSource(path)
     try:

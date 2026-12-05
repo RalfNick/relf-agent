@@ -146,6 +146,28 @@ def test_continuation_opt_in_publishes_joint_manifest_without_forcing_other_feat
     assert state.state == "queued"
 
 
+@pytest.mark.parametrize("wire_round_trip", [False, True])
+def test_model_dispatch_retains_independent_wire_value(monkeypatch, wire_round_trip):
+    from relf_agent import temporal_state
+
+    _, state, _ = setup()
+    if wire_round_trip:
+        state.request = json.loads(json.dumps(state.request))
+    detached = temporal_state.detached
+
+    def verify_copy(value):
+        if isinstance(value, dict) and {"runtime_manifest", "step", "messages"} <= value.keys():
+            pytest.fail("Completed model dispatch was copied after its wire value was available")
+        return detached(value)
+
+    monkeypatch.setattr(temporal_state, "detached", verify_copy)
+    action, request = state.next_operation()
+    assert action["dispatch_request_digest"] == digest(request)
+    assert action["dispatch_request"] == request
+    request["messages"][0]["content"] = "changed after dispatch"
+    assert action["dispatch_request"]["messages"][0]["content"] == "Calculate"
+
+
 def test_default_false_has_original_release_and_profile_payload():
     provider, tools = SignedProvider(), ToolRegistry()
     old = TemporalRuntime(providers={"default": provider}, tools=tools)

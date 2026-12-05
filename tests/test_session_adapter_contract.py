@@ -4,6 +4,7 @@ import importlib
 import json
 import os
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -559,7 +560,7 @@ def test_cancelled_admitted_turn_setup_cancels_that_run_before_any_model_drive(t
         assert source._closed and source._file_descriptor is None
         with pytest.raises(OSError):
             os.fstat(descriptor)
-        with sqlite3.connect(tmp_path / "consumer.sqlite") as connection:
+        with closing(sqlite3.connect(tmp_path / "consumer.sqlite")) as connection, connection:
             runs = [json.loads(row[0]) for row in connection.execute("SELECT data FROM runs")]
         assert len(runs) == 1
         assert runs[0]["state"] == "cancelled" and runs[0]["actions"] == []

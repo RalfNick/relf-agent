@@ -141,6 +141,8 @@ def test_actual_artifact_member_targets_approval_restart_replay(tmp_path, kind, 
                                 await engine.diagnostics(handle.run_id),
                             )
                             await asyncio.sleep(0.05)
+                        if done.state != "succeeded":
+                            print("Artifact parent terminal error", handle.run_id, done.error)
                         assert done.state == "succeeded", done
                         runs = [handle.run_id]
                         verified = []

@@ -5,6 +5,8 @@ and terminal decisions are replayed exclusively from Temporal History.
 """
 
 import copy
+import hashlib
+import json
 
 from jsonschema import Draft202012Validator
 
@@ -1341,20 +1343,32 @@ class TemporalRunState:
             or self.request.get("session_root_snapshot") is not None
         ):
             request.update(context=detached(self.context_snapshot), scope=self.scope)
-        if (
+        admit_dispatch = (
             self.manifest["kernel"] == "temporal-3"
             or self.manifest.get("dispatch_admission") == "history-1"
             or step_manifest.get("managed_context", {}).get("dispatch_admission") == "history-1"
-        ):
+        )
+        if admit_dispatch:
             request.update(
                 run_id=self.run_id,
                 action_id=action["id"],
                 release_digest=self.release_digest,
                 scope=self.scope,
             )
-            action["dispatch_request_digest"] = digest(request)
         if self.manifest.get("model_continuation_protocol") == 1:
-            action["dispatch_request"] = detached(request)
+            # Both the digest and the independently retained request describe
+            # the same JSON sent over the Activity boundary.
+            encoded = canonical(request).encode()
+            retained = json.loads(encoded)
+            if retained != request:
+                # Direct state callers may still supply Python tuples before
+                # the SDK's JSON conversion. Preserve their exact values.
+                retained = _copy_json_tree(request, {})
+            action["dispatch_request"] = retained
+            if admit_dispatch:
+                action["dispatch_request_digest"] = hashlib.sha256(encoded).hexdigest()
+        elif admit_dispatch:
+            action["dispatch_request_digest"] = digest(request)
         return action, request
 
     def session_context_fields(self):

@@ -3,6 +3,7 @@
 import asyncio
 import copy
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -250,7 +251,7 @@ def test_unknown_cli_response_restarts_with_original_effect_key_and_one_write(tm
             else:
                 assert done.state == "waiting_reconciliation"
             assert runtime.submit(flow, {"value": 9}, command_id="same") == handle
-        with sqlite3.connect(tmp_path / "business.sqlite") as connection:
+        with closing(sqlite3.connect(tmp_path / "business.sqlite")) as connection, connection:
             rows = connection.execute("SELECT effect_key FROM effects").fetchall()
         assert len(rows) == 1
         if effect == "idempotent_write":

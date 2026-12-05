@@ -6,6 +6,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -133,13 +134,13 @@ def test_same_application_alternates_core_and_managed_addresses_with_original_ow
         assert actual["audit"]["model_calls"] == actual["audit"]["save_count"] == 1
         observed.append(actual)
     assert len({actual["run_id"] for actual in observed}) == 4
-    with sqlite3.connect(project / ".ralf/runs.sqlite") as connection:
+    with closing(sqlite3.connect(project / ".ralf/runs.sqlite")) as connection, connection:
         runs = [json.loads(row[0]) for row in connection.execute("SELECT data FROM runs")]
     assert {run["session_id"] for run in runs if "session_turn" not in run} == {"example-core"}
     assert {
         run["session_turn"]["session"]["key"]["session_id"] for run in runs if "session_turn" in run
     } == {"example"}
-    with sqlite3.connect(project / ".ralf/sessions.sqlite") as connection:
+    with closing(sqlite3.connect(project / ".ralf/sessions.sqlite")) as connection, connection:
         streams = dict(connection.execute("SELECT address,revision FROM session_streams"))
         assert streams == {"example-core": 3, "example": 3}
         assert connection.execute("SELECT count(*) FROM session_resource").fetchone()[0] == 1

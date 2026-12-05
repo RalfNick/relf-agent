@@ -5,6 +5,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -64,7 +65,7 @@ def evidence(project, run_id):
         reservations = [
             dict(row) for row in store.conn.execute("SELECT * FROM reservations ORDER BY rowid")
         ]
-    with sqlite3.connect(project / ".ralf/facts.sqlite") as connection:
+    with closing(sqlite3.connect(project / ".ralf/facts.sqlite")) as connection, connection:
         counts = dict(connection.execute("SELECT kind,count FROM audit"))
         facts = list(
             connection.execute(
