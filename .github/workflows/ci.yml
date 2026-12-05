@@ -1,4 +1,4 @@
-name: a20 Native Session diagnostic
+name: a20 retirement History diagnostic
 
 on:
   workflow_dispatch:
@@ -13,13 +13,9 @@ permissions:
 
 jobs:
   artifact-diagnostic:
-    name: a20 Session / ${{ matrix.selection }}
+    name: a20 installed retention History
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        selection: [sqlite, sqlite-repeat, memory]
     services:
       redis:
         image: redis:7@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738
@@ -76,20 +72,23 @@ jobs:
           python -m tests.temporal_service_runner --state-dir "$RUNNER_TEMP/ralf-temporal" > "$RUNNER_TEMP/ralf-temporal.log" 2>&1 &
           timeout 120 bash -c 'until test -s "$RUNNER_TEMP/ralf-temporal/address"; do sleep 1; done'
           echo "RALF_TEST_TEMPORAL_ADDRESS=$(cat "$RUNNER_TEMP/ralf-temporal/address")" >> "$GITHUB_ENV"
-      - name: Run the same capacity case with pre-dispatch diagnostics
-        env:
-          SELECTION: ${{ matrix.selection }}
+      - name: Reproduce the History snapshot race and verify its corrected observation
         run: |
-          cp .github/scripts/relf_capacity_trace.py "$RUNNER_TEMP/relf_capacity_trace.py"
+          cp .github/scripts/relf_retention_delay.py "$RUNNER_TEMP/"
+          cp .github/scripts/await-retirement-receipt.patch "$RUNNER_TEMP/"
           cp -R tests "$RUNNER_TEMP/tests"
           cd "$RUNNER_TEMP"
           python -c 'from importlib.metadata import version; import relf_agent; assert relf_agent.__version__ == "0.1.0a20"; assert version("temporalio") == "1.37.0"'
-          case "$SELECTION" in
-            sqlite|sqlite-repeat) backend=True ;;
-            memory) backend=False ;;
-            *) exit 1 ;;
-          esac
-          PYTHONPATH="$RUNNER_TEMP" python -m pytest -v -W error -p no:cacheprovider -c /dev/null             -p relf_capacity_trace -p tests.temporal_ci_failure_log             "tests/test_temporal_session_model_history_service.py::test_actual_full_native_stream_rejects_129th_model_and_releases_session[$backend]"
+          export PYTHONPATH="$RUNNER_TEMP"
+          suite=tests/test_temporal_retention_service.py
+          baseline=0
+          python -m pytest -v -W error -p no:cacheprovider -c /dev/null -p relf_retention_delay "$suite::test_actual_seal_gates_compaction_and_original_sdk_cold_receipts[agent]" > "$RUNNER_TEMP/retention-original.log" 2>&1 || baseline=$?
+          cat "$RUNNER_TEMP/retention-original.log"
+          test "$baseline" = 1
+          grep -F 'RETIREMENT_RECEIPT_DELAY' "$RUNNER_TEMP/retention-original.log"
+          grep -F '.to_json() == history_before' "$RUNNER_TEMP/retention-original.log"
+          patch --batch -p1 < "$RUNNER_TEMP/await-retirement-receipt.patch"
+          python -m pytest -v -W error -p no:cacheprovider -c /dev/null -p relf_retention_delay "$suite"
       - name: Stop the task-owned Temporal Service
         if: always()
         run: |
