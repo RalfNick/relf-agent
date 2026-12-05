@@ -213,7 +213,7 @@ def source_paths():
     return {name: str(package / (name + ".py")) for name in inventory_fields()["module_sources"]}
 
 
-def _source_digest(path):
+def _source_digest(path, *, directory_fd=None):
     """Hash a bounded original regular source without following a final alias."""
     import hashlib
     import os
@@ -223,9 +223,9 @@ def _source_digest(path):
     path = Path(path)
     fd = None
     try:
-        if str(path) != str(path.resolve(strict=True)):
+        if directory_fd is None and path != path.resolve(strict=True):
             raise DefinitionMismatch("CREATE supervision source alias changed")
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
         before = os.fstat(fd)
         if (
             not stat.S_ISREG(before.st_mode)
@@ -241,7 +241,7 @@ def _source_digest(path):
                 raise DefinitionMismatch("CREATE supervision source changed during read")
             state.update(chunk)
         after = os.fstat(fd)
-        current = path.lstat()
+        current = os.stat(path, dir_fd=directory_fd, follow_symlinks=False)
         for actual in (after, current):
             if any(
                 getattr(actual, key) != getattr(before, key)
@@ -259,7 +259,39 @@ def _source_digest(path):
 
 
 def source_inventory():
-    return {name: _source_digest(path) for name, path in source_paths().items()}
+    import os
+    from pathlib import Path
+
+    paths = {name: Path(path) for name, path in source_paths().items()}
+    if not paths:
+        return {}
+    directory = next(iter(paths.values())).parent
+    if any(path.parent != directory for path in paths.values()):
+        return {name: _source_digest(path) for name, path in paths.items()}
+
+    # Hold the verified common directory while every file is opened and
+    # hashed independently. A replacement at the original path invalidates
+    # the whole inventory.
+    directory_fd = None
+    try:
+        if directory != directory.resolve(strict=True):
+            raise DefinitionMismatch("CREATE supervision source alias changed")
+        directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        opened = os.fstat(directory_fd)
+        result = {
+            name: _source_digest(path.name, directory_fd=directory_fd)
+            for name, path in paths.items()
+        }
+        if directory != directory.resolve(strict=True) or not os.path.samestat(
+            opened, directory.lstat()
+        ):
+            raise DefinitionMismatch("CREATE supervision source directory changed")
+        return result
+    except OSError:
+        raise DefinitionMismatch("CREATE supervision source is unavailable") from None
+    finally:
+        if directory_fd is not None:
+            os.close(directory_fd)
 
 
 def check_source_inventory(required_sources):

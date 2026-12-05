@@ -41,7 +41,6 @@ def manifest_tools(engine, names):
     for name in names:
         handler = registered_coding_tool(engine.tools.get(name))
         if handler is not None:
-            handler.check()
             # Concrete physical pins are checked before model dispatch as well
             # as native work. Use class methods, never replaceable instance hooks.
             from .codex_runner import CodexCodingRunner
@@ -318,7 +317,6 @@ class LocalCodingAuthority:
         handler = registered_coding_tool(engine.tools.get(action["tool"]))
         if handler is None:
             raise AuthorizationDenied("The original ToolAction has no registered coding resource")
-        handler.check()
         check_action_runner(engine, run, action, handler)
         state = action.get("delegated_execution")
         if state is None or state.get("version") != 1 or len(action["attempts"]) != 1:
