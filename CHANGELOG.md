@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a18
+
+- 统一 Python、CLI 与发行元数据版本，提前执行安装入口核对。
+- 保留原业务窗口并关闭回环 HTTP 测试的 SQLite 连接。[发行说明](docs/releases/0.1.0a18.md)
+
 ## 0.1.0a17
 
 - 复用模型派发的原 JSON，避免反复序列化和复制长 Session 证据。

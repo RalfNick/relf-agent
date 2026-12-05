@@ -27,6 +27,11 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Install test dependencies including Temporal workflow contracts
         run: python -m pip install -e '.[dev,pdf,tokenizer,skills,temporal]'
+      - name: Verify package and command identity before full regression
+        run: >-
+          python -m pytest -q
+          tests/test_alpha3_release.py::test_current_metadata_and_installed_entry_version_agree
+          tests/test_managed_context_configuration.py::test_sdk_version_matches_package_declaration
       - run: python -m ruff check .
       - run: python -m ruff format --check .
       - run: python -m pytest -q
