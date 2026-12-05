@@ -68,3 +68,27 @@ def test_actual_namespace_guard_rejects_before_root_data_dispatch():
     client = SimpleNamespace(namespace="default", workflow_service=Service())
     with pytest.raises(DefinitionMismatch):
         asyncio.run(validate_tree_activity(client, request, workflow_id=state.run_id))
+
+
+def test_root_read_serializes_one_original_request_and_detaches_both_copies(monkeypatch):
+    from relf_agent import temporal_parent_session as root
+    from relf_agent.types import canonical, digest
+
+    state = original()
+    serialized = []
+    previous = root.canonical
+
+    def observe(value):
+        wire = previous(value)
+        serialized.append(wire)
+        return wire
+
+    monkeypatch.setattr(root, "canonical", observe)
+    action, request = state.next_session_operation()
+    assert serialized == [canonical(request)]
+    assert action["request_digest"] == digest(request)
+    assert request == state.root_read_request
+    request["runtime_manifest"]["session_data"]["namespace"] = "changed"
+    request["scope"]["principal"] = "changed"
+    assert digest(state.root_read_request) == action["request_digest"]
+    assert state.scope["principal"] != "changed"

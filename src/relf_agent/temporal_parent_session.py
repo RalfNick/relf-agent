@@ -1,5 +1,8 @@
 """Original Parent root snapshot and aggregate save gate; no extra executor."""
 
+import hashlib
+import json
+
 from .errors import DefinitionMismatch, RalfError, ValidationError
 from .temporal_session_data_state import validate_snapshot
 from .temporal_session_save_state import next_stage
@@ -53,22 +56,24 @@ def release_allowance(state):
 
 
 def _read_request(state):
+    from .session_types import SessionRef
+
     registration = state.manifest["session_data"]
     lineage = state.request["session_lineage"]
     return {
-        "runtime_manifest": detached(state.manifest),
+        "runtime_manifest": state.manifest,
         "scope": state.scope,
         "run_id": state.run_id,
         "release_digest": state.release_digest,
         "session_source": "root",
         "session_data_node": "root",
-        "session_lineage": detached(lineage),
+        "session_lineage": lineage,
         "session_declaration": {
-            "definition": detached(state.definition),
-            "agent_bindings": detached(state.request.get("agent_bindings", {})),
+            "definition": state.definition,
+            "agent_bindings": state.request.get("agent_bindings", {}),
         },
-        "query": detached(registration["query"]),
-        "address": lineage["root_turn"]["session_ref"]["key"]["session_id"],
+        "query": registration["query"],
+        "address": SessionRef.from_dict(lineage["root_turn"]["session_ref"]).key.storage_key,
     }
 
 
@@ -82,12 +87,7 @@ def next_operation(state):
         return operation
     if state.state in TERMINAL or state.root_context_ready:
         return None
-    from .session_types import SessionRef
-
     request = _read_request(state)
-    request["address"] = SessionRef.from_dict(
-        state.request["session_lineage"]["root_turn"]["session_ref"]
-    ).key.storage_key
     action = {
         "id": f"{state.run_id}:session-root-read:{len(state.actions)}",
         "kind": "session_root_read",
@@ -97,15 +97,18 @@ def next_operation(state):
         "attempts": [],
     }
     request.update(action_id=action["id"], phase=action["phase"])
-    action["request_digest"] = digest(request)
+    # Both copies and the receipt identity come from the same original JSON bytes.
+    encoded = canonical(request)
+    request_digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+    action["request_digest"] = request_digest
     state.actions.append(action)
     state.active_action, state.state = action["id"], "running"
-    state.root_read_request = detached(request)
+    state.root_read_request = json.loads(encoded)
     state._emit(
         "session_root_read_intent_recorded",
-        {"action_id": action["id"], "request_digest": digest(request)},
+        {"action_id": action["id"], "request_digest": request_digest},
     )
-    return action, request
+    return action, json.loads(encoded)
 
 
 def _settle_reader(state, action):

@@ -3,6 +3,7 @@
 import asyncio
 import os
 import uuid
+from contextlib import AsyncExitStack
 
 import pytest
 
@@ -52,7 +53,12 @@ def test_actual_read_protocol_two_turns_original_compositions_and_replay(tmp_pat
         )
         host = Runtime.from_temporal(engine)
         try:
-            async with build_temporal_worker(client, task_queue=queue, runtime=execution):
+            async with (
+                build_temporal_worker(client, task_queue=queue, runtime=execution),
+                AsyncExitStack() as cleanup,
+            ):
+                cleanup.push_async_callback(execution.close_session_execution, wait_timeout=3)
+                cleanup.push_async_callback(execution.close_context_execution, wait_timeout=3)
                 session = await host.open_session(definition(kind), "chat", command_id="open")
                 for index in (1, 2):
                     turn = await session.submit("question", command_id=f"turn-{index}", budget=64)
@@ -94,8 +100,6 @@ def test_actual_read_protocol_two_turns_original_compositions_and_replay(tmp_pat
                 )
                 assert await execution.wait_context_executions(wait_timeout=3)
         finally:
-            await execution.close_context_execution(wait_timeout=3)
-            await execution.close_session_execution(wait_timeout=3)
             await host.aclose()
             await engine.aclose()
             source.store.close()
