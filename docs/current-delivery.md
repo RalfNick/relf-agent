@@ -1,9 +1,14 @@
 # 当前本地交付
 
-## 0.1.0a10 发布候选
+## 0.1.0a11 发布候选
+
+SDK 和资料助手均为 `0.1.0a11`。本候选包含根读取请求序列化与关闭顺序修订。
+版本范围和验收方式见[发行说明](releases/0.1.0a11.md)。
+
+## 0.1.0a10 原候选
 
 SDK 和资料助手均为 `0.1.0a10`。本候选修复 a9 验收暴露的会话读取开销，并为 History
-分配两个并行作业。四份制品由 `46da108` 冻结，SHA-256 见[固定门禁清单](../tools/unified_candidate_artifacts.json)。
+分配两个并行作业。四份制品由 `46da108` 冻结，SHA-256 见[原固定门禁清单](https://github.com/RalfNick/relf-agent/blob/dcb5450951f891c24c73768209e379049a144f32/tools/unified_candidate_artifacts.json)。
 验收范围和兼容说明见[发行说明](releases/0.1.0a10.md)。
 
 ## 0.1.0a9 原候选
