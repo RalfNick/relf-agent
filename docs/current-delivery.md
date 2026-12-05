@@ -1,10 +1,17 @@
 # 当前本地交付
 
+## 0.1.0a16
+
+SDK 和资料助手均为 `0.1.0a16`。源码提交和四份原制品的 SHA-256 见
+[固定门禁清单](../tools/unified_candidate_artifacts.json)，验收按
+[发行说明](releases/0.1.0a16.md)的同包门禁执行。
+
 ## 0.1.0a15
 
-SDK 和资料助手均为 `0.1.0a15`。源码提交和四份原制品的 SHA-256 见
-[固定门禁清单](../tools/unified_candidate_artifacts.json)，验收按
-[发行说明](releases/0.1.0a15.md)的同包门禁执行。
+SDK 和资料助手均为 `0.1.0a15`。保留 [原清单](https://github.com/RalfNick/relf-agent/blob/c8130e9356033a0d5cc542c042e792bb75bc90e8/tools/unified_candidate_artifacts.json)
+和原制品。Installed 在测试 Worker 退出后等待 Context 结束回执失败。
+[原始验收](https://github.com/RalfNick/relf-agent/actions/runs/47504385873) ·
+[发行说明](releases/0.1.0a15.md)
 
 ## 0.1.0a14
 

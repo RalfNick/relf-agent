@@ -232,8 +232,8 @@ def test_actual_explicit_disabled_only_without_unused_artifact_resource(tmp_path
             r.AgentSpec("disabled", "Read", tools=["lookup"], max_context_chars=40000),
             r.AgentBindingDescriptor(artifacts=r.BindingSelection.disabled()),
         )
-        try:
-            async with build_temporal_worker(client, task_queue=queue, runtime=runtime):
+        async with build_temporal_worker(client, task_queue=queue, runtime=runtime):
+            try:
                 handle = await engine.submit(spec, "read", command_id="s", budget=32)
                 done = await engine.drive(handle.run_id)
                 assert done.state == "succeeded", done
@@ -244,9 +244,9 @@ def test_actual_explicit_disabled_only_without_unused_artifact_resource(tmp_path
                     await client.get_workflow_handle(handle.run_id).fetch_history(),
                     namespace=client.namespace,
                 )
-        finally:
-            await runtime.close_context_execution()
-            await engine.aclose()
-            original.close()
+            finally:
+                await runtime.close_context_execution()
+                await engine.aclose()
+                original.close()
 
     asyncio.run(asyncio.wait_for(run(), 90))

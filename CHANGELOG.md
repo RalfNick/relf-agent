@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a16
+
+- 在测试 Worker 退出前等待 Context 结束回执，并在已完成前置 Turn 后验证 Local Session 端口。
+- 原业务、回放和关闭断言沿用同一门禁。[发行说明](docs/releases/0.1.0a16.md)
+
 ## 0.1.0a15
 
 - 复用 Session 保存阶段已解析的成员配置，保留原快照、Action 和 History 契约。
