@@ -221,7 +221,7 @@ def test_alignment_candidate_requires_its_private_namespace(
         assert not (out / "candidate").exists()
 
 
-@pytest.mark.parametrize("version", ["9", "10", "11", "12"])
+@pytest.mark.parametrize("version", ["9", "10", "11", "12", "13"])
 @pytest.mark.parametrize(
     ("tag", "cli_name", "allowed"),
     [

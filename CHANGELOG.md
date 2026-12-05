@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a13
+
+- 收口 Temporal 子 Run 观察与 Session 保存的重复工作，修复断线恢复和 Python 3.13 安装验证的测试夹具。
+- 并行调度独立 Composition 检查，保留原测试用例、顺序和 45 分钟总门槛。详见[发行说明](docs/releases/0.1.0a13.md)。
+
 ## 0.1.0a12
 
 - 减少 Local Coding 的重复资源校验，以及 Temporal 上下文采纳和 Session 入队的重复复制。

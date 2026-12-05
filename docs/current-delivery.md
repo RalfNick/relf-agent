@@ -1,9 +1,15 @@
 # 当前本地交付
 
-## 0.1.0a12
+## 0.1.0a13
+
+SDK 和资料助手均为 `0.1.0a13`。源码提交和四份原制品的 SHA-256 见
+[固定门禁清单](../tools/unified_candidate_artifacts.json)，范围与验收见
+[发行说明](releases/0.1.0a13.md)。
+
+## 0.1.0a12 原候选
 
 SDK 和资料助手均为 `0.1.0a12`。本版包含 Local Coding 校验与 Temporal 上下文、
-Session 激活修订。源码提交和四份制品的 SHA-256 见[固定门禁清单](../tools/unified_candidate_artifacts.json)。
+Session 激活修订。源码提交和四份制品的 SHA-256 见[原固定门禁清单](https://github.com/RalfNick/relf-agent/blob/f04b7cf7b6b65eac4817d42315d3b8fea5a7b1a5/tools/unified_candidate_artifacts.json)。
 验收范围见[发行说明](releases/0.1.0a12.md)。
 
 ## 0.1.0a11 原候选
