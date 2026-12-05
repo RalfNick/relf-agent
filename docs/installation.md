@@ -2,11 +2,14 @@
 
 需要Python3.11+。默认本地SDK使用SQLite，不要求Redis、PostgreSQL、Temporal、Docker或模型凭据。完整能力、可选依赖及平台资格分别验收，见[当前支持](implementation-status.md)。
 
-## 当前本地候选
+## 从 GitHub 安装 a21
 
-请使用[当前交付入口](current-delivery.md)记录的精确 wheel、SHA256、安装命令和依赖说明。它包含已交付的流、连续应用、Local Tool 配置与本轮必要修复，不能用原 a8 或更早私有包替代；尚无新的索引安装资格。安装后按[首用教程](getting-started.md)和[连续教程](support-journey.md)操作。
+Python 3.11–3.13 可从 [a21 GitHub Release](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a21) 下载公开制品。
+[当前交付入口](current-delivery.md)提供带 SHA-256 的 SDK 安装命令、资料助手
+配套 wheel 和验收记录。安装后可继续[首用教程](getting-started.md)和
+[连续教程](support-journey.md)。
 
-以下是原 Alpha 的历史安装命令，仅适用于原包与原版本环境，不作为当前候选推荐。
+以下命令用于历史 Alpha 对应的旧环境与任务。
 
 ## 原 a8 源码或本地原包（历史）
 

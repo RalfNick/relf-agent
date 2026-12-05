@@ -1,46 +1,61 @@
-# PyPI 发布准备与人工核对
+# SDK PyPI 发布
 
-发行名`relf-agent`，展示名Relf-Agent，仓库`RalfNick/relf-agent`。当前独立候选为`0.1.0a8`，纳入 `ac92006` 及 `7e9fac1` 的CLI／Builder／路由失败清理与关闭重试修复；Python 导入 `relf_agent`、CLI `relf` 保持。实际状态见[a8清单](alpha8-validation-status.md)。本轮仅本地准备与提交，不推送、触发远端CI、配置账号或上传；后续外部操作需另行授权。原a5旧导入／CLI及原包见[a5历史流程](pypi-publishing-alpha5.md)，a4原验收仍见[a4历史流程](pypi-publishing-alpha4.md)，均不用于放行a8。
+[GitHub Alpha 0.1.0a21](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a21)
+已提供公开下载。PyPI 发布范围为 SDK `relf-agent`，资料助手通过同一
+GitHub Release 提供。当前公开安装命令、完整制品清单和验收记录见[当前交付](current-delivery.md)。
+
+## a21 原包与验收
+
+手动工作流为 [alpha21-pypi-publish.yml](../.github/workflows/alpha21-pypi-publish.yml)。
+它从 a21 标签提交 `2e6ede54c17b40787bcbc6d2104b6c1c27e05a35`
+读取冻结清单，使用 [CI 47515321691 的第 1 次运行](https://github.com/RalfNick/relf-agent/actions/runs/47515321691/attempts/1)。
+该次运行的 12 个作业覆盖 Ubuntu 五组远程契约及 Python 3.11–3.13 的完整回归和安装检查。
+
+预检确认标签、公开 Release、原 CI 和各作业都对应同一提交，再下载 SDK
+wheel 与 sdist。它复核两份文件的公开元数据、长度和 SHA-256，并运行
+`twine check --strict`。上传作业从本次工作流接收这两份原包，复核文件集合和摘要后
+使用 OIDC 发布。默认输入 `verify` 只运行预检。
 
 ## 需要维护者配置
 
-1. 在 PyPI 和 TestPyPI 分别准备账号、验证邮箱并启用 2FA，核对 `relf-agent` 项目创建／维护权限。GitHub 账号不能代替这两处权限；项目查询 404 也不保证名称可注册。
-2. 在两处账号的 Publishing 页面添加 pending Trusted Publisher（已有项目则在项目设置添加），字段如下。pending 配置不占有项目名称。
-3. 在 GitHub 仓库配置两个环境 `testpypi`、`pypi`，为正式环境设置维护者审批和允许发布的 ref。不要将 Token 写入仓库或聊天；本工作流使用 OIDC，不需要长期 PyPI Token。
+在 TestPyPI 和 PyPI 分别准备账号，完成邮箱验证与双重认证，并确认 `relf-agent`
+的项目创建或维护权限。
+首次发布添加 pending Trusted Publisher。已有项目则在项目设置的 Publishing 页面添加。
 
-| Publisher 字段 | TestPyPI | PyPI |
+| 字段 | TestPyPI | PyPI |
 | --- | --- | --- |
-| PyPI project name | `relf-agent` | `relf-agent` |
+| Project name | `relf-agent` | `relf-agent` |
 | Owner | `RalfNick` | `RalfNick` |
 | Repository | `relf-agent` | `relf-agent` |
-| Workflow filename | `alpha8-pypi-publish.yml` | `alpha8-pypi-publish.yml` |
+| Workflow filename | `alpha21-pypi-publish.yml` | `alpha21-pypi-publish.yml` |
 | Environment | `testpypi` | `pypi` |
 
-参见官方[首次 OIDC 发布](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)、[Publisher 字段](https://docs.pypi.org/trusted-publishers/adding-a-publisher/)、[2FA](https://docs.pypi.org/your-account/two-factor-authentication/)和[名称规则](https://docs.pypi.org/project-management/choosing-a-name/)。
+在 GitHub 仓库创建对应环境，限制发布分支为 `main`，并设置维护者审批。
+OIDC 所需的 `id-token: write` 只授予上传作业。
+[首次 OIDC 发布](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/) ·
+[Trusted Publisher 字段](https://docs.pypi.org/trusted-publishers/adding-a-publisher/)
 
-## 流程与当前执行位置
+## 执行顺序
 
-先核对a8精确制品SHA和支持矩阵。原a7流程与原包见[a7历史流程](pypi-publishing-alpha7.md)，不能放行a8。本流程只自动采纳所选原生AMD64报告，本地Mac与Linux ARM64另行取证；未验收范围不得写为通过。下列远端暂存、门禁、账号配置、TestPyPI／PyPI上传与公开安装均尚未执行，须后续获准。a4已完成的run与其原包资格不继承；新流程必须匹配a8的完整SHA、准确run／attempt和`relf-agent`元数据。
+1. 工作流进入 `main` 后，手动选择 `verify`，核对验收和输出摘要。
+2. 两处账号及对应环境就绪后，获准时手动选择 `testpypi`。审批后核对索引显示的
+   版本和两份 SHA-256，再从 TestPyPI 下载并安装精确版本。SDK 的运行依赖单独从正式
+   PyPI 安装，目标 SDK 从 TestPyPI 使用 `--no-deps` 安装。[TestPyPI 指南](https://packaging.python.org/en/latest/guides/using-testpypi/)
+3. TestPyPI 演练通过并取得正式发布授权后，手动选择 `pypi`。上传完成后，从
+   PyPI 匿名安装 `relf-agent==0.1.0a21`，复核两份文件摘要、`pip check`、
+   CLI 与导入版本，并复跑本地审批和恢复。保留发布回执，之后同步索引安装入口。
 
-1. 将两份原 a8 包暂存到本仓库未发布草稿，tag 必须以 `relf-alpha8-private-stage-` 开头，资产只能是原 wheel／sdist。不要创建正式发行 Tag 或公开该草稿。
-2. 手动运行 `alpha8-stage-candidate.yml`，输入草稿 Release ID。脚本只 GET 草稿资产，核对名称、长度和固定 SHA；`contents: write` 仅用于草稿可见性。暂存 artifact 名为 `relf-alpha8-original-candidate`。
-3. 在同一确定源码提交运行 `alpha8-release-gate.yml`，输入暂存 run ID。它以当前 dispatch 的不可变 `github.sha` checkout，使用 a8 外置 manifest 和原依赖锁，在原生 AMD64 串行运行三版 Python 的原 311 基础／16 恢复／两 starter，加独立9项中断清理、21项关闭所有权、13项CLI清理阶段；资源与原期限保持。上传全部成功／失败证据；只有全部通过才生成 `relf-alpha8-qualified-RUN_ID-ATTEMPT`。
-4. 核对实际门禁报告后，手动运行 `alpha8-pypi-publish.yml`，选择 `testpypi`，输入成功的门禁 run ID 和准确 attempt。发布工作流与门禁须同一 `github.sha`；后续改动后需重新运行门禁，不能拿分支名或旧报告替代。检查器还核对仓库 ID、来源工作流、event、成功状态、三版原生报告、实际资源、容器移除及全部工具／原包 SHA。
-5. TestPyPI 上传后，核对页面、名称、Alpha 版本、LICENSE／NOTICE 和文件 SHA；在源码目录外安装实际上传的版本并运行两条审批／恢复 starter、连续示例。依赖先从正式 PyPI 安装；TestPyPI 安装本包使用 `--no-deps`，不要依赖混合索引解析。
-6. TestPyPI 核对通过且获准正式发布后，使用相同门禁 run／attempt、同一提交和同两包，再手动选择 `pypi`。发布 job 先通过对应环境保护，只获得 job 级 `id-token: write`；它不 checkout SDK、不构建，只核对转交后的两份原包再交给固定提交的 PyPA Action。
-7. 正式上传后，从普通网络、无 GitHub 认证、源码外新环境执行 `python -m pip install 'relf-agent==0.1.0a8'`，检查 `pip check`、CLI／import 版本、两 starter 和连续示例。核对 PyPI JSON 中每份文件的 SHA，再更新安装指南和公开推荐。
-8. 保存远端报告及上传／安装回执，清理本批暂存草稿；保留原失败、a2／a3／a4 制品与新包摘要。GitHub a8 Release／Tag 如需创建，单独获准并固定准确源码，不移动 a2 Tag。
+## 本地预检
 
-TestPyPI 与 PyPI 互相独立，上传演练见[官方指南](https://packaging.python.org/en/latest/guides/using-testpypi/)。两处发布都必须仅上传已核对的两包，不使用包含历史数据库／日志的 `dist/*`。失败时先核对实际已存在文件；工作流不使用 `skip-existing` 隐藏上传冲突，也不自动覆盖或重建同版本包。
-
-## 本地复核
+在含 a21 标签提交的仓库中运行。为 `--output` 提供一个尚未存在的目录。
 
 ```bash
-python3.12 tools/release_preflight.py --manifest tools/release_gate_manifest.alpha8.json \
-  --wheel /ABS/relf_agent-0.1.0a8-py3-none-any.whl \
-  --sdist /ABS/relf_agent-0.1.0a8.tar.gz --output /ABS/new-a8-handoff
+python3.12 tools/check_alpha21_publication.py --output /tmp/relf-a21-sdk
 python -m twine check --strict \
-  /ABS/relf_agent-0.1.0a8-py3-none-any.whl /ABS/relf_agent-0.1.0a8.tar.gz
+  /tmp/relf-a21-sdk/relf_agent-0.1.0a21-py3-none-any.whl \
+  /tmp/relf-a21-sdk/relf_agent-0.1.0a21.tar.gz
 ```
 
-预检不运行平台门禁、不登录账号、不发布，`publication_ready=false` 不代签外部步骤。sdist 的构建输入 manifest 和最终外置 manifest 分开；复现只核对产品／元数据，不要求重建 ZIP 时间戳相同。SDK 版本号不授予旧 Worker／Schema 的额外兼容资格。
+历史版本见 [a8](pypi-publishing-alpha8.md)、
+[a7](pypi-publishing-alpha7.md)、[a6](pypi-publishing-alpha6.md)、
+[a5](pypi-publishing-alpha5.md) 和 [a4](pypi-publishing-alpha4.md) 的各自发布流程。

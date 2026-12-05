@@ -65,8 +65,8 @@
     },
     "installation": {
       "translations": {
-        "zh": "bebd963b08e07e263e5291a44f43c48fc02b1ea87236cee948fd36f5a97b3545",
-        "en": "14d4d96680682ad0911adf7fabbfa3a451fab4ad71dacd083b74c7683ba35cb4"
+        "zh": "e91e2747fb884bdf77f9f9f1b44f454cce24ed0f890fc147491829c4c3d80c6c",
+        "en": "760556a0ad6ea0cc4baa00939e26ccbbcfc68440534764f71f964f207f9c1db3"
       },
       "sources": {
         "docs/current-delivery.md": "59ca1a5c734b548ffe5751c07073b71ccd346ce074a2dc752eaee64aede6162c",
@@ -148,8 +148,8 @@
     },
     "quickstart": {
       "translations": {
-        "zh": "7bfbb0d27a12f6d269a7fe4521d293ec9f2b4d231f40f04d25bb90e1d3c6b086",
-        "en": "64ba4c8097ba30cdfeff32a6d632c13784c91abc85170bb42ec133db7aeeacd0"
+        "zh": "4394fdab6c87ec6aa4af6f4cb2ab684c329c88de791dde3eb84cfd91d9f3bac0",
+        "en": "e9372ccedf0c3605a3add798d6d88fb525e650e33ba97a8cee8442da698e1507"
       },
       "sources": {
         "docs/getting-started.md": "5d41b268cfca9c8524ccdab4de3bee88fd6f647201d4121e899b89744aae02e3",

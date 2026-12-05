@@ -1,10 +1,47 @@
-# 当前本地交付
+# 当前交付
 
 ## 0.1.0a21
 
-SDK 和资料助手均为 `0.1.0a21`。源码提交和四份原制品的 SHA-256 见
-[固定门禁清单](../tools/unified_candidate_artifacts.json)，验收按
-[发行说明](releases/0.1.0a21.md)的同包门禁执行。
+a21 已在 [GitHub Releases](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a21) 公开。SDK 与资料助手同为
+`0.1.0a21`，资料助手精确依赖配套 SDK。发布标签指向
+`2e6ede54c17b40787bcbc6d2104b6c1c27e05a35`，同一候选的
+[12 个验收作业](https://github.com/RalfNick/relf-agent/actions/runs/47515321691)全部通过。
+四份制品的 SHA-256 见[冻结清单](../tools/unified_candidate_artifacts.json)。
+
+### 安装 SDK
+
+使用 Python 3.11–3.13 并在空目录执行。命令中的 SHA-256 固定公开 wheel。
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install 'https://github.com/RalfNick/relf-agent/releases/download/v0.1.0a21/relf_agent-0.1.0a21-py3-none-any.whl#sha256=b460d984ac5e46822de023f11a5a4ebc2f102f892e86d9c1800ebb253d86141b'
+python -m pip check
+relf --version
+```
+
+版本应显示 `Relf-Agent 0.1.0a21`。可接着运行
+[离线首用教程](getting-started.md)。
+
+### 安装资料助手
+
+在激活的独立虚拟环境中一并安装两份 wheel。
+
+```bash
+python -m pip install \
+  'https://github.com/RalfNick/relf-agent/releases/download/v0.1.0a21/relf_agent-0.1.0a21-py3-none-any.whl#sha256=b460d984ac5e46822de023f11a5a4ebc2f102f892e86d9c1800ebb253d86141b' \
+  'https://github.com/RalfNick/relf-agent/releases/download/v0.1.0a21/relf_local_documents_example-0.1.0a21-py3-none-any.whl#sha256=1e1217800eaa1e412cf6ec0ba971945f04c9a5a95732e38e80684391ed691b85'
+python -m pip check
+relf-docs --help
+```
+
+从同一 Release 下载资料助手 sdist，核对摘要后解压其中的示例配置和资料，
+再按[资料助手教程](../examples/local_documents/README.md)配置模型和本地目录。
+
+公开 wheel 已在 macOS ARM64 的 Python 3.11–3.13 安装验证，公开 sdist
+已在 Python 3.12 构建安装验证。SDK 离线示例与资料助手的查询、审批和恢复
+均已跑通，资料助手使用回环模型夹具。索引发布另有
+[SDK PyPI 流程](pypi-publishing.md)。
 
 ## 0.1.0a20
 

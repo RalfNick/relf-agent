@@ -1,8 +1,8 @@
 # Relf-Agent
 
-当前 Alpha 为 `0.1.0a21`，覆盖受管理 Workflow 节点、跨进程回执恢复和 Claude 多文件受控回退。制品和验收范围见[交付记录](https://github.com/RalfNick/relf-agent/blob/main/docs/current-delivery.md)。
+当前公开 Alpha 为 `0.1.0a21`，覆盖受管理 Workflow 节点、跨进程回执恢复和 Claude 多文件受控回退。可从 [GitHub Release](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a21) 获取 SDK 和资料助手。
 
-当前源码已包含事件／展示流、安装后连续教程、组件替换和 Local 无模型 Tool 图。推荐安装包、精确来源、哈希、支持矩阵及验收状态集中在[当前交付入口](https://github.com/RalfNick/relf-agent/blob/main/docs/current-delivery.md)；原 Alpha 与历史私有包保持原资格。
+当前源码已包含事件／展示流、安装后连续教程、组件替换和 Local 无模型 Tool 图。配套安装命令、制品摘要与实际验收见[当前交付入口](https://github.com/RalfNick/relf-agent/blob/main/docs/current-delivery.md)。
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](https://github.com/RalfNick/relf-agent/blob/main/LICENSE)
 
@@ -18,7 +18,7 @@ Relf-Agent 把模型决策、工具调用、人工审批和业务结果保存为
 
 > 本地基础应用可使用离线示例，无需模型密钥、Redis、Temporal 或 Docker。发行名为 `relf-agent`，Python 导入为 `relf_agent`，CLI 为 `relf`。
 
-> 默认分支为 `main`。历史 Alpha 的公开下载、候选制品与官网固定教程的安装方式见[安装指南](https://github.com/RalfNick/relf-agent/blob/main/docs/installation.md)。
+> 默认分支为 `main`。公开制品、历史 Alpha 和官网固定源码教程的安装方式见[安装指南](https://github.com/RalfNick/relf-agent/blob/main/docs/installation.md)。
 
 ## 为什么使用 Relf-Agent
 
@@ -30,14 +30,18 @@ Relf-Agent 把模型决策、工具调用、人工审批和业务结果保存为
 
 ## 快速开始
 
-需要 Python 3.11+；本轮候选的实际验收环境见[当前交付入口](https://github.com/RalfNick/relf-agent/blob/main/docs/current-delivery.md)。先按该页的精确文件安装命令创建独立环境，再运行：
+使用 Python 3.11–3.13，在独立环境安装 a21 SDK 并运行离线示例。
 
 ```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install 'https://github.com/RalfNick/relf-agent/releases/download/v0.1.0a21/relf_agent-0.1.0a21-py3-none-any.whl#sha256=b460d984ac5e46822de023f11a5a4ebc2f102f892e86d9c1800ebb253d86141b'
+python -m pip check
 relf --version
 relf --db .ralf/demo.sqlite --format text demo --ticket INC-001
 ```
 
-框架源码开发者可在当前工作区使用 `python -m pip install -e .`，但其基版本号不能替代私有 wheel 的精确版本与验收资格。
+版本应显示 `Relf-Agent 0.1.0a21`。如需资料助手，请在同一环境安装配套 wheel，命令见[当前交付入口](https://github.com/RalfNick/relf-agent/blob/main/docs/current-delivery.md)。框架源码开发者可在 checkout 中使用 `python -m pip install -e .`，并核对实际提交。
 
 Demo 使用离线脚本 Provider 和本地测试业务，停在 `waiting_approval`。检查输出中的工具与参数，执行输出给出的批准命令，再执行恢复命令；完成后状态为 `succeeded`。可随时查看原任务：
 

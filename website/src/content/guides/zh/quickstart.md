@@ -8,9 +8,14 @@ sources: [docs/installation.md, docs/getting-started.md, docs/recovery-guide.md]
 
 本页包含从安装到完成任务的完整本地流程，需要 **Python 3.11+**。使用 SQLite 和离线 Provider，无需模型密钥、Redis、Temporal 或 Docker。已安装 SDK 时，可直接从第 2 步继续。
 
-## 1. 从源码安装
+## 1. 安装 SDK
 
-在终端中创建独立虚拟环境并安装：
+按[安装与环境](/zh/docs/installation/)安装 GitHub 上的 a21 wheel，
+确认 `relf --version` 显示 `Relf-Agent 0.1.0a21`，然后继续第 2 步。
+
+### 固定源码教程
+
+需要复现固定源码教程时，可在独立环境执行以下命令。
 
 ```bash
 git clone https://github.com/RalfNick/relf-agent.git
@@ -22,13 +27,11 @@ python -m pip install -e .
 relf --version
 ```
 
-> 本指南使用源码安装。核对实际检出的版本；Relf-Agent 处于 Alpha，API 与部署组合仍在演进。公开 PyPI 发行包尚未作为本指南核验的安装方式。
-
 checkout 固定文档基线 **0.1.0a8+unified.20261201.1**，验证日期为 2026-12-01；继续前确认该版本。版本不同先查[安装与环境](/zh/docs/installation/)。
 
 ## 2. 创建离线工单项目
 
-继续在源码仓库根目录执行，选择一个尚不存在的目标目录：
+在虚拟环境已激活的终端中执行。选择一个尚不存在的目标目录。
 
 ```bash
 relf --format text init ../my-agent

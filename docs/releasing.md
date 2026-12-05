@@ -1,8 +1,14 @@
 # 预览版本验证与发布
 
-**当前候选（2026-10-26）：`relf-agent==0.1.0a8`。** 纳入`ac92006`及`7e9fac1`的CLI／Builder／路由扩展失败清理与重试，不扩功能。相对维护基线`ac92006`仅改版本与安装提示；原a7两包、门禁和验收保持。新原包目录`dist/alpha8-candidate/`，固定外置清单`tools/release_gate_manifest.alpha8.json`，实际SHA与本地结果见[a8说明](releases/0.1.0a8.md)、[a8清单](alpha8-validation-status.md)和[准备记录](../architecture/reviews/2026-10-26-alpha8-candidate.md)。
+公开 Alpha 为 [0.1.0a21](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a21)。
+SDK 与资料助手的安装及验收见[当前交付](current-delivery.md)。
+SDK 索引发布使用[a21 PyPI 流程](pypi-publishing.md)。
 
-固定门禁保留311基础／16恢复／9中断，增加21所有权／13CLI清理及两starter，原期限、依赖锁和Linux2CPU／2GiB条件保持。后续仅手动`alpha8-stage-candidate.yml`→`alpha8-release-gate.yml`→`alpha8-pypi-publish.yml`，在同一提交使用准确run／attempt和同两包。远端CI、账号配置与公开发行另需授权；本轮只本地提交，保留`[skip ci]`，单次跳过钩子。官网a6基线不改。步骤见[门禁](release-gate.md)和[PyPI准备](pypi-publishing.md)。
+## 历史发布记录
+
+**a8 候选（2026-10-26）：`relf-agent==0.1.0a8`。** 纳入`ac92006`及`7e9fac1`的CLI／Builder／路由扩展失败清理与重试，不扩功能。相对维护基线`ac92006`仅改版本与安装提示；原a7两包、门禁和验收保持。新原包目录`dist/alpha8-candidate/`，固定外置清单`tools/release_gate_manifest.alpha8.json`，实际SHA与本地结果见[a8说明](releases/0.1.0a8.md)、[a8清单](alpha8-validation-status.md)和[准备记录](../architecture/reviews/2026-10-26-alpha8-candidate.md)。
+
+固定门禁保留311基础／16恢复／9中断，增加21所有权／13CLI清理及两starter，原期限、依赖锁和Linux2CPU／2GiB条件保持。后续仅手动`alpha8-stage-candidate.yml`→`alpha8-release-gate.yml`→`alpha8-pypi-publish.yml`，在同一提交使用准确run／attempt和同两包。远端CI、账号配置与公开发行另需授权；本轮只本地提交，保留`[skip ci]`，单次跳过钩子。官网a6基线不改。步骤见[门禁](release-gate.md)和[a8 PyPI 准备](pypi-publishing-alpha8.md)。
 
 ## a7及更早批次（历史记录）
 

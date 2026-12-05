@@ -8,9 +8,14 @@ sources: [docs/installation.md, docs/getting-started.md, docs/recovery-guide.md]
 
 This page covers the complete local path from installation to a completed task. Use **Python 3.11+**. SQLite and an offline provider require no model key, Redis, Temporal or Docker. If the SDK is already installed, continue from step 2.
 
-## 1. Install from source
+## 1. Install the SDK
 
-In a terminal, create a virtual environment and install:
+Follow [installation](/en/docs/installation/) to install the public a21 wheel from GitHub.
+Confirm that `relf --version` shows `Relf-Agent 0.1.0a21`, then continue to step 2.
+
+### Pinned source tutorial
+
+Run these commands in a separate environment to reproduce the pinned source tutorial.
 
 ```bash
 git clone https://github.com/RalfNick/relf-agent.git
@@ -22,13 +27,11 @@ python -m pip install -e .
 relf --version
 ```
 
-> This guide uses source installation. Check your actual revision. Relf-Agent is in Alpha, and APIs and deployment combinations continue to evolve. A public PyPI release has not been verified as the installation path for this guide.
-
 The checkout pins the documentation baseline **0.1.0a8+unified.20261201.1**, verified on 2026-12-01; confirm that version before continuing. See [installation](/en/docs/installation/) if your version differs.
 
 ## 2. Create an offline ticket project
 
-Continue from the source checkout and choose a target directory that does not yet exist:
+With the virtual environment active, choose a target directory that does not yet exist.
 
 ```bash
 relf --format text init ../my-agent

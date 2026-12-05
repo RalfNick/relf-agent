@@ -1,6 +1,6 @@
 ---
 title: Installation
-description: Prepare a small Python environment and run Relf-Agent locally from source.
+description: Install the public a21 SDK and document assistant, or use the pinned source tutorial.
 locale: en
 slug: installation
 sources: [docs/installation.md, docs/getting-started.md, docs/project-naming.md, docs/current-delivery.md]
@@ -12,9 +12,34 @@ Use **Python 3.11 or newer** in a virtual environment. The local introduction us
 
 Relf-Agent is in Alpha. APIs and deployment combinations continue to evolve. See the repository's [implementation status (Chinese)](repo:docs/implementation-status.md) for the actual verification scope of each combination.
 
-This guide pins the **0.1.0a8+unified.20261201.1** source of Relf-Agent at `RalfNick/relf-agent`. Its distribution, Python import and CLI names are `relf-agent`, `relf_agent`, and `relf` / `relf-*`.
+## Install a21 from GitHub
 
-## Install from source
+Use Python 3.11–3.13 and install the public SDK from an empty directory.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install 'https://github.com/RalfNick/relf-agent/releases/download/v0.1.0a21/relf_agent-0.1.0a21-py3-none-any.whl#sha256=b460d984ac5e46822de023f11a5a4ebc2f102f892e86d9c1800ebb253d86141b'
+python -m pip check
+relf --version
+```
+
+The CLI should report `Relf-Agent 0.1.0a21`. For the document assistant, install the matching wheel in that environment.
+
+```bash
+python -m pip install \
+  'https://github.com/RalfNick/relf-agent/releases/download/v0.1.0a21/relf_agent-0.1.0a21-py3-none-any.whl#sha256=b460d984ac5e46822de023f11a5a4ebc2f102f892e86d9c1800ebb253d86141b' \
+  'https://github.com/RalfNick/relf-agent/releases/download/v0.1.0a21/relf_local_documents_example-0.1.0a21-py3-none-any.whl#sha256=1e1217800eaa1e412cf6ec0ba971945f04c9a5a95732e38e80684391ed691b85'
+python -m pip check
+relf-docs --help
+```
+
+The [GitHub Release](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a21) lists both wheels, both source archives, and their SHA-256 digests.
+See the [current delivery record (Chinese)](current-delivery:docs/current-delivery.md) for the verification scope.
+
+## Pinned source tutorial
+
+The source tutorial pins the **0.1.0a8+unified.20261201.1** source of Relf-Agent at `RalfNick/relf-agent`. Its distribution, Python import and CLI names are `relf-agent`, `relf_agent`, and `relf` / `relf-*`.
 
 ```bash
 git clone https://github.com/RalfNick/relf-agent.git
@@ -30,7 +55,7 @@ python -m pip check
 
 This documentation baseline is SDK **0.1.0a8+unified.20261201.1**, commit `61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56`, verified on 2026-12-01. The checkout command pins it; `relf --version` should show `0.1.0a8+unified.20261201.1`. The base dependencies include `httpx` and `jsonschema`. Newer source may differ; keep the original SDK and configuration for old runs.
 
-> This snapshot pins the unified local candidate. The clone recipe is available once main includes this commit. For local evaluation, install its frozen wheel or use the candidate checkout. See the [candidate delivery record (Chinese)](repo:docs/current-delivery.md) for checks and hashes. The [historical a2 archive](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a2) retains its original evidence. Keep the matching SDK, Release and configuration for old Runs.
+> This recipe pins the original source tutorial. You can check out this commit from the history of main. See the [candidate delivery record (Chinese)](repo:docs/current-delivery.md) for checks and hashes. The [historical a2 archive](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a2) retains its original evidence. Keep the matching SDK, Release and configuration for old Runs.
 
 If you have a local wheel, install it in a virtual environment with `python -m pip install /actual/path/package.whl`. Verify its source and version.
 
