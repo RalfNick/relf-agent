@@ -146,10 +146,15 @@ async def recover(root, kind, window):
                     )
             finally:
                 engine._handle = original_handle
+            fence = root / FENCE_ENTERED
             async with asyncio.timeout(15):
-                while not (root / FENCE_ENTERED).exists():  # noqa: ASYNC110 -- actual subprocess fence
+                while True:
+                    if fence.exists():
+                        line, newline, _ = fence.read_text().partition("\n")
+                        if newline:
+                            entry = json.loads(line)
+                            break
                     await asyncio.sleep(0.01)
-            entry = json.loads((root / FENCE_ENTERED).read_text().splitlines()[0])
             assert entry["pid"] == first.pid and entry["attempt"] == 1
             assert digest(entry["request"]) == entry["request_digest"]
             history = await client.get_workflow_handle(entry["workflow_id"]).fetch_history()
