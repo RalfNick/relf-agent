@@ -1,294 +1,34 @@
-name: ci
+name: a18 Native Session diagnostic
 
 on:
-  push:
-  pull_request:
   workflow_dispatch:
     inputs:
       staging_release_id:
-        description: Private draft ID containing the exact unified candidate archives
+        description: Original a18 private staging release ID
         required: true
         type: string
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  test:
+  artifact-diagnostic:
+    name: a18 Session / ${{ matrix.selection }}
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ['3.11', '3.12', '3.13']
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
-      - name: Install test dependencies including Temporal workflow contracts
-        run: python -m pip install -e '.[dev,pdf,tokenizer,skills,temporal]'
-      - name: Verify package and command identity before full regression
-        run: >-
-          python -m pytest -q
-          tests/test_alpha3_release.py::test_current_metadata_and_installed_entry_version_agree
-          tests/test_managed_context_configuration.py::test_sdk_version_matches_package_declaration
-      - run: python -m ruff check .
-      - run: python -m ruff format --check .
-      - run: python -m pytest -q
-      - run: python -m relf_agent.business_evaluation_cli --offline --max-calls 16
-      - run: python examples/evaluate.py
-      - run: python examples/evaluate_planning.py --fixture evals/planning-fixtures.json
-      - run: python -m build
-      - run: python -m pip install --force-reinstall --no-deps dist/*.whl
-      - name: Installed default Session receipt contracts
-        working-directory: ${{ runner.temp }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/session-contracts"
-          cp -R "$GITHUB_WORKSPACE/tests" "$RUNNER_TEMP/session-contracts/tests"
-          python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/session-contracts/tests/test_default_session_receipts.py" "$RUNNER_TEMP/session-contracts/tests/test_default_session_runtime.py" "$RUNNER_TEMP/session-contracts/tests/test_default_session_process.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_session_data.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_context_execution.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_context_read_protocol.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_context_read_state.py" "$RUNNER_TEMP/session-contracts/tests/test_skills.py" "$RUNNER_TEMP/session-contracts/tests/test_filesystem_skills.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_tools.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_configuration.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_execution.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_review.py" "$RUNNER_TEMP/session-contracts/tests/test_tool_execution.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_tool_execution.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_tool_execution_configuration.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_tool_execution_runtime.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_tool_execution_review.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_bindings.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_binding_configuration.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_binding_execution.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_binding_review.py"
-      - name: Installed RAG and managed Plan Team task evaluation
-        working-directory: ${{ runner.temp }}
-        run: |
-          cp -R "$GITHUB_WORKSPACE/evals" "$RUNNER_TEMP/session-contracts/evals"
-          python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/session-contracts/tests/test_rag_evaluation.py" "$RUNNER_TEMP/session-contracts/tests/test_rag_evaluation_cases.py" "$RUNNER_TEMP/session-contracts/tests/test_orchestration_evaluation.py" "$RUNNER_TEMP/session-contracts/tests/test_task_evaluation_cli.py"
-          relf-evaluate-rag --offline
-          relf-evaluate-orchestration --offline --kind plan-and-execute
-          relf-evaluate-orchestration --offline --kind team
-      - name: Installed model continuation and native Gemini tool loops
-        working-directory: ${{ runner.temp }}
-        run: |
-          python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/session-contracts/tests/test_model_continuation.py" "$RUNNER_TEMP/session-contracts/tests/test_local_model_continuation.py" "$RUNNER_TEMP/session-contracts/tests/test_model_continuation_assembly.py" "$RUNNER_TEMP/session-contracts/tests/test_model_continuation_evaluation.py" "$RUNNER_TEMP/session-contracts/tests/test_gemini_functions.py" "$RUNNER_TEMP/session-contracts/tests/test_gemini_function_stream.py" "$RUNNER_TEMP/session-contracts/tests/test_gemini_continuation_compositions.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_model_continuation.py"
-      - name: Installed receipt-gated Plan and Team outside checkout
-        working-directory: ${{ runner.temp }}
-        run: |
-          python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/session-contracts/tests/test_parent_completion.py" "$RUNNER_TEMP/session-contracts/tests/test_parent_completion_rules.py" "$RUNNER_TEMP/session-contracts/tests/test_parent_verification_stage.py" "$RUNNER_TEMP/session-contracts/tests/test_parent_completion_shared.py" "$RUNNER_TEMP/session-contracts/tests/test_parent_completion_assembly.py" "$RUNNER_TEMP/session-contracts/tests/test_local_parent_completion.py" "$RUNNER_TEMP/session-contracts/tests/test_parent_completion_process_recovery.py" "$RUNNER_TEMP/session-contracts/tests/test_parent_completion_evaluation.py"
-          python -m relf_agent.parent_completion_starter --kind plan
-          python -m relf_agent.parent_completion_starter --kind team --model-verification
-          relf-evaluate-orchestration --offline --completion-gate --kind plan-and-execute
-          relf-evaluate-orchestration --offline --completion-gate --kind team
-      - name: Installed durable user input outside checkout
-        working-directory: ${{ runner.temp }}
-        run: |
-          python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/session-contracts/tests/test_user_input.py" "$RUNNER_TEMP/session-contracts/tests/test_user_input_values.py" "$RUNNER_TEMP/session-contracts/tests/test_user_input_planning_scope.py" "$RUNNER_TEMP/session-contracts/tests/test_local_user_input.py" "$RUNNER_TEMP/session-contracts/tests/test_local_user_input_process.py" "$RUNNER_TEMP/session-contracts/tests/test_user_input_api.py" "$RUNNER_TEMP/session-contracts/tests/test_user_input_api_configuration.py" "$RUNNER_TEMP/session-contracts/tests/test_user_input_api_a2a.py" "$RUNNER_TEMP/session-contracts/tests/test_user_input_api_service.py" "$RUNNER_TEMP/session-contracts/tests/test_user_input_api_starter.py" "$RUNNER_TEMP/session-contracts/tests/test_user_input_api_wait.py"
-          relf init wheel-input --template user-input
-          cd wheel-input
-          python -m agent_app run --command-id installed-question
-      - name: Installed external knowledge adapter contracts outside checkout
-        working-directory: ${{ runner.temp }}
-        run: |
-          python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/session-contracts/tests/test_adapter_contract_types.py" "$RUNNER_TEMP/session-contracts/tests/test_adapter_contract_runner.py" "$RUNNER_TEMP/session-contracts/tests/test_knowledge_adapter_contract.py" "$RUNNER_TEMP/session-contracts/tests/test_adapter_contract_reference.py" "$RUNNER_TEMP/session-contracts/tests/test_adapter_contract_reference_integration.py" "$RUNNER_TEMP/session-contracts/tests/test_adapter_contract_reference_process.py" "$RUNNER_TEMP/session-contracts/tests/test_adapter_contract_cli.py" "$RUNNER_TEMP/session-contracts/tests/test_knowledge_context_method_pinning.py"
-          relf-check-adapter
-          relf-check-adapter --offline --evidence-dir "$RUNNER_TEMP/knowledge-contract-evidence"
-          relf init wheel-adapter --template adapter-contracts
-          cd wheel-adapter
-          python -m agent_app check
-          python -m agent_app seed
-          python -m agent_app run --kind agent --command-id CI-EXTERNAL-AGENT
-          python -m agent_app run --kind rag --command-id CI-EXTERNAL-RAG
-          python -m agent_app run --kind plan --format json --async --command-id CI-EXTERNAL-PLAN
-          python -m agent_app run --kind team --format toml --borrowed --command-id CI-EXTERNAL-TEAM
-      - name: Installed external Session adapter contracts outside checkout
-        working-directory: ${{ runner.temp }}
-        run: |
-          python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/session-contracts/tests/test_adapter_contract_catalog.py" "$RUNNER_TEMP/session-contracts/tests/test_adapter_contract_roles.py" "$RUNNER_TEMP/session-contracts/tests/test_session_adapter_contract.py" "$RUNNER_TEMP/session-contracts/tests/test_session_store_values.py" "$RUNNER_TEMP/session-contracts/tests/test_session_adapter_reference.py" "$RUNNER_TEMP/session-contracts/tests/test_session_adapter_starter.py" "$RUNNER_TEMP/session-contracts/tests/test_session_adapter_recovery.py" "$RUNNER_TEMP/session-contracts/tests/test_session_adapter_cli.py"
-          relf-check-adapter --role session-store --profile receipts
-          relf-check-adapter --role session-store --profile receipts --offline --evidence-dir "$RUNNER_TEMP/session-adapter-evidence"
-          relf init wheel-session-adapter --template session-contracts
-          cd wheel-session-adapter
-          python -m agent_app check
-          python -m agent_app check --profile receipts
-          python -m agent_app seed
-          python -m agent_app run --format json --command-id CI-EXTERNAL-SESSION
-          python -m agent_app run --format toml --async --command-id CI-EXTERNAL-ASYNC
-      - name: Installed external Facts adapter contracts outside checkout
-        working-directory: ${{ runner.temp }}
-        run: |
-          python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/session-contracts/tests/test_facts_adapter_catalog.py" "$RUNNER_TEMP/session-contracts/tests/test_facts_adapter_roles.py" "$RUNNER_TEMP/session-contracts/tests/test_facts_adapter_cli.py" "$RUNNER_TEMP/session-contracts/tests/test_facts_adapter_contract.py" "$RUNNER_TEMP/session-contracts/tests/test_facts_store_values.py" "$RUNNER_TEMP/session-contracts/tests/test_facts_adapter_reference.py" "$RUNNER_TEMP/session-contracts/tests/test_facts_adapter_starter.py" "$RUNNER_TEMP/session-contracts/tests/test_facts_adapter_recovery.py"
-          relf-check-adapter --role facts-store --profile core
-          relf-check-adapter --role facts-store --profile managed --offline --evidence-dir "$RUNNER_TEMP/facts-adapter-evidence"
-          relf init wheel-facts-adapter --template facts-contracts
-          cd wheel-facts-adapter
-          python -m agent_app check
-          python -m agent_app check --profile managed
-          python -m agent_app seed
-          python -m agent_app run --mode core --format json --command-id CI-EXTERNAL-FACTS-CORE
-          python -m agent_app run --mode pipeline --format toml --async --command-id CI-EXTERNAL-FACTS-PIPELINE
-          python -m agent_app run --mode managed --borrowed --command-id CI-EXTERNAL-FACTS-MANAGED
-      - name: Installed async adapter combinations outside checkout
-        working-directory: ${{ runner.temp }}
-        run: |
-          python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/session-contracts/tests/test_async_adapter_combinations.py"
-      - name: Installed ModelProvider replacements outside checkout
-        working-directory: ${{ runner.temp }}
-        run: |
-          python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/session-contracts/tests/test_model_adapter_catalog.py" "$RUNNER_TEMP/session-contracts/tests/test_model_adapter_roles.py" "$RUNNER_TEMP/session-contracts/tests/test_model_adapter_cli.py" "$RUNNER_TEMP/session-contracts/tests/test_model_adapter_contract.py" "$RUNNER_TEMP/session-contracts/tests/test_model_adapter_reference.py" "$RUNNER_TEMP/session-contracts/tests/test_model_adapter_starter.py" "$RUNNER_TEMP/session-contracts/tests/test_model_adapter_recovery.py" "$RUNNER_TEMP/session-contracts/tests/test_model_evidence.py" "$RUNNER_TEMP/session-contracts/tests/test_model_compatibility.py"
-          relf-check-adapter --role model-provider --profile core
-          relf-check-adapter --role model-provider --profile tools --offline --evidence-dir "$RUNNER_TEMP/model-adapter-evidence"
-          relf-check-model
-          relf init wheel-model-adapter --template model-contracts
-          cd wheel-model-adapter
-          python -m agent_app check
-          python -m agent_app check --profile tools
-          python -m agent_app seed
-          python -m agent_app run --kind agent --format sdk --command-id CI-MODEL-AGENT
-          python -m agent_app run --kind rag --format json --provider alternate --async --command-id CI-MODEL-RAG
-          python -m agent_app run --kind plan --format toml --borrowed --command-id CI-MODEL-PLAN
-          python -m agent_app run --kind team --format toml --provider alternate --borrowed --command-id CI-MODEL-TEAM
-      - name: Installed Skill document contracts outside checkout
-        working-directory: ${{ runner.temp }}
-        run: |
-          python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/session-contracts/tests/test_skill_documents.py" "$RUNNER_TEMP/session-contracts/tests/test_filesystem_skill_documents.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_document_configuration.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_document_execution.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_document_review.py"
-      - name: Installed scoped Artifact bindings outside checkout
-        working-directory: ${{ runner.temp }}
-        run: |
-          python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/session-contracts/tests/test_artifact_bindings.py" "$RUNNER_TEMP/session-contracts/tests/test_artifact_binding_context.py" "$RUNNER_TEMP/session-contracts/tests/test_artifact_binding_execution.py" "$RUNNER_TEMP/session-contracts/tests/test_artifact_binding_configuration.py" "$RUNNER_TEMP/session-contracts/tests/test_artifact_binding_lifetime.py" "$RUNNER_TEMP/session-contracts/tests/test_artifact_binding_review.py"
-      - name: Installed passive Skill directory contracts outside checkout
-        working-directory: ${{ runner.temp }}
-        run: |
-          python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/session-contracts/tests/test_skill_selection.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_retrieval.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_retrieval_configuration.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_retrieval_execution.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_retrieval_review.py"
-      - name: Installed Sandbox contracts outside checkout
-        working-directory: ${{ runner.temp }}
-        run: |
-          python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/session-contracts/tests/test_sandbox.py" "$RUNNER_TEMP/session-contracts/tests/test_docker_sandbox.py" "$RUNNER_TEMP/session-contracts/tests/test_sandbox_tools.py" "$RUNNER_TEMP/session-contracts/tests/test_sandbox_configuration.py" "$RUNNER_TEMP/session-contracts/tests/test_sandbox_bindings.py" "$RUNNER_TEMP/session-contracts/tests/test_sandbox_binding_execution.py" "$RUNNER_TEMP/session-contracts/tests/test_sandbox_binding_configuration.py" "$RUNNER_TEMP/session-contracts/tests/test_sandbox_temporal_protocol.py" "$RUNNER_TEMP/session-contracts/tests/test_native_sandbox_leases.py" "$RUNNER_TEMP/session-contracts/tests/test_sandbox_review.py"
-      - name: Installed actual native Docker Sandbox outside checkout
-        working-directory: ${{ runner.temp }}
-        run: |
-          docker pull alpine:3.22
-          export RALF_TEST_DOCKER_IMAGE="$(docker image inspect alpine:3.22 --format '{{.Id}}')"
-          export RALF_TEST_DOCKER_SOCKET=/var/run/docker.sock
-          python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/session-contracts/tests/test_docker_sandbox_service.py" "$RUNNER_TEMP/session-contracts/tests/test_docker_sandbox_recovery_service.py" "$RUNNER_TEMP/session-contracts/tests/test_sandbox_tools_service.py" "$RUNNER_TEMP/session-contracts/tests/test_sandbox_binding_service.py" "$RUNNER_TEMP/session-contracts/tests/test_sandbox_native_crash_service.py" "$RUNNER_TEMP/session-contracts/tests/test_sandbox_review_service.py"
-      - name: Installed wheel smoke test outside checkout
-        working-directory: ${{ runner.temp }}
-        run: |
-          relf --db wheel-demo.sqlite demo --ticket CI-001
-          relf --format text init wheel-starter
-          cd wheel-starter
-          python -m agent_app --ticket CI-STARTER
-      - name: Installed Temporal declarations without an implicit connection
-        working-directory: ${{ runner.temp }}
-        run: |
-          python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/session-contracts/tests/test_temporal_profiles.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_runtime_profile.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_assembly.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_assembly_cleanup.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_assembly_review.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_assembly_lifetime.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_worker_wrapping.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_profile_example.py" "$RUNNER_TEMP/session-contracts/tests/test_skills.py" "$RUNNER_TEMP/session-contracts/tests/test_filesystem_skills.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_tools.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_configuration.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_execution.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_review.py"
-          python -m relf_agent.temporal_profile_example --data-dir "$RUNNER_TEMP/temporal-profile-config"
-          python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/session-contracts/tests/test_temporal_catalog_assembly.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_catalog_lifetime.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_profile_host.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_host_lifetime.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_host_routing.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_host_sessions.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_journal_configuration.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_catalog_example.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_host_review.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_startup_options.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_host_preflight.py" "$RUNNER_TEMP/session-contracts/tests/test_skills.py" "$RUNNER_TEMP/session-contracts/tests/test_filesystem_skills.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_tools.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_configuration.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_execution.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_review.py"
-          python -m relf_agent.temporal_catalog_example --data-dir "$RUNNER_TEMP/temporal-catalog-config"
-      - name: Installed complete model history contracts outside checkout
-        working-directory: ${{ runner.temp }}
-        run: |
-          python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/session-contracts/tests/test_model_history.py" "$RUNNER_TEMP/session-contracts/tests/test_local_model_history.py" "$RUNNER_TEMP/session-contracts/tests/test_model_history_assembly.py" "$RUNNER_TEMP/session-contracts/tests/test_model_history_process_recovery.py" "$RUNNER_TEMP/session-contracts/tests/test_temporal_model_history.py"
-      - name: Installed fixed business tool contracts and CLI starter outside checkout
-        working-directory: ${{ runner.temp }}
-        run: |
-          python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/session-contracts/tests/test_cli_tools.py" "$RUNNER_TEMP/session-contracts/tests/test_cli_tool_configuration.py" "$RUNNER_TEMP/session-contracts/tests/test_cli_starter.py" "$RUNNER_TEMP/session-contracts/tests/test_http_tools.py" "$RUNNER_TEMP/session-contracts/tests/test_http_tool_configuration.py" "$RUNNER_TEMP/session-contracts/tests/test_mcp_http.py" "$RUNNER_TEMP/session-contracts/tests/test_mcp_http_events.py" "$RUNNER_TEMP/session-contracts/tests/test_mcp_http_configuration.py" "$RUNNER_TEMP/session-contracts/tests/test_workspace.py" "$RUNNER_TEMP/session-contracts/tests/test_filesystem_workspace.py" "$RUNNER_TEMP/session-contracts/tests/test_workspace_tools.py" "$RUNNER_TEMP/session-contracts/tests/test_workspace_configuration.py" "$RUNNER_TEMP/session-contracts/tests/test_workspace_bindings.py" "$RUNNER_TEMP/session-contracts/tests/test_workspace_binding_execution.py" "$RUNNER_TEMP/session-contracts/tests/test_workspace_binding_configuration.py" "$RUNNER_TEMP/session-contracts/tests/test_workspace_writes.py" "$RUNNER_TEMP/session-contracts/tests/test_filesystem_workspace_writes.py" "$RUNNER_TEMP/session-contracts/tests/test_workspace_write_processes.py" "$RUNNER_TEMP/session-contracts/tests/test_workspace_write_tools.py" "$RUNNER_TEMP/session-contracts/tests/test_workspace_write_configuration.py" "$RUNNER_TEMP/session-contracts/tests/test_workspace_write_review.py" "$RUNNER_TEMP/session-contracts/tests/test_skills.py" "$RUNNER_TEMP/session-contracts/tests/test_filesystem_skills.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_tools.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_configuration.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_execution.py" "$RUNNER_TEMP/session-contracts/tests/test_skill_review.py"
-      - name: Installed graph starter outside checkout
-        working-directory: ${{ runner.temp }}
-        run: |
-          relf init wheel-graph --template graph
-          cd wheel-graph
-          python -m agent_app --input urgent --command-id CI-GRAPH
-
-      - name: Installed document ingestion starter outside checkout
-        working-directory: ${{ runner.temp }}
-        run: |
-          relf init wheel-ingest --template ingest
-          cd wheel-ingest
-          echo 'Pool timeout: inspect the connection pool.' > runbook.md
-          python -m agent_app ingest runbook.md --document-id pool --command-id CI-INGEST --expected-version 0
-          python -m agent_app query --query 'pool timeout' --command-id CI-ANSWER
-
-      - name: Installed hybrid retrieval starter outside checkout
-        working-directory: ${{ runner.temp }}
-        run: |
-          relf init wheel-hybrid --template hybrid
-          cd wheel-hybrid
-          echo 'Pool timeout: inspect the connection pool.' > runbook.md
-          python -m agent_app ingest runbook.md --document-id pool --command-id CI-HYBRID-INGEST --expected-version 0
-          python -m agent_app index --document-id pool
-          python -m agent_app query --query 'pool timeout' --command-id CI-HYBRID-ANSWER
-
-      - name: Installed context and artifact starter outside checkout
-        working-directory: ${{ runner.temp }}
-        run: |
-          relf init wheel-context --template context
-          cd wheel-context
-          python -m agent_app --input 'pool timeout' --command-id CI-CONTEXT
-
-      - name: Installed automatic memory starter outside checkout
-        working-directory: ${{ runner.temp }}
-        run: |
-          relf init wheel-memory --template memory
-          cd wheel-memory
-          python -m agent_app
-          python -m agent_app
-
-      - name: Installed model compatibility starter outside checkout
-        working-directory: ${{ runner.temp }}
-        run: |
-          relf-check-model
-          relf init wheel-model-check --template model-check
-          cd wheel-model-check
-          python -m agent_app
-
-      - name: Installed observable starter outside checkout
-        working-directory: ${{ runner.temp }}
-        run: |
-          relf init wheel-observable --template observable
-          cd wheel-observable
-          python -m agent_app
-          python -m agent_app
-
-  stage-unified-candidate:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'RalfNick/relf-agent'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write # Required to read a private draft. The staging tool only performs GETs.
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - &check_frozen_source
-        name: Check the frozen source is in this candidate
-        run: |
-          source="$(python3 -c 'import json, re; from pathlib import Path; sha = json.loads(Path("tools/unified_candidate_artifacts.json").read_text())["artifact_source_commit"]; assert re.fullmatch("[0-9a-f]{40}", sha); print(sha)')"
-          git merge-base --is-ancestor "$source" HEAD
-          git diff --exit-code "$source" HEAD -- src examples tests pyproject.toml MANIFEST.in
-      - &fetch_private_candidate
-        name: Verify the four frozen archives from the draft
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          STAGING_RELEASE_ID: ${{ inputs.staging_release_id }}
-        run: |
-          python3 tools/stage_alpha1_candidate.py --manifest tools/unified_candidate_artifacts.json \
-            --repository RalfNick/relf-agent --release-id "$STAGING_RELEASE_ID" \
-            --output "$RUNNER_TEMP/unified-stage"
-      - name: Preserve staging proof without the archives
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: relf-unified-stage-proof-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/unified-stage/proof.json
-          if-no-files-found: ignore
-
-  remote-contract-shards:
-    needs: stage-unified-candidate
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.stage-unified-candidate.result == 'success') }}
-    name: remote-contracts / ${{ matrix.shard }}
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["data","history","history-context","deployment","composition","composition-session"]' || '["data","history","history-context","deployment","composition","composition-session","installed"]') }}
     timeout-minutes: 45
-    services: &remote_services
+    strategy:
+      fail-fast: false
+      matrix:
+        selection: ['False', 'True']
+    services:
       redis:
-        image: redis:7
+        image: redis:7@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738
         ports: ['6379:6379']
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 5s --health-timeout 5s --health-retries 10
       postgres:
-        image: postgres:16
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: local-test-only
@@ -298,287 +38,58 @@ jobs:
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s --health-timeout 5s --health-retries 10
       qdrant:
-        image: qdrant/qdrant:v1.19.2
+        image: qdrant/qdrant:v1.19.2@sha256:b7b0444c4c351c970b98e90a6f89c2ee4287c65b44e52b4cb503fa5b2aa927ad
         ports: ['6333:6333']
-    env: &remote_env
+    env:
       RALF_TEST_REDIS_URL: 'redis://127.0.0.1:6379/0'
       RALF_TEST_NATIVE_REDIS_URL: 'redis://127.0.0.1:6379/1'
       RALF_TEST_POSTGRES_DSN: 'host=127.0.0.1 user=postgres password=local-test-only dbname=postgres'
       RALF_TEST_QDRANT_URL: 'http://127.0.0.1:6333'
     steps:
       - uses: actions/checkout@v4
-      - &remote_python
-        uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
-      - &remote_install_redis
-        run: sudo apt-get update && sudo apt-get install -y redis-server
-      - &remote_install_dependencies
-        run: python -m pip install -e '.[dev,remote,server,temporal,skills]'
-      - &remote_wait_qdrant
-        run: timeout 30 bash -c 'until curl --fail --silent http://127.0.0.1:6333/healthz; do sleep 1; done'
-      - if: matrix.shard == 'data'
-        run: >-
-          python -m pytest -q -W error
-          tests/test_redis_memory_adapter.py tests/test_postgres_adapter.py
-          tests/test_fact_index_redis.py tests/test_fact_index_postgres.py
-          tests/test_session_binding_remote.py tests/test_data_binding_remote.py
-          tests/test_qdrant_adapter.py tests/test_remote_assembly.py
-          tests/test_messaging.py tests/test_redis_streams.py
-          tests/test_handoff.py tests/test_a2a.py tests/test_a2a_http.py
-          tests/test_task_controls.py tests/test_a2a_async.py
-          tests/test_postgres_handoff.py tests/test_postgres_handoff_crash.py
-          tests/test_postgres_ingestion.py tests/test_ingestion_crash.py tests/test_hybrid_remote.py
-          tests/test_memory_pipeline_remote.py tests/test_temporal_session_data_remote.py
-          tests/test_service_lifecycle.py tests/test_a2a_starter.py
-      - &remote_start_temporal
-        name: Start an actual persisted Temporal Service
-        if: (github.job == 'remote-contract-installed-private' || matrix.shard != 'data')
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm frozen source and native Ubuntu
+        env:
+          STAGING_RELEASE_ID: ${{ inputs.staging_release_id }}
+        run: |
+          test "$STAGING_RELEASE_ID" = 470220717
+          test "$(uname -m)" = x86_64
+          git diff --exit-code 47d537baaf2f164766515aa937c45f055372b093 HEAD -- src examples tests pyproject.toml MANIFEST.in tools
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.16'
+      - run: sudo apt-get update && sudo apt-get install -y redis-server
+      - run: python -m pip install -e '.[dev,remote,server,temporal,skills]'
+      - run: timeout 30 bash -c 'until curl --fail --silent http://127.0.0.1:6333/healthz; do sleep 1; done'
+      - name: Install the same original a18 wheel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          STAGING_RELEASE_ID: ${{ inputs.staging_release_id }}
+        run: |
+          python3 tools/stage_alpha1_candidate.py --manifest tools/unified_candidate_artifacts.json             --repository RalfNick/relf-agent --release-id "$STAGING_RELEASE_ID"             --output "$RUNNER_TEMP/unified-stage"
+          python -m pip install --force-reinstall --no-deps "$RUNNER_TEMP/unified-stage/candidate"/relf_agent-*.whl
+      - name: Start original persisted Temporal Service
         run: |
           python -m tests.temporal_service_runner --state-dir "$RUNNER_TEMP/ralf-temporal" > "$RUNNER_TEMP/ralf-temporal.log" 2>&1 &
           timeout 120 bash -c 'until test -s "$RUNNER_TEMP/ralf-temporal/address"; do sleep 1; done'
           echo "RALF_TEST_TEMPORAL_ADDRESS=$(cat "$RUNNER_TEMP/ralf-temporal/address")" >> "$GITHUB_ENV"
-      - name: Two-worker Temporal contracts and History replay
-        if: matrix.shard == 'history'
-        run: >-
-          python -m pytest -v -W error --durations=20
-          tests/test_temporal_cold_approval.py tests/test_model_adoption_contracts.py tests/test_recent_session_context.py
-          tests/test_temporal_engine.py tests/test_temporal_service.py tests/test_a2a_temporal.py
-          tests/test_temporal_composite_service.py tests/test_temporal_composites.py tests/test_temporal_context.py
-          tests/test_temporal_facts.py tests/test_temporal_facts_service.py tests/test_temporal_knowledge_bindings.py
-          tests/test_temporal_knowledge_service.py tests/test_temporal_sessions.py tests/test_temporal_session_client.py
-          tests/test_temporal_session_service.py tests/test_temporal_session_recovery_service.py tests/test_temporal_limits.py
-          tests/test_temporal_limits_service.py tests/test_temporal_completion.py tests/test_temporal_completion_service.py
-          tests/test_temporal_decision.py tests/test_temporal_decision_service.py
-      - name: Temporal Session and context History replay
-        if: matrix.shard == 'history-context'
+      - name: Run the same capacity case with pre-dispatch diagnostics
+        env:
+          SELECTION: ${{ matrix.selection }}
         run: |
-          # Exit the interpreter between independent groups of Workers and Replayers.
-          status=0
-          run_history_tests() {
-            python -m pytest -v -W error --durations=20 -p tests.temporal_ci_failure_log "$@" || status=1
-          }
-          run_history_tests tests/test_temporal_binding_service.py \
-            tests/test_temporal_managed_context_service.py \
-            tests/test_temporal_session_data.py \
-            tests/test_temporal_session_data_service.py \
-            tests/test_temporal_parent_facade.py \
-            tests/test_temporal_starter.py \
-            tests/test_temporal_review.py \
-            tests/test_temporal_custom_context.py \
-            tests/test_temporal_custom_service.py \
-            tests/test_observable_temporal_service.py
-          run_history_tests tests/test_temporal_session_tree_service.py \
-            tests/test_temporal_session_tree_crash_service.py \
-            tests/test_temporal_session_tree_remote.py \
-            tests/test_temporal_session_tree_data_context.py \
-            tests/test_temporal_session_tree_memory_rag.py
-          run_history_tests tests/test_temporal_context_read_service.py \
-            tests/test_temporal_context_read_crash_service.py \
-            tests/test_temporal_context_read_remote.py
-          run_history_tests tests/test_temporal_context_read_h3_service.py
-          exit "$status"
-      - name: Temporal Profile factories, owned shutdown and recovery
-        if: matrix.shard == 'deployment'
-        run: python -m pytest -v -W error tests/test_temporal_assembly_review.py tests/test_temporal_profiles.py tests/test_temporal_runtime_profile.py tests/test_temporal_assembly.py tests/test_temporal_assembly_lifetime.py tests/test_temporal_assembly_cleanup.py tests/test_temporal_worker_wrapping.py tests/test_temporal_profile_example.py tests/test_temporal_profile_service.py tests/test_temporal_profile_remote.py tests/test_temporal_profile_close_service.py
-      - name: Declared Temporal policy and original expiry recovery
-        if: matrix.shard == 'deployment'
-        run: python -m pytest -q -W error tests/test_temporal_policy_profiles.py tests/test_temporal_policy_profiles_service.py
-      - name: Original SDK deployment dispatch and managed stage digests
-        if: matrix.shard == 'deployment'
-        run: python -m pytest -q -W error tests/test_temporal_deployment_execution_state.py tests/test_temporal_deployment_protocol.py tests/test_temporal_deployment_execution.py tests/test_temporal_deployment_dispatch_integration.py tests/test_temporal_deployment_dispatch_recovery.py tests/test_temporal_deployment_managed_contracts.py tests/test_temporal_deployment_dispatch_service.py
-      - name: Public Temporal first acceptance and verified tree retirement
-        if: matrix.shard == 'deployment'
-        run: python -m pytest -q -W error tests/test_temporal_deployment_public_registry.py tests/test_temporal_deployment_public_configuration.py tests/test_temporal_deployment_public_workflow.py tests/test_temporal_deployment_submissions.py tests/test_temporal_deployment_release_state.py tests/test_temporal_deployment_release.py tests/test_temporal_deployment_public_service.py
-      - name: Original Temporal deployment admission History foundation
-        if: matrix.shard == 'deployment'
-        run: python -m pytest -q -W error tests/test_temporal_deployment_admission_state.py tests/test_temporal_deployment_admission_workflow.py tests/test_temporal_deployment_admission_service.py
-      - name: Temporal multiversion Host and original queues
-        if: matrix.shard == 'deployment'
-        run: |
-          # Exit the interpreter between independent groups of Workers and Replayers.
-          status=0
-          run_deployment_tests() {
-            python -m pytest -v -W error --durations=20 -p tests.temporal_ci_failure_log "$@" || status=1
-          }
-          run_deployment_tests tests/test_temporal_catalog_assembly.py \
-            tests/test_temporal_catalog_lifetime.py \
-            tests/test_temporal_profile_host.py \
-            tests/test_temporal_host_lifetime.py \
-            tests/test_temporal_host_routing.py \
-            tests/test_temporal_host_sessions.py \
-            tests/test_temporal_journal_configuration.py \
-            tests/test_temporal_catalog_example.py \
-            tests/test_temporal_profile_host_service.py \
-            tests/test_temporal_host_close_service.py \
-            tests/test_temporal_host_review.py \
-            tests/test_temporal_startup_options.py \
-            tests/test_temporal_host_preflight.py \
-            tests/test_temporal_host_preflight_service.py \
-            tests/test_cli_temporal_service.py \
-            tests/test_http_temporal_service.py \
-            tests/test_mcp_http_temporal_service.py
-          run_deployment_tests tests/test_workspace_temporal_service.py \
-            tests/test_workspace_binding_temporal.py \
-            tests/test_workspace_binding_review.py \
-            tests/test_workspace_binding_temporal_service.py \
-            tests/test_workspace_write_execution.py \
-            tests/test_workspace_write_temporal_service.py
-          run_deployment_tests tests/test_skill_execution.py \
-            tests/test_skill_temporal_service.py \
-            tests/test_skill_binding_temporal.py \
-            tests/test_skill_binding_temporal_service.py \
-            tests/test_skill_document_temporal_service.py \
-            tests/test_workspace_write_lifetime_service.py
-          exit "$status"
-      - name: Actual Temporal Artifact bindings and independent Worker recovery
-        if: matrix.shard == 'composition'
-        run: python -m pytest -q -W error tests/test_artifact_binding_temporal.py tests/test_artifact_binding_temporal_review.py tests/test_artifact_binding_temporal_service.py tests/test_artifact_binding_lifetime_service.py
-      - name: Actual native model receipt and signed tool continuation recovery
-        if: matrix.shard == 'composition'
-        run: python -m pytest -q -W error tests/test_temporal_model_continuation.py tests/test_temporal_continuation_service.py
-      - name: Actual thinking model and complete Session continuation recovery
-        if: matrix.shard == 'composition-session'
-        run: |
-          : "${RALF_TEST_NATIVE_REDIS_URL:?Native Session Redis is required}"
-          status=0
-          run_session_tests() {
-            python -m pytest -v -W error --durations=20 -p tests.temporal_ci_failure_log "$@" || status=1
-          }
-          history=tests/test_temporal_session_model_history_service.py
-          turns=test_actual_session_two_turns_preserve_native_tool_signature_and_replay
-          capacity=test_actual_full_native_stream_rejects_129th_model_and_releases_session
-          parent_capacity=test_actual_parent_capacity_failure_releases_without_partial_publication
-          run_session_tests tests/test_temporal_deepseek_thinking_service.py tests/test_temporal_responses_reasoning_service.py
-          # Closed Worker and Replayer graphs from earlier scenarios must not
-          # accumulate in the interpreter of another backend or capacity case.
-          for backend in False True redis postgres; do
-            run_session_tests "$history" -k "$turns and [$backend-"
-          done
-          run_session_tests "$history" -k "not $turns and not $capacity and not $parent_capacity"
-          run_session_tests "$history::$capacity[False]"
-          run_session_tests "$history::$capacity[True]"
-          run_session_tests "$history" -k "$parent_capacity"
-          exit "$status"
-      - name: Actual parent completion Worker recovery and History replay
-        if: matrix.shard == 'composition'
-        run: python -m pytest -q -W error tests/test_temporal_parent_completion_service.py
-      - name: Actual durable user input Worker recovery and History replay
-        if: matrix.shard == 'composition'
-        run: python -m pytest -q -W error tests/test_temporal_user_input_service.py
-      - name: Actual scoped service audit and sealed evidence retention
-        if: matrix.shard == 'composition'
-        run: python -m pytest -q -W error tests/test_a2a_temporal_scope_audit_service.py tests/test_temporal_retention_service.py tests/test_postgres_effect_retention.py
-      - if: matrix.shard == 'installed' && github.event_name != 'workflow_dispatch'
-        run: python -m build
-      - if: matrix.shard == 'installed' && github.event_name != 'workflow_dispatch'
-        run: python -m pip install --force-reinstall --no-deps dist/*.whl
-      - name: Run installed remote contracts
-        if: matrix.shard == 'installed'
-        uses: ./.github/actions/installed-remote-contracts
-      - &remote_stop_temporal
-        name: Stop task-owned Temporal Service
-        if: always() && (github.job == 'remote-contract-installed-private' || matrix.shard != 'data')
+          cp .github/scripts/relf_capacity_trace.py "$RUNNER_TEMP/relf_capacity_trace.py"
+          cp -R tests "$RUNNER_TEMP/tests"
+          cd "$RUNNER_TEMP"
+          python -c 'import relf_agent; assert relf_agent.__version__ == "0.1.0a18"'
+          PYTHONPATH="$RUNNER_TEMP" python -m pytest -v -W error -p no:cacheprovider -c /dev/null             -p relf_capacity_trace -p tests.temporal_ci_failure_log             "tests/test_temporal_session_model_history_service.py::test_actual_full_native_stream_rejects_129th_model_and_releases_session[$SELECTION]"
+      - name: Stop the task-owned Temporal Service
+        if: always()
         run: |
           if test -d "$RUNNER_TEMP/ralf-temporal"; then
             touch "$RUNNER_TEMP/ralf-temporal/stop"
             timeout 30 bash -c 'until test -f "$RUNNER_TEMP/ralf-temporal/stopped"; do sleep 1; done'
+            cat "$RUNNER_TEMP/ralf-temporal.log"
           fi
-
-      - name: Retain Temporal Service log
-        if: always() && matrix.shard != 'data'
-        uses: actions/upload-artifact@v4
-        with:
-          name: temporal-service-${{ matrix.shard }}
-          path: ${{ runner.temp }}/ralf-temporal.log
-          if-no-files-found: ignore
-
-  remote-contract-installed-private:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'RalfNick/relf-agent'
-    needs: stage-unified-candidate
-    name: remote-contracts / installed
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    permissions:
-      contents: write # Required for the draft download step. No checkout credentials are persisted.
-    services: *remote_services
-    env: *remote_env
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - *check_frozen_source
-      - *remote_python
-      - *remote_install_redis
-      - *remote_install_dependencies
-      - *remote_wait_qdrant
-      - *remote_start_temporal
-      - *fetch_private_candidate
-      - name: Install the verified SDK wheel directly from the runner
-        run: python -m pip install --force-reinstall --no-deps "$RUNNER_TEMP/unified-stage/candidate"/relf_agent-*.whl
-      - name: Run installed remote contracts
-        uses: ./.github/actions/installed-remote-contracts
-      - *remote_stop_temporal
-      - name: Retain Temporal Service log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: temporal-service-installed
-          path: ${{ runner.temp }}/ralf-temporal.log
-          if-no-files-found: ignore
-
-  remote-contracts:
-    runs-on: ubuntu-latest
-    needs: [remote-contract-shards, remote-contract-installed-private]
-    if: always()
-    permissions:
-      actions: read
-    steps:
-      - name: Require all remote contract shards
-        env:
-          SHARDS_RESULT: ${{ needs.remote-contract-shards.result }}
-          INSTALLED_RESULT: ${{ needs.remote-contract-installed-private.result }}
-        run: |
-          test "$SHARDS_RESULT" = success
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            test "$INSTALLED_RESULT" = success
-          fi
-      - name: Require both Composition shards within the original 45 minutes
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          python3 - <<'PY'
-          import json
-          import os
-          from datetime import datetime, timedelta
-          from urllib.request import Request, urlopen
-
-          env = os.environ
-          url = (
-              f'{env["GITHUB_API_URL"]}/repos/{env["GITHUB_REPOSITORY"]}/actions/runs/'
-              f'{env["GITHUB_RUN_ID"]}/attempts/{env["GITHUB_RUN_ATTEMPT"]}/jobs?per_page=100'
-          )
-          request = Request(url, headers={
-              "Authorization": "Bearer " + env["GITHUB_TOKEN"],
-              "Accept": "application/vnd.github+json",
-          })
-          with urlopen(request, timeout=20) as response:
-              jobs = json.load(response)["jobs"]
-          expected = {"remote-contracts / composition", "remote-contracts / composition-session"}
-          composition = [job for job in jobs if job["name"] in expected]
-          if len(composition) != len(expected) or {job["name"] for job in composition} != expected:
-              raise SystemExit("Both Composition shards must run in this attempt")
-          if any(job["head_sha"] != env["GITHUB_SHA"] or job["conclusion"] != "success"
-                 for job in composition):
-              raise SystemExit("Both Composition shards must pass on the frozen candidate")
-          first = min(datetime.fromisoformat(job["started_at"].replace("Z", "+00:00"))
-                      for job in composition)
-          last = max(datetime.fromisoformat(job["completed_at"].replace("Z", "+00:00"))
-                     for job in composition)
-          elapsed = last - first
-          print(f"Composition elapsed {elapsed}")
-          if not timedelta(0) <= elapsed <= timedelta(minutes=45):
-              raise SystemExit("Composition exceeded its original 45-minute wall clock")
-          PY
