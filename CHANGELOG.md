@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a15
+
+- 复用 Session 保存阶段已解析的成员配置，保留原快照、Action 和 History 契约。
+- 隔离独立 History 与 Deployment 测试组的进程。原用例、顺序、2 秒激活限制及作业期限继续适用。[发行说明](docs/releases/0.1.0a15.md)
+
 ## 0.1.0a14
 
 - 收口 Temporal 子 Run 观察与 Session 保存的重复工作，修复断线恢复和 Python 3.13 安装验证的测试夹具。

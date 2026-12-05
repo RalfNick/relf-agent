@@ -347,15 +347,32 @@ jobs:
           tests/test_temporal_decision.py tests/test_temporal_decision_service.py
       - name: Temporal Session and context History replay
         if: matrix.shard == 'history-context'
-        run: >-
-          python -m pytest -v -W error --durations=20
-          tests/test_temporal_binding_service.py tests/test_temporal_managed_context_service.py tests/test_temporal_session_data.py
-          tests/test_temporal_session_data_service.py tests/test_temporal_parent_facade.py tests/test_temporal_starter.py
-          tests/test_temporal_review.py tests/test_temporal_custom_context.py tests/test_temporal_custom_service.py
-          tests/test_observable_temporal_service.py tests/test_temporal_session_tree_service.py tests/test_temporal_session_tree_crash_service.py
-          tests/test_temporal_session_tree_remote.py tests/test_temporal_session_tree_data_context.py tests/test_temporal_session_tree_memory_rag.py
-          tests/test_temporal_context_read_service.py tests/test_temporal_context_read_crash_service.py tests/test_temporal_context_read_remote.py
-          tests/test_temporal_context_read_h3_service.py
+        run: |
+          # Exit the interpreter between independent groups of Workers and Replayers.
+          status=0
+          run_history_tests() {
+            python -m pytest -v -W error --durations=20 -p tests.temporal_ci_failure_log "$@" || status=1
+          }
+          run_history_tests tests/test_temporal_binding_service.py \
+            tests/test_temporal_managed_context_service.py \
+            tests/test_temporal_session_data.py \
+            tests/test_temporal_session_data_service.py \
+            tests/test_temporal_parent_facade.py \
+            tests/test_temporal_starter.py \
+            tests/test_temporal_review.py \
+            tests/test_temporal_custom_context.py \
+            tests/test_temporal_custom_service.py \
+            tests/test_observable_temporal_service.py
+          run_history_tests tests/test_temporal_session_tree_service.py \
+            tests/test_temporal_session_tree_crash_service.py \
+            tests/test_temporal_session_tree_remote.py \
+            tests/test_temporal_session_tree_data_context.py \
+            tests/test_temporal_session_tree_memory_rag.py
+          run_history_tests tests/test_temporal_context_read_service.py \
+            tests/test_temporal_context_read_crash_service.py \
+            tests/test_temporal_context_read_remote.py
+          run_history_tests tests/test_temporal_context_read_h3_service.py
+          exit "$status"
       - name: Temporal Profile factories, owned shutdown and recovery
         if: matrix.shard == 'deployment'
         run: python -m pytest -v -W error tests/test_temporal_assembly_review.py tests/test_temporal_profiles.py tests/test_temporal_runtime_profile.py tests/test_temporal_assembly.py tests/test_temporal_assembly_lifetime.py tests/test_temporal_assembly_cleanup.py tests/test_temporal_worker_wrapping.py tests/test_temporal_profile_example.py tests/test_temporal_profile_service.py tests/test_temporal_profile_remote.py tests/test_temporal_profile_close_service.py
@@ -373,7 +390,42 @@ jobs:
         run: python -m pytest -q -W error tests/test_temporal_deployment_admission_state.py tests/test_temporal_deployment_admission_workflow.py tests/test_temporal_deployment_admission_service.py
       - name: Temporal multiversion Host and original queues
         if: matrix.shard == 'deployment'
-        run: python -m pytest -v -W error --durations=20 tests/test_temporal_catalog_assembly.py tests/test_temporal_catalog_lifetime.py tests/test_temporal_profile_host.py tests/test_temporal_host_lifetime.py tests/test_temporal_host_routing.py tests/test_temporal_host_sessions.py tests/test_temporal_journal_configuration.py tests/test_temporal_catalog_example.py tests/test_temporal_profile_host_service.py tests/test_temporal_host_close_service.py tests/test_temporal_host_review.py tests/test_temporal_startup_options.py tests/test_temporal_host_preflight.py tests/test_temporal_host_preflight_service.py tests/test_cli_temporal_service.py tests/test_http_temporal_service.py tests/test_mcp_http_temporal_service.py tests/test_workspace_temporal_service.py tests/test_workspace_binding_temporal.py tests/test_workspace_binding_review.py tests/test_workspace_binding_temporal_service.py tests/test_workspace_write_execution.py tests/test_workspace_write_temporal_service.py tests/test_skill_execution.py tests/test_skill_temporal_service.py tests/test_skill_binding_temporal.py tests/test_skill_binding_temporal_service.py tests/test_skill_document_temporal_service.py tests/test_workspace_write_lifetime_service.py
+        run: |
+          # Exit the interpreter between independent groups of Workers and Replayers.
+          status=0
+          run_deployment_tests() {
+            python -m pytest -v -W error --durations=20 -p tests.temporal_ci_failure_log "$@" || status=1
+          }
+          run_deployment_tests tests/test_temporal_catalog_assembly.py \
+            tests/test_temporal_catalog_lifetime.py \
+            tests/test_temporal_profile_host.py \
+            tests/test_temporal_host_lifetime.py \
+            tests/test_temporal_host_routing.py \
+            tests/test_temporal_host_sessions.py \
+            tests/test_temporal_journal_configuration.py \
+            tests/test_temporal_catalog_example.py \
+            tests/test_temporal_profile_host_service.py \
+            tests/test_temporal_host_close_service.py \
+            tests/test_temporal_host_review.py \
+            tests/test_temporal_startup_options.py \
+            tests/test_temporal_host_preflight.py \
+            tests/test_temporal_host_preflight_service.py \
+            tests/test_cli_temporal_service.py \
+            tests/test_http_temporal_service.py \
+            tests/test_mcp_http_temporal_service.py
+          run_deployment_tests tests/test_workspace_temporal_service.py \
+            tests/test_workspace_binding_temporal.py \
+            tests/test_workspace_binding_review.py \
+            tests/test_workspace_binding_temporal_service.py \
+            tests/test_workspace_write_execution.py \
+            tests/test_workspace_write_temporal_service.py
+          run_deployment_tests tests/test_skill_execution.py \
+            tests/test_skill_temporal_service.py \
+            tests/test_skill_binding_temporal.py \
+            tests/test_skill_binding_temporal_service.py \
+            tests/test_skill_document_temporal_service.py \
+            tests/test_workspace_write_lifetime_service.py
+          exit "$status"
       - name: Actual Temporal Artifact bindings and independent Worker recovery
         if: matrix.shard == 'composition'
         run: python -m pytest -q -W error tests/test_artifact_binding_temporal.py tests/test_artifact_binding_temporal_review.py tests/test_artifact_binding_temporal_service.py tests/test_artifact_binding_lifetime_service.py

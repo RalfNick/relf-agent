@@ -1,10 +1,17 @@
 # 当前本地交付
 
+## 0.1.0a15
+
+SDK 和资料助手均为 `0.1.0a15`。源码提交和四份原制品的 SHA-256 见
+[固定门禁清单](../tools/unified_candidate_artifacts.json)，验收按
+[发行说明](releases/0.1.0a15.md)的同包门禁执行。
+
 ## 0.1.0a14
 
-SDK 和资料助手均为 `0.1.0a14`。源码提交和四份原制品的 SHA-256 见
-[固定门禁清单](../tools/unified_candidate_artifacts.json)，范围与验收见
-[发行说明](releases/0.1.0a14.md)。
+SDK 和资料助手均为 `0.1.0a14`。保留 [原清单](https://github.com/RalfNick/relf-agent/blob/c65fe9f7c8154025727965328f51720025e3a3da/tools/unified_candidate_artifacts.json)
+及原制品。Composition 两组在 36 分 52 秒内通过，History／Context 和
+Deployment 各有一项激活超时。[原始门禁](https://github.com/RalfNick/relf-agent/actions/runs/47500690204) ·
+[发行说明](releases/0.1.0a14.md)
 
 本地 a13 预检包保存在原目录，未推送或上传。[a13 预检记录](releases/0.1.0a13.md)
 

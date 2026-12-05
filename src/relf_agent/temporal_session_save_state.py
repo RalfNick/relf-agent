@@ -66,10 +66,8 @@ def validate_protocol(manifest):
 
 
 def prepare(state, result):
-    if (
-        "session_save_protocol" not in state.step_manifest
-        or "session_data" not in state.step_manifest
-    ):
+    step_manifest = state.step_manifest
+    if "session_save_protocol" not in step_manifest or "session_data" not in step_manifest:
         return False
     if str(state.node) in state.session_stages:
         raise DefinitionMismatch("Original Session save stage was already prepared")
@@ -80,7 +78,7 @@ def prepare(state, result):
         "session_data_node": state.node,
         **execution_fields(state.request),
     }
-    validate_snapshot(state.context_snapshot, state.step_manifest, context_request)
+    validate_snapshot(state.context_snapshot, step_manifest, context_request)
     source = state.context_snapshot["session_data"]
     model = next(
         a
@@ -92,7 +90,7 @@ def prepare(state, result):
         "task": detached(state.completion_task),
         "content": detached(result),
     }
-    native = state.step_manifest.get("model_history_protocol") == 2
+    native = step_manifest.get("model_history_protocol") == 2
     if native:
         from .temporal_session_model_history import path
 

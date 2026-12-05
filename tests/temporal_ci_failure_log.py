@@ -1,4 +1,4 @@
-"""Preserve failure evidence when Ubuntu cancels a long Composition job."""
+"""Preserve failure evidence when Ubuntu cancels a long Temporal contract job."""
 
 
 def pytest_runtest_logreport(report):
