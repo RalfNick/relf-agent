@@ -17,6 +17,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         python: ['3.11', '3.12', '3.13']
     steps:
@@ -272,7 +273,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["data","history","history-context","deployment","composition"]' || '["data","history","history-context","deployment","composition","installed"]') }}
+        shard: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["data","history","history-context","deployment","composition","composition-session"]' || '["data","history","history-context","deployment","composition","composition-session","installed"]') }}
     timeout-minutes: 45
     services: &remote_services
       redis:
@@ -380,7 +381,7 @@ jobs:
         if: matrix.shard == 'composition'
         run: python -m pytest -q -W error tests/test_temporal_model_continuation.py tests/test_temporal_continuation_service.py
       - name: Actual thinking model and complete Session continuation recovery
-        if: matrix.shard == 'composition'
+        if: matrix.shard == 'composition-session'
         run: |
           : "${RALF_TEST_NATIVE_REDIS_URL:?Native Session Redis is required}"
           python -m pytest -v -W error --durations=20 -p tests.temporal_ci_failure_log tests/test_temporal_deepseek_thinking_service.py tests/test_temporal_responses_reasoning_service.py tests/test_temporal_session_model_history_service.py
@@ -456,6 +457,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: [remote-contract-shards, remote-contract-installed-private]
     if: always()
+    permissions:
+      actions: read
     steps:
       - name: Require all remote contract shards
         env:
@@ -466,3 +469,41 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             test "$INSTALLED_RESULT" = success
           fi
+      - name: Require both Composition shards within the original 45 minutes
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from datetime import datetime, timedelta
+          from urllib.request import Request, urlopen
+
+          env = os.environ
+          url = (
+              f'{env["GITHUB_API_URL"]}/repos/{env["GITHUB_REPOSITORY"]}/actions/runs/'
+              f'{env["GITHUB_RUN_ID"]}/attempts/{env["GITHUB_RUN_ATTEMPT"]}/jobs?per_page=100'
+          )
+          request = Request(url, headers={
+              "Authorization": "Bearer " + env["GITHUB_TOKEN"],
+              "Accept": "application/vnd.github+json",
+          })
+          with urlopen(request, timeout=20) as response:
+              jobs = json.load(response)["jobs"]
+          expected = {"remote-contracts / composition", "remote-contracts / composition-session"}
+          composition = [job for job in jobs if job["name"] in expected]
+          if len(composition) != len(expected) or {job["name"] for job in composition} != expected:
+              raise SystemExit("Both Composition shards must run in this attempt")
+          if any(job["head_sha"] != env["GITHUB_SHA"] or job["conclusion"] != "success"
+                 for job in composition):
+              raise SystemExit("Both Composition shards must pass on the frozen candidate")
+          first = min(datetime.fromisoformat(job["started_at"].replace("Z", "+00:00"))
+                      for job in composition)
+          last = max(datetime.fromisoformat(job["completed_at"].replace("Z", "+00:00"))
+                     for job in composition)
+          elapsed = last - first
+          print(f"Composition elapsed {elapsed}")
+          if not timedelta(0) <= elapsed <= timedelta(minutes=45):
+              raise SystemExit("Composition exceeded its original 45-minute wall clock")
+          PY
