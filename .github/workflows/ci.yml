@@ -11,6 +11,10 @@ on:
         description: Target the original Python 3.12 Coding failures
         type: boolean
         default: false
+      coding_with_patch:
+        description: Apply the candidate Coding revalidation patch for a same-host-class comparison
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -125,6 +129,12 @@ jobs:
         run: |
           test "$(uname -m)" = x86_64
           git diff --exit-code 9856d061989d4be02b8055e999ac6422ffc1e336 HEAD -- src examples tests pyproject.toml MANIFEST.in tools
+      - name: Apply only the candidate Coding correction
+        if: inputs.coding_with_patch
+        run: |
+          git apply --check --unidiff-zero .github/scripts/a11-coding-revalidation.patch
+          git apply --unidiff-zero .github/scripts/a11-coding-revalidation.patch
+          git diff --check
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12.16'

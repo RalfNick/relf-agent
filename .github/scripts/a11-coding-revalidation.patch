@@ -1,0 +1,155 @@
+diff --git a/src/relf_agent/coding_create_inventory.py b/src/relf_agent/coding_create_inventory.py
+index a5e72bd..cd689c0 100644
+--- a/src/relf_agent/coding_create_inventory.py
++++ b/src/relf_agent/coding_create_inventory.py
+@@ -216 +216 @@ def source_paths():
+-def _source_digest(path):
++def _source_digest(path, *, directory_fd=None):
+@@ -226 +226 @@ def _source_digest(path):
+-        if str(path) != str(path.resolve(strict=True)):
++        if directory_fd is None and path != path.resolve(strict=True):
+@@ -228 +228 @@ def _source_digest(path):
+-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
++        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
+@@ -244 +244 @@ def _source_digest(path):
+-        current = path.lstat()
++        current = os.stat(path, dir_fd=directory_fd, follow_symlinks=False)
+@@ -262 +262,33 @@ def source_inventory():
+-    return {name: _source_digest(path) for name, path in source_paths().items()}
++    import os
++    from pathlib import Path
++
++    paths = {name: Path(path) for name, path in source_paths().items()}
++    if not paths:
++        return {}
++    directory = next(iter(paths.values())).parent
++    if any(path.parent != directory for path in paths.values()):
++        return {name: _source_digest(path) for name, path in paths.items()}
++
++    # Hold the verified common directory while every file is opened and
++    # hashed independently. A replacement at the original path invalidates
++    # the whole inventory.
++    directory_fd = None
++    try:
++        if directory != directory.resolve(strict=True):
++            raise DefinitionMismatch("CREATE supervision source alias changed")
++        directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
++        opened = os.fstat(directory_fd)
++        result = {
++            name: _source_digest(path.name, directory_fd=directory_fd)
++            for name, path in paths.items()
++        }
++        if directory != directory.resolve(strict=True) or not os.path.samestat(
++            opened, directory.lstat()
++        ):
++            raise DefinitionMismatch("CREATE supervision source directory changed")
++        return result
++    except OSError:
++        raise DefinitionMismatch("CREATE supervision source is unavailable") from None
++    finally:
++        if directory_fd is not None:
++            os.close(directory_fd)
+diff --git a/src/relf_agent/local_delegated_coding.py b/src/relf_agent/local_delegated_coding.py
+index 00f7d89..26ccabd 100644
+--- a/src/relf_agent/local_delegated_coding.py
++++ b/src/relf_agent/local_delegated_coding.py
+@@ -44 +43,0 @@ def manifest_tools(engine, names):
+-            handler.check()
+@@ -321 +319,0 @@ class LocalCodingAuthority:
+-        handler.check()
+diff --git a/tests/test_coding_create_inventory.py b/tests/test_coding_create_inventory.py
+index 7e9e577..f039c4b 100644
+--- a/tests/test_coding_create_inventory.py
++++ b/tests/test_coding_create_inventory.py
+@@ -207,0 +208,63 @@ def test_worker_source_declaration_binds_exact_files_and_detects_later_change(
++def test_worker_source_inventory_reuses_verified_common_directory(monkeypatch):
++    inventory = module()
++    expected = inventory.source_inventory()
++    resolve = os.path.realpath
++    paths = []
++
++    def record(path, **kwargs):
++        paths.append(Path(path))
++        return resolve(path, **kwargs)
++
++    monkeypatch.setattr(os.path, "realpath", record)
++
++    assert inventory.source_inventory() == expected
++    package = Path(inventory.__file__).parent
++    assert paths == [Path(inventory.__file__), package, package]
++
++
++def test_shared_directory_inventory_rechecks_file_contents_and_rejects_aliases(
++    tmp_path, monkeypatch
++):
++    inventory = module()
++    first, second = tmp_path / "first.py", tmp_path / "second.py"
++    first.write_bytes(b"first")
++    second.write_bytes(b"second")
++    monkeypatch.setattr(
++        inventory, "source_paths", lambda: {"first": str(first), "second": str(second)}
++    )
++    before = inventory.source_inventory()
++
++    first.write_bytes(b"changed")
++    assert inventory.source_inventory() == {
++        "first": hashlib.sha256(b"changed").hexdigest(),
++        "second": before["second"],
++    }
++
++    first.unlink()
++    first.symlink_to(second)
++    with pytest.raises(RalfError):
++        inventory.source_inventory()
++
++
++def test_shared_directory_inventory_rejects_directory_replacement(tmp_path, monkeypatch):
++    inventory = module()
++    directory = tmp_path / "sources"
++    directory.mkdir()
++    source = directory / "first.py"
++    source.write_bytes(b"first")
++    monkeypatch.setattr(inventory, "source_paths", lambda: {"first": str(source)})
++    digest = inventory._source_digest
++
++    def replace_after_read(*args, **kwargs):
++        result = digest(*args, **kwargs)
++        directory.rename(tmp_path / "retired")
++        directory.mkdir()
++        source.write_bytes(b"replacement")
++        return result
++
++    monkeypatch.setattr(inventory, "_source_digest", replace_after_read)
++
++    with pytest.raises(RalfError, match="source directory changed"):
++        inventory.source_inventory()
++
++
+diff --git a/tests/test_local_delegated_coding.py b/tests/test_local_delegated_coding.py
+index f10b56c..0c74e65 100644
+--- a/tests/test_local_delegated_coding.py
++++ b/tests/test_local_delegated_coding.py
+@@ -214,0 +215,23 @@ def coding_engine(tmp_path, runner, responses=None):
++def test_coding_manifest_uses_only_registration_and_resource_checks(tmp_path):
++    from relf_agent.local_delegated_coding import manifest_tools
++
++    class AccountedRunner(LifecycleRunner):
++        identity_reads = 0
++
++        @property
++        def identity(self):
++            self.identity_reads += 1
++            return LifecycleRunner.identity
++
++    runner = AccountedRunner()
++    runtime, _ = coding_engine(tmp_path, runner)
++    try:
++        runner.identity_reads = 0
++        assert manifest_tools(runtime, ("coding",)) == {"coding": LifecycleRunner.identity}
++        # Registration and resource access each verify before and after the
++        # ownership callback.
++        assert runner.identity_reads == 4
++    finally:
++        runtime.close()
++
++
