@@ -1,6 +1,6 @@
 # Relf-Agent
 
-当前 Alpha 为 `0.1.0a13`，覆盖受管理 Workflow 节点、跨进程回执恢复和 Claude 多文件受控回退。制品和验收范围见[交付记录](https://github.com/RalfNick/relf-agent/blob/main/docs/current-delivery.md)。
+当前 Alpha 为 `0.1.0a14`，覆盖受管理 Workflow 节点、跨进程回执恢复和 Claude 多文件受控回退。制品和验收范围见[交付记录](https://github.com/RalfNick/relf-agent/blob/main/docs/current-delivery.md)。
 
 当前源码已包含事件／展示流、安装后连续教程、组件替换和 Local 无模型 Tool 图。推荐安装包、精确来源、哈希、支持矩阵及验收状态集中在[当前交付入口](https://github.com/RalfNick/relf-agent/blob/main/docs/current-delivery.md)；原 Alpha 与历史私有包保持原资格。
 

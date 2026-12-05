@@ -384,7 +384,25 @@ jobs:
         if: matrix.shard == 'composition-session'
         run: |
           : "${RALF_TEST_NATIVE_REDIS_URL:?Native Session Redis is required}"
-          python -m pytest -v -W error --durations=20 -p tests.temporal_ci_failure_log tests/test_temporal_deepseek_thinking_service.py tests/test_temporal_responses_reasoning_service.py tests/test_temporal_session_model_history_service.py
+          status=0
+          run_session_tests() {
+            python -m pytest -v -W error --durations=20 -p tests.temporal_ci_failure_log "$@" || status=1
+          }
+          history=tests/test_temporal_session_model_history_service.py
+          turns=test_actual_session_two_turns_preserve_native_tool_signature_and_replay
+          capacity=test_actual_full_native_stream_rejects_129th_model_and_releases_session
+          parent_capacity=test_actual_parent_capacity_failure_releases_without_partial_publication
+          run_session_tests tests/test_temporal_deepseek_thinking_service.py tests/test_temporal_responses_reasoning_service.py
+          # Closed Worker and Replayer graphs from earlier scenarios must not
+          # accumulate in the interpreter of another backend or capacity case.
+          for backend in False True redis postgres; do
+            run_session_tests "$history" -k "$turns and [$backend-"
+          done
+          run_session_tests "$history" -k "not $turns and not $capacity and not $parent_capacity"
+          run_session_tests "$history::$capacity[False]"
+          run_session_tests "$history::$capacity[True]"
+          run_session_tests "$history" -k "$parent_capacity"
+          exit "$status"
       - name: Actual parent completion Worker recovery and History replay
         if: matrix.shard == 'composition'
         run: python -m pytest -q -W error tests/test_temporal_parent_completion_service.py
