@@ -1,10 +1,17 @@
 # 当前本地交付
 
+## 0.1.0a21
+
+SDK 和资料助手均为 `0.1.0a21`。源码提交和四份原制品的 SHA-256 见
+[固定门禁清单](../tools/unified_candidate_artifacts.json)，验收按
+[发行说明](releases/0.1.0a21.md)的同包门禁执行。
+
 ## 0.1.0a20
 
-SDK 和资料助手均为 `0.1.0a20`。源码提交和四份原制品的 SHA-256 见
-[固定门禁清单](../tools/unified_candidate_artifacts.json)，验收按
-[发行说明](releases/0.1.0a20.md)的同包门禁执行。
+保留 a20 的[原清单](https://github.com/RalfNick/relf-agent/blob/b894f96dd14a2294cb62399f34e6168a2ac404a0/tools/unified_candidate_artifacts.json)
+和原制品。安装门禁的 History 差异是原 Run 在快照后采纳 Registry 释放回执。
+[原门禁](https://github.com/RalfNick/relf-agent/actions/runs/47513858850) ·
+[安装失败](https://github.com/RalfNick/relf-agent/actions/runs/47513858850/job/145654994132)
 
 ## 0.1.0a19
 

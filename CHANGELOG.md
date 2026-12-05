@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a21
+
+- 在原 Run 确认采纳释放回执后才记录保留测试的基线 History。保留原 SQL 回滚、逐字节比较和回放断言。[发行说明](docs/releases/0.1.0a21.md)
+
 ## 0.1.0a20
 
 - 统一资料助手导入版本、SDK、CLI 和发行元数据，构建自 SDK sdist 的资料助手原包核对在完整回归前执行。[发行说明](docs/releases/0.1.0a20.md)

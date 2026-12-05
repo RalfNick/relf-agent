@@ -12,6 +12,7 @@ from relf_agent.errors import DefinitionMismatch, ValidationError
 from relf_agent.temporal_journal import PostgresEffectJournal
 from relf_agent.types import canonical
 from tests.test_a2a_temporal_http_service import HTTPProvider
+from tests.test_temporal_deployment_dispatch_service import _eventually
 from tests.test_temporal_deployment_public_service import public_system
 
 pytestmark = pytest.mark.skipif(
@@ -128,6 +129,11 @@ def test_actual_seal_gates_compaction_and_original_sdk_cold_receipts(tmp_path, k
                             controls.append(("reconcile", action, result, receipt))
                         await system.engine.drive(handle.run_id, wait_seconds=0)
                     await system.count(0)
+                    # The Registry can release capacity before the original Run adopts its receipt.
+                    await _eventually(
+                        lambda: system.engine.events(handle.run_id),
+                        lambda events: any(event.kind == "deployment_retired" for event in events),
+                    )
                     await system.evidence(handle.run_id)
                     main = await (
                         await journal.connection.execute(
