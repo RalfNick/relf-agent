@@ -7,12 +7,17 @@ on:
         description: Original a11 private staging release ID
         required: true
         type: string
+      coding_only:
+        description: Target the original Python 3.12 Coding failures
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   composition-diagnostic:
+    if: ${{ !inputs.coding_only }}
     name: a11 Composition / ${{ matrix.order }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -105,3 +110,35 @@ jobs:
             timeout 30 bash -c 'until test -f "$RUNNER_TEMP/ralf-temporal/stopped"; do sleep 1; done'
             cat "$RUNNER_TEMP/ralf-temporal.log"
           fi
+
+  coding-diagnostic:
+    if: inputs.coding_only
+    name: a11 Coding / Python 3.12
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify original a11 source
+        run: |
+          test "$(uname -m)" = x86_64
+          git diff --exit-code 9856d061989d4be02b8055e999ac6422ffc1e336 HEAD -- src examples tests pyproject.toml MANIFEST.in tools
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.16'
+      - run: python -m pip install -c .github/scripts/a11-coding-dependencies.txt -e '.[dev,pdf,tokenizer,skills,temporal]'
+      - name: Reproduce the five original cases
+        run: >-
+          python .github/scripts/a11-composition-diagnostic.py -v --full-trace --durations=10
+          'tests/test_codex_runner.py::test_caller_cancellation_waits_actual_native_resource_retirement[1.6]'
+          'tests/test_connected_coding_lifecycle.py::test_cancelled_resolution_retires_original_owner_without_auth_or_reread[caller_cancel]'
+          'tests/test_connected_coding_lifecycle.py::test_cancelled_resolution_retires_original_owner_without_auth_or_reread[runner_close]'
+          tests/test_connected_coding_lifecycle.py::test_completed_connection_resolves_once_and_close_leaves_source_borrowed
+          'tests/test_connected_coding_loop.py::test_original_approval_authentication_and_fence_do_not_persist_credentials[completed]'
+      - name: Exercise the original affected modules in their suite order
+        if: success()
+        run: >-
+          python .github/scripts/a11-composition-diagnostic.py -v --full-trace --durations=20
+          tests/test_codex_runner.py tests/test_connected_coding_lifecycle.py tests/test_connected_coding_loop.py
