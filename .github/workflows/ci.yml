@@ -59,7 +59,10 @@ jobs:
           git diff --exit-code 9856d061989d4be02b8055e999ac6422ffc1e336 HEAD -- src examples tests pyproject.toml MANIFEST.in tools
           uname -a
           nproc
-          cat /sys/fs/cgroup/cpu.max
+          cat /proc/self/cgroup
+          if test -r /sys/fs/cgroup/cpu.max; then
+            cat /sys/fs/cgroup/cpu.max
+          fi
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12.16'
