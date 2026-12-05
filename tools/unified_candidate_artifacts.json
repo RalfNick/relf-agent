@@ -1,18 +1,18 @@
 {
-  "version": "0.1.0a19",
-  "application_version": "0.1.0a19",
+  "version": "0.1.0a20",
+  "application_version": "0.1.0a20",
   "distribution_name": "relf-agent",
   "python_module": "relf_agent",
   "cli_name": "relf",
-  "artifact_source_commit": "d7a8270630ffc1abdfb3c9e16904a880f1462b8c",
+  "artifact_source_commit": "caf5b5521115ea482168b7d7996d2e52743fad94",
   "product_files": {
     "relf_agent": 621,
     "local_documents": 8
   },
   "artifacts": {
-    "relf_agent-0.1.0a19-py3-none-any.whl": "c5f9b6a9caa60ded4dd5d3572819e2edc9d9029d75945fd01e44e2172a6e5f6b",
-    "relf_agent-0.1.0a19.tar.gz": "fc2c77e50e70d866f3d89fd0318dddd2a3ebab4a234a6c87f22bf2cc4e5390c1",
-    "relf_local_documents_example-0.1.0a19-py3-none-any.whl": "da19844a900db2ab107cbe8fb568fecb2231ba7f75a4c375ffb5123f372d1a59",
-    "relf_local_documents_example-0.1.0a19.tar.gz": "4d370ed95a5834840ed2f01bb32a8bf92144b52327c88af130c64e1d33093fa7"
+    "relf_agent-0.1.0a20-py3-none-any.whl": "11e76c2d2a2168844b6a0ec0f6e7bf0793eb0414e2015126720327aece87ee5f",
+    "relf_agent-0.1.0a20.tar.gz": "46e26ae13f172efdba69b8f1184fc4400c57048aad322a2ed82790361fe791da",
+    "relf_local_documents_example-0.1.0a20-py3-none-any.whl": "b2aa0c2abc6af0964b99aab961ce58f8b4a8c9c47f3eacba904cef18e1dd25af",
+    "relf_local_documents_example-0.1.0a20.tar.gz": "c77122ff69cd5953ad9d16233c64970521f61a8329c19e43df0ef3ff573b4315"
   }
 }
