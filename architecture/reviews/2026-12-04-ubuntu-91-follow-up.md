@@ -47,4 +47,4 @@ Temporal SDK 1.35.0 与 1.37.0 均回放通过同一组 20 份归档 History。
 
 源码目录外安装本批 SDK，搭配 Temporal SDK 1.37.0，通过了受控 ACK 退休延迟、PostgreSQL 动态图和 Worker 重启
 三项真实服务用例。两套隔离安装各回放通过相同的 20 份 History。
-[.92 固定门禁清单](../../tools/unified_candidate_artifacts.json)
+[.92 固定门禁清单](https://github.com/RalfNick/relf-agent/blob/9b87841f473e53b111744239a9b77b42a1c478d3/tools/unified_candidate_artifacts.json)

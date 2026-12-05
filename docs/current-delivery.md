@@ -3,7 +3,8 @@
 ## 0.1.0a9 发布候选
 
 SDK `relf-agent` 与资料助手 `relf-local-documents-example` 均使用 `0.1.0a9`。
-按[发行说明](releases/0.1.0a9.md)核对验收范围和兼容边界。
+从源码提交 `d157fe4` 冻结四份制品。按[固定门禁清单](../tools/unified_candidate_artifacts.json)
+核对 SHA-256，按[发行说明](releases/0.1.0a9.md)核对验收范围和兼容边界。
 
 ## 2026-12-01 统一候选
 
