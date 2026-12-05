@@ -3,6 +3,7 @@
 import asyncio
 import os
 import uuid
+from contextlib import AsyncExitStack
 
 import pytest
 
@@ -82,7 +83,13 @@ async def scenario(root, private, scope, kind, managed, rooted=True, *, context_
     host = Runtime.from_temporal(engine)
     addresses = []
     try:
-        async with build_temporal_worker(client, task_queue=queue, runtime=execution):
+        async with AsyncExitStack() as worker:
+            await worker.enter_async_context(
+                build_temporal_worker(client, task_queue=queue, runtime=execution)
+            )
+            worker.push_async_callback(execution.close_session_execution)
+            if context_reads:
+                worker.push_async_callback(execution.close_context_execution)
             entry = await host.open_session(selected, "chat", command_id="open")
             for index in (0, 1):
                 turn = await entry.submit("task", command_id=f"turn-{index}", budget=32)
@@ -127,9 +134,6 @@ async def scenario(root, private, scope, kind, managed, rooted=True, *, context_
             assert addresses[0] == addresses[1]
             assert len(provider.calls) == 2
     finally:
-        if context_reads:
-            await execution.close_context_execution()
-        await execution.close_session_execution()
         await host.aclose()
         await engine.aclose()
 

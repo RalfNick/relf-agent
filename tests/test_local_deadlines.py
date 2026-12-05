@@ -743,7 +743,9 @@ def test_late_response_cannot_adopt_tools_when_the_model_blocked_the_event_loop(
         engine.close()
 
 
-def test_final_completion_rechecks_after_a_synchronous_session_append(tmp_path):
+def test_final_completion_rechecks_after_a_synchronous_session_append(
+    tmp_path, advance_deadline_clock
+):
     class BlockingSessions:
         backend_id = "deadline-blocking-session:1"
         messages = []
@@ -752,8 +754,8 @@ def test_final_completion_rechecks_after_a_synchronous_session_append(tmp_path):
             return len(self.messages), list(self.messages)
 
         def append(self, scope, session, message, *, expected_revision, message_id):
-            time.sleep(0.08)
             self.messages.append(message)
+            advance_deadline_clock(expires_at)
             return len(self.messages)
 
     sessions = BlockingSessions()
@@ -765,6 +767,7 @@ def test_final_completion_rechecks_after_a_synchronous_session_append(tmp_path):
     )
     try:
         handle = engine.submit(AgentSpec("agent", "Answer"), "task", command_id="s")
+        expires_at = engine.store.run(handle.run_id)["local_deadlines"]["run_expires_at"]
         snapshot = asyncio.run(engine.drive(handle.run_id))
         assert len(sessions.messages) == 1  # The already-started external write is retained.
         assert snapshot.state == "cancelled" and snapshot.error["code"] == "deadline_exceeded"

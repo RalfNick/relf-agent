@@ -3,6 +3,7 @@
 import asyncio
 import os
 import uuid
+from contextlib import AsyncExitStack
 
 import pytest
 
@@ -67,7 +68,13 @@ def test_actual_tree_bound_memory_and_rag_finish_before_root_save(
         )
         host = Runtime.from_temporal(engine)
         try:
-            async with build_temporal_worker(client, task_queue=queue, runtime=execution):
+            async with AsyncExitStack() as worker:
+                await worker.enter_async_context(
+                    build_temporal_worker(client, task_queue=queue, runtime=execution)
+                )
+                worker.push_async_callback(execution.close_session_execution)
+                if context_reads:
+                    worker.push_async_callback(execution.close_context_execution)
                 entry = await host.open_session(definition(kind), "chat", command_id="open")
                 for index in (0, 1):
                     turn = await entry.submit("task", command_id=f"turn-{index}", budget=32)
@@ -124,9 +131,6 @@ def test_actual_tree_bound_memory_and_rag_finish_before_root_save(
                     record = facts.recall(scope, namespace, RecallQuery())
                     assert record.items, namespace
         finally:
-            if context_reads:
-                await execution.close_context_execution()
-            await execution.close_session_execution()
             await host.aclose()
             await engine.aclose()
             facts.store.close()

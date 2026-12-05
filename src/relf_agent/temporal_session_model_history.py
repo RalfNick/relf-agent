@@ -298,9 +298,10 @@ def freeze(state):
 
 def publish(session, proofs):
     from .session_model_history import validate_native_history_envelope
-    from .temporal_state import detached
 
-    candidate = detached(session.native_history)
+    # Previously adopted episodes are Session-owned. Copy only the lists
+    # being extended so a failed publication cannot touch the original.
+    candidate = dict(session.native_history)
     for proof in proofs:
         if proof["snapshot"]["state"] != "succeeded":
             # Root success is proved by the caller; unsuccessful members cannot
@@ -402,9 +403,10 @@ def publish(session, proofs):
             evidence.sort(key=lambda message: message["order"])
             if episode["history"][2:] != [item["message"] for item in evidence]:
                 raise DefinitionMismatch("Native episode changed original adopted message evidence")
-            items = candidate.setdefault(episode["stream"], [])
-            items.append(episode)
+            stream_key = episode["stream"]
+            items = [*candidate.get(stream_key, ()), episode]
             _stream_capacity(items)
+            candidate[stream_key] = items
     return candidate
 
 

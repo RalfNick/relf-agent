@@ -1179,6 +1179,35 @@ def test_pure_publication_filters_failed_members_under_assumed_successful_root_e
     asyncio.run(run())
 
 
+def test_native_publication_copies_the_updated_list_and_detaches_new_evidence(monkeypatch):
+    from relf_agent import temporal_state
+
+    async def run():
+        spec = AgentSpec("native", "Answer", tools=("one", "two"))
+        host, session, _ = setup(spec)
+        await execute(host, session, "first", "turn-one")
+        earlier = session.native_history
+        (key,) = earlier
+        original = copy.deepcopy(earlier)
+        detached = temporal_state.detached
+
+        def check_copy(value):
+            if value is earlier:
+                pytest.fail("Publication copied the complete previously published Session")
+            return detached(value)
+
+        monkeypatch.setattr(temporal_state, "detached", check_copy)
+        second = await execute(host, session, "second", "turn-two")
+        assert earlier == original
+        assert session.native_history[key] is not earlier[key]
+        assert session.native_history[key][0] is earlier[key][0]
+        published = copy.deepcopy(session.native_history[key][1])
+        second.native_history_episodes[0]["history"][1]["content"] = "unaccepted change"
+        assert session.native_history[key][1] == published
+
+    asyncio.run(run())
+
+
 def test_nullable_schema_keeps_accepted_null_final_across_two_native_turns():
     from relf_agent import ModelResponse
 

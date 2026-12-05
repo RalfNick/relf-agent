@@ -332,6 +332,10 @@ def test_redrive_after_lost_publish_uses_new_run_and_original_business_id(tmp_pa
                 assert (
                     await action.wait(wait_timeout=3, terminal_only=True)
                 ).snapshot.state == "failed"
+                original_run = await runtime.aattach(initial.ref)
+                assert (
+                    await original_run.wait(wait_timeout=3, terminal_only=True)
+                ).snapshot.state == "failed"
                 archived = await source.dead_letter(initial.delivery, outbox=outbox, topic="failed")
                 tampered = archived.message.payload
                 tampered["original"]["payload"]["amount"] = 9000

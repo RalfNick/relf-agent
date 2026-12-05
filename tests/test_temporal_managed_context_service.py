@@ -123,6 +123,13 @@ def test_actual_history_restores_summary_before_adoption_after_worker_kill(
             await asyncio.to_thread(first.wait, timeout=5)
             await start("resume")
             done = await engine.drive(h.run_id)
+            if done.state != "succeeded":
+                details = await engine.diagnostics(h.run_id)
+                print("Context recovery state", details.workflow)
+                for child in (details.workflow or {}).get("children", []):
+                    view = await engine.diagnostics(child["run_id"])
+                    print("Child recovery state", view.snapshot.error, view.workflow)
+                print("Resumed Worker log", (tmp_path / "worker-resume.log").read_text())
             assert done.state == "succeeded", done
             diagnostics = await engine.diagnostics(h.run_id)
             assert diagnostics.budget["reserved"] == diagnostics.budget["unknown"] == 0

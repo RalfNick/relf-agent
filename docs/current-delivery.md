@@ -1,10 +1,17 @@
 # 当前本地交付
 
+## 0.1.0a19
+
+SDK 和资料助手均为 `0.1.0a19`。源码提交和四份原制品的 SHA-256 见
+[固定门禁清单](../tools/unified_candidate_artifacts.json)，验收按
+[发行说明](releases/0.1.0a19.md)的同包门禁执行。
+
 ## 0.1.0a18
 
-SDK 和资料助手均为 `0.1.0a18`。源码提交和四份原制品的 SHA-256 见
-[固定门禁清单](../tools/unified_candidate_artifacts.json)，验收按
-[发行说明](releases/0.1.0a18.md)的同包门禁执行。
+保留 a18 的 [原清单](https://github.com/RalfNick/relf-agent/blob/47d537baaf2f164766515aa937c45f055372b093/tools/unified_candidate_artifacts.json)
+和原制品。History-Context 的并行恢复观察超时和定向回放失败见
+[原门禁](https://github.com/RalfNick/relf-agent/actions/runs/47509036698)及
+[同包诊断](https://github.com/RalfNick/relf-agent/actions/runs/47510549931)。
 
 ## 0.1.0a17
 

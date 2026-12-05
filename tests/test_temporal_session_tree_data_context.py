@@ -3,6 +3,7 @@
 import asyncio
 import os
 import uuid
+from contextlib import AsyncExitStack
 
 import pytest
 
@@ -59,7 +60,13 @@ def test_actual_tree_summary_and_offload_preserve_sources_across_turns(
         )
         host = Runtime.from_temporal(engine)
         try:
-            async with build_temporal_worker(client, task_queue=queue, runtime=execution):
+            async with AsyncExitStack() as worker:
+                await worker.enter_async_context(
+                    build_temporal_worker(client, task_queue=queue, runtime=execution)
+                )
+                worker.push_async_callback(execution.close_session_execution)
+                if context_reads:
+                    worker.push_async_callback(execution.close_context_execution)
                 entry = await host.open_session(
                     TeamSpec("team", {"writer": agent()}, child_budget=16),
                     "chat",
@@ -103,9 +110,6 @@ def test_actual_tree_summary_and_offload_preserve_sources_across_turns(
             # independent of subsequent model/summary/offload context rebuilds.
             assert len(backend.reads) == 4
         finally:
-            if context_reads:
-                await execution.close_context_execution()
-            await execution.close_session_execution()
             await host.aclose()
             await engine.aclose()
             backend.store.close()

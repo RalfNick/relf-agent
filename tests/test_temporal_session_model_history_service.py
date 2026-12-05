@@ -4,6 +4,7 @@ import asyncio
 import copy
 import os
 import uuid
+from contextlib import AsyncExitStack
 from dataclasses import asdict
 
 import pytest
@@ -677,7 +678,12 @@ def test_actual_full_native_stream_rejects_129th_model_and_releases_session(tmp_
         )
         host = Runtime.from_temporal(engine)
         try:
-            async with build_temporal_worker(client, task_queue=queue, runtime=execution):
+            async with AsyncExitStack() as worker:
+                await worker.enter_async_context(
+                    build_temporal_worker(client, task_queue=queue, runtime=execution)
+                )
+                worker.push_async_callback(execution.close_session_execution, wait_timeout=5)
+                worker.push_async_callback(execution.close_context_execution, wait_timeout=5)
                 entry = await host.open_session(
                     AgentSpec("a", "Answer", max_context_chars=1_000_000), "chat", command_id="open"
                 )
@@ -702,8 +708,6 @@ def test_actual_full_native_stream_rejects_129th_model_and_releases_session(tmp_
                     namespace=client.namespace,
                 )
         finally:
-            await execution.close_context_execution(wait_timeout=5)
-            await execution.close_session_execution(wait_timeout=5)
             await host.aclose()
             await engine.aclose()
             if backend is not None:
