@@ -127,6 +127,34 @@ def test_changed_same_revision_observation_cannot_settle_or_mutate():
     assert parent.budget["reserved"] == 8 and not parent.quiescent
 
 
+def test_child_observation_copies_only_retained_evidence(monkeypatch):
+    from relf_agent import temporal_parent_state
+
+    parent = state()
+    parent.accept_selection(
+        {"calls": [{"id": "one", "member": "a", "input": "x"}], "done": False, "result": None}
+    )
+    call = parent.next_calls()[0]
+    proof = observation(parent, call, result={"values": ["original"]})
+    original = temporal_parent_state.detached
+    full_copies = []
+
+    def detach(value):
+        if value is proof:
+            full_copies.append(value)
+        return original(value)
+
+    monkeypatch.setattr(temporal_parent_state, "detached", detach)
+    parent.observe(call["run_id"], proof)
+    proof["snapshot"]["result"]["values"].append("mutation")
+    proof["workflow"]["remote_stop_confirmed"] = False
+
+    accepted = parent.children[0]
+    assert accepted["snapshot"]["result"] == {"values": ["original"]}
+    assert accepted["observed_flow"]["remote_stop_confirmed"] is True
+    assert not full_copies
+
+
 def test_invalid_child_output_does_not_release_escrow_or_mutate_evidence():
     parent = state(DynamicWorkflowSpec("dag", {"a": AgentSpec("a", "Answer")}, plan_mode="dag"))
     proposal = DAGProposal([DAGNode("one", "a", output_schema={"type": "integer"})])

@@ -213,10 +213,11 @@ def next_stage(state):
     }
     if phase == "adopt":
         request["received_inspection"] = detached(stage["received_inspection"])
-    action["request_digest"] = digest(request)
+    request_digest = digest(request)
+    action["request_digest"] = request_digest
     state._emit(
         "session_save_operation_recorded",
-        {"action_id": action["id"], "phase": phase, "request_digest": digest(request)},
+        {"action_id": action["id"], "phase": phase, "request_digest": request_digest},
     )
     return action, request
 

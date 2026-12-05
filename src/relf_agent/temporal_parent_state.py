@@ -18,7 +18,7 @@ from .temporal_state import (
     validate_manifest,
     validate_schema_references,
 )
-from .types import credits, digest, submission_request
+from .types import canonical, credits, digest, submission_request
 from .workflow import (
     ExecutionPlan,
     GraphNode,
@@ -1150,7 +1150,8 @@ class TemporalParentState(TemporalRunState):
     def observe(self, run_id, value):
         from .temporal_coding_composition_state import orchestration_enabled
 
-        detached(value)
+        # Validate the complete proof. Only adopted fields need detached copies.
+        canonical(value)
         call = next((c for c in self.children if c["run_id"] == run_id), None)
         if call is None:
             raise ValidationError("Unknown child observation")
