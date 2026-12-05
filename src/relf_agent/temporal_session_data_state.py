@@ -166,18 +166,23 @@ def validate_snapshot(snapshot, manifest, request):
             or set(cached) != {"session_data", "session_data_references"}
         ):
             raise DefinitionMismatch("Invalid original private Session snapshot")
-        validate_snapshot(
-            cached, manifest, {k: v for k, v in request.items() if k != "session_private_snapshot"}
-        )
-        if any(snapshot.get(k) != v for k, v in cached.items()):
-            raise DefinitionMismatch("Member context replaced its original private snapshot")
+    source = snapshot if cached is None else cached
     proposed = (
-        snapshot.get("session_data", {}).get("address")
+        source["session_data"].get("address")
         if request.get("session_lineage", {}).get("links")
-        and type(snapshot.get("session_data")) is dict
+        and type(source.get("session_data")) is dict
         else None
     )
     expected = expected_read(manifest, request, proposed_address=proposed)
+    if cached is not None:
+        # Both copies must prove the same original read and satisfy its typed evidence checks.
+        _validate_snapshot_evidence(cached, expected)
+        if any(snapshot.get(k) != v for k, v in cached.items()):
+            raise DefinitionMismatch("Member context replaced its original private snapshot")
+    _validate_snapshot_evidence(snapshot, expected)
+
+
+def _validate_snapshot_evidence(snapshot, expected):
     if expected is None:
         if "session_data" in snapshot or "session_data_references" in snapshot:
             raise DefinitionMismatch("Unexpected Session data evidence")

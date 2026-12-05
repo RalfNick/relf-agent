@@ -221,26 +221,27 @@ def test_alignment_candidate_requires_its_private_namespace(
         assert not (out / "candidate").exists()
 
 
+@pytest.mark.parametrize("version", ["9", "10"])
 @pytest.mark.parametrize(
     ("tag", "cli_name", "allowed"),
     [
-        ("relf-alpha9-private-stage-qa", "relf", True),
-        ("relf-alpha9-private-stage-qa", "ralf", False),
+        ("relf-alpha{version}-private-stage-qa", "relf", True),
+        ("relf-alpha{version}-private-stage-qa", "ralf", False),
         ("relf-alignment-20261204-93-private-stage-qa", "relf", False),
     ],
 )
-def test_alpha9_uses_its_own_draft_and_entry_points(
-    staging, inputs, tmp_path, tag, cli_name, allowed
+def test_public_alpha_uses_its_own_draft_and_entry_points(
+    staging, inputs, tmp_path, version, tag, cli_name, allowed
 ):
     spec, release, blobs = inputs
     spec.update(
-        version="0.1.0a9",
+        version=f"0.1.0a{version}",
         distribution_name="relf-agent",
         python_module="relf_agent",
         cli_name=cli_name,
     )
-    release["tag_name"] = tag
-    out = tmp_path / "a9"
+    release["tag_name"] = tag.format(version=version)
+    out = tmp_path / f"a{version}"
     if allowed:
         receipt = staging.stage(17, out, spec, lambda _: release, blobs.__getitem__)
         assert receipt["artifacts"] == spec["artifacts"]

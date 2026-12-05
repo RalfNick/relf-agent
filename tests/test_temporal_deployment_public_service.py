@@ -104,9 +104,13 @@ def test_public_checkpoint_fork_recovers_its_original_capacity_and_approval(
                 source = await host.aattach(await host.areference(accepted.run_id))
                 original = await pause(source, 20)
                 await _eventually(
-                    lambda: source.diagnostics(),
-                    lambda info: any(
-                        c["member"] == "right" and c["settled"] for c in info.workflow["children"]
+                    source.workflow_progress,
+                    lambda progress: (
+                        progress is not None
+                        and any(
+                            node.node_id == "right" and node.state == "completed"
+                            for node in progress.nodes
+                        )
                     ),
                 )
                 if dynamic:

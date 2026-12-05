@@ -14,7 +14,6 @@ def test_alpha8_metadata_and_installed_entry_version_agree():
 
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
     assert project["version"] == relf_agent.__version__
-    assert relf_agent.__version__.partition("+")[0] == "0.1.0a8"
     assert project["name"] == "relf-agent"
     assert project["scripts"]["relf"] == "relf_agent.cli:main"
     assert project["description"].startswith("Relf-Agent:")
@@ -23,11 +22,13 @@ def test_alpha8_metadata_and_installed_entry_version_agree():
 
 
 def test_package_long_description_document_links_resolve_outside_github():
+    import relf_agent
+
     readme = (ROOT / "README.md").read_text()
     links = re.findall(r"\]\(([^)]+)\)", readme)
     relative = [url for url in links if not url.startswith(("https://", "http://", "#"))]
     assert relative == [], f"PyPI cannot resolve repository-relative links: {relative}"
-    assert "0.1.0a8" in readme
+    assert relf_agent.__version__.partition("+")[0] in readme
     assert "Reliable and Extensible Lifecycle Framework for Intelligent Agents" in readme
 
 
