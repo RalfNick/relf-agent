@@ -3,6 +3,7 @@
 import copy
 import inspect
 from typing import Protocol
+from weakref import WeakKeyDictionary
 
 from .binding_artifacts import _same_binding
 from .errors import (
@@ -18,6 +19,22 @@ from .retrieval_pipeline import _component, _lazy
 from .storage import SQLiteStore
 from .task_controls import _binding
 from .types import digest
+
+_fact_source_blocks = WeakKeyDictionary()
+
+
+def _read_fact_source(target):
+    if not inspect.isfunction(target) or hasattr(target, "__wrapped__"):
+        return inspect.getsource(target)
+    # findsource still checks for changes on disk. Only reuse tokenization of
+    # the same linecache snapshot at the same source location.
+    lines, start = inspect.findsource(target)
+    cached = _fact_source_blocks.get(target)
+    if cached is not None and lines is cached[0] and start == cached[1]:
+        return cached[2]
+    source = "".join(inspect.getblock(lines[start:]))
+    _fact_source_blocks[target] = (lines, start, source)
+    return source
 
 
 class FactIndexMetadataStore(Protocol):
@@ -79,7 +96,10 @@ class _FixedPorts:
         self._native = []
         for name, (backend, methods, data) in ports.items():
             target = _DataPort(backend) if data else backend
-            self._ports[name] = (backend, _component(target, methods))
+            self._ports[name] = (
+                backend,
+                _component(target, methods, read_source=_read_fact_source),
+            )
             store = getattr(backend, "store", None) if data else None
             if isinstance(store, SQLiteStore):
                 self._native.append((backend, store, store.path, store.conn))
@@ -100,9 +120,11 @@ class _FixedPorts:
             if any(
                 not _same_binding(_binding(getattr(target, name, None)), original)
                 for name, original, _ in bindings
-            ) or digest(_component(target, [name for name, _, _ in bindings])[1]) != digest(
-                identity
-            ):
+            ) or digest(
+                _component(
+                    target, [name for name, _, _ in bindings], read_source=_read_fact_source
+                )[1]
+            ) != digest(identity):
                 raise DefinitionMismatch("Index component registration changed")
 
     async def call(self, role, name, *args, **kwargs):

@@ -1518,3 +1518,56 @@ def test_failed_root_external_candidates_still_block_physical_stream_capacity(mo
         await host.close_session_execution()
 
     asyncio.run(run())
+
+
+def test_candidate_capacity_checks_only_the_stream_changed_by_publication(monkeypatch):
+    from types import SimpleNamespace
+
+    from relf_agent import temporal_session_model_history as history
+
+    original = {"stream": "main", "history": ["original"]}
+    existing = {"main": [original] * 127, "other": [{"history": ["independent"]}]}
+    new = {"stream": "main", "history": ["candidate"]}
+    native = {"published": existing}
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Capacity validation copied already published evidence")
+
+    monkeypatch.setattr(history, "copy", SimpleNamespace(deepcopy=unexpected))
+    history._candidate(native, [new])
+    with pytest.raises(ValidationError, match="stream capacity"):
+        history._candidate(native, [new, new])
+    assert len(existing["main"]) == 127
+    assert existing["other"] == [{"history": ["independent"]}]
+
+
+def test_parent_capacity_checks_successful_child_evidence_without_copying(monkeypatch):
+    from types import SimpleNamespace
+
+    from relf_agent import temporal_session_model_history as history
+
+    episode = {"stream": "main", "history": ["candidate"]}
+    original = [{"stream": "main", "history": ["original"]}] * 127
+    state = SimpleNamespace(
+        manifest={"model_history_protocol": 2},
+        request={"session_native_history": {"published": {"main": original}}},
+        children=[
+            {"settled": True, "state": "succeeded", "native_history_bundle": [episode]},
+            {"settled": True, "state": "failed", "native_history_bundle": [episode]},
+            {"settled": False, "state": "succeeded", "native_history_bundle": [episode]},
+        ],
+    )
+    exported = history.bundle(state)
+    assert exported == [episode]
+    exported[0]["history"].append("edited")
+    assert episode["history"] == ["candidate"]
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Capacity validation copied child evidence")
+
+    monkeypatch.setattr(history, "copy", SimpleNamespace(deepcopy=unexpected))
+    history.parent_capacity(state)
+    state.children[0]["native_history_bundle"].append(episode)
+    with pytest.raises(ValidationError, match="stream capacity"):
+        history.parent_capacity(state)
+    assert len(original) == 127

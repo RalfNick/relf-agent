@@ -20,9 +20,11 @@ STAGING_PREFIXES = {
     "0.1.0a6": "relf-alpha6-private-stage-",
     "0.1.0a7": "relf-alpha7-private-stage-",
     "0.1.0a8": "relf-alpha8-private-stage-",
+    "0.1.0a9": "relf-alpha9-private-stage-",
     "0.1.0a8+unified.20261201.1": "relf-unified-private-stage-",
     "0.1.0a8+alignment.20261204.91": "relf-alignment-20261204-91-private-stage-",
     "0.1.0a8+alignment.20261204.92": "relf-alignment-20261204-92-private-stage-",
+    "0.1.0a8+alignment.20261204.93": "relf-alignment-20261204-93-private-stage-",
 }
 
 
@@ -52,9 +54,11 @@ def stage(release_id, output, spec, fetch_json, fetch_blob):
                     "0.1.0a6",
                     "0.1.0a7",
                     "0.1.0a8",
+                    "0.1.0a9",
                     "0.1.0a8+unified.20261201.1",
                     "0.1.0a8+alignment.20261204.91",
                     "0.1.0a8+alignment.20261204.92",
+                    "0.1.0a8+alignment.20261204.93",
                 }
                 and any(
                     spec.get(key) != value

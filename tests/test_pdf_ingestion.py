@@ -348,6 +348,11 @@ def test_pdf_rtl_change_during_commit_refuses_confirmation_and_preserves_receipt
     asyncio.run(run())
 
 
-def test_pdf_malformed_form_text_is_refused_before_parent_can_swallow_error(tmp_path):
-    data = form_pdf(form_content=b"BT /F1 12 Tf (bad) 0 Td (Form evidence) Tj ET")
+@pytest.mark.parametrize(
+    "position",
+    [b"(bad) 0 Td", b"(72) 0 Td", b"72 Td", b"72 0 1 TD"],
+    ids=["text", "numeric-string", "missing-operand", "extra-operand"],
+)
+def test_pdf_malformed_form_text_is_refused_before_parent_can_swallow_error(tmp_path, position):
+    data = form_pdf(form_content=b"BT /F1 12 Tf " + position + b" (Form evidence) Tj ET")
     test_pdf_invalid_or_oversized_has_no_knowledge_commit(tmp_path, data)

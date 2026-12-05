@@ -1,13 +1,12 @@
 """Pure physical dataset/authority addressing for persistent native Sessions."""
 
-from .binding_types import AgentBindingDescriptor
 from .errors import DefinitionMismatch, ValidationError
 from .types import digest
 
 
 def selected_source(request, manifest):
     from .binding_paths import agent_paths
-    from .temporal_bindings import effective_manifest, selected_session_data
+    from .temporal_bindings import _session_data_for_path, selected_session_data
 
     if manifest.get("session_tree_protocol") is not None and request["definition"]["kind"] in {
         "graph",
@@ -25,13 +24,10 @@ def selected_source(request, manifest):
         "sequence",
     }:
         raise ValidationError("Persistent external Session requires original native save protocol")
-    paths = agent_paths(request["definition"])
+    selections = request.get("agent_bindings", {})
     values = [
-        effective_manifest(
-            manifest,
-            request.get("agent_bindings", {}).get(path, AgentBindingDescriptor().to_dict()),
-        ).get("session_data")
-        for path in paths
+        _session_data_for_path(manifest, selections, path)
+        for path in agent_paths(request["definition"])
     ]
     if any(v is None for v in values):
         raise ValidationError("Persistent sequence requires the same Session source in every step")

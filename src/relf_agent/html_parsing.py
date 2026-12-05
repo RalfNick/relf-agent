@@ -141,6 +141,23 @@ class _TextExtractor(HTMLParser):
     def handle_comment(self, data):
         self._event()
 
+    def parse_html_declaration(self, i):
+        # Some HTMLParser versions silently discard unknown marked sections as comments.
+        if self.rawdata.startswith("<![", i):
+            name = re.compile(r"[a-zA-Z][-_.a-zA-Z0-9]*").match(self.rawdata, i + 3)
+            if not name or name[0].lower() not in {
+                "temp",
+                "cdata",
+                "ignore",
+                "include",
+                "rcdata",
+                "if",
+                "else",
+                "endif",
+            }:
+                raise ValidationError("Malformed or unsupported HTML declaration")
+        return super().parse_html_declaration(i)
+
     def handle_decl(self, decl):
         self._event()
 

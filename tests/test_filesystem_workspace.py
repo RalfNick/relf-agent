@@ -131,14 +131,17 @@ def test_filesystem_workspace_root_initialization_failure_closes_allocated_fd(
         return fd
 
     def failed(fd):
-        raise OSError("private-host-diagnostic")
+        if fd in allocated:
+            raise OSError("private-host-diagnostic")
+        return actual_fstat(fd)
 
-    monkeypatch.setattr(os, "open", opened)
-    # Preserve platform capability detection while instrumenting the real allocation.
-    monkeypatch.setattr(os, "supports_dir_fd", os.supports_dir_fd | {opened})
-    monkeypatch.setattr(os, "fstat", failed)
-    with pytest.raises(ValidationError) as caught:
-        api("FileSystemWorkspace")(tmp_path, version="v1")
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "open", opened)
+        # Preserve platform capability detection while instrumenting the real allocation.
+        patch.setattr(os, "supports_dir_fd", os.supports_dir_fd | {opened})
+        patch.setattr(os, "fstat", failed)
+        with pytest.raises(ValidationError) as caught:
+            api("FileSystemWorkspace")(tmp_path, version="v1")
     assert "private-host" not in str(caught.value)
     assert len(allocated) == 1
     try:

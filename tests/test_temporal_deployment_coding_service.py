@@ -673,6 +673,11 @@ class CodingSystem:
             raise close_error
 
 
+def _coding_socket_path(prefix="ralf-dcoding"):
+    # Use a short canonical path for the Unix socket address on macOS and Linux.
+    return Path("/tmp").resolve() / f"{prefix}-{uuid.uuid4().hex[:12]}.sock"
+
+
 @asynccontextmanager
 async def coding_system(
     directory,
@@ -710,10 +715,8 @@ async def coding_system(
         monkeypatch.setenv("RALF_CONNECTED_DIRECTORY", str(directory))
     queue = "deployment-coding-" + uuid.uuid4().hex
     policy = {"deployment_id": queue, "max_active_root_runs": roots}
-    sock, socket_path = (
-        socket.socket(socket.AF_UNIX),
-        Path("/private/tmp") / ("ralf-dcoding-" + uuid.uuid4().hex[:12] + ".sock"),
-    )
+    socket_path = _coding_socket_path()
+    sock = socket.socket(socket.AF_UNIX)
     sock.bind(str(socket_path))
     cli = fixture.peer(directory, hold=hold)
     cli.write_text(

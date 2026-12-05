@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 import sys
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -22,6 +23,9 @@ from relf_agent import (
 
 root, window, mode = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
 binding_mode = sys.argv[4] if len(sys.argv) > 4 else None
+crash_at_external_commit = mode == "crash" and window == "external_commit"
+tools_dispatched = threading.Barrier(2)
+commit_lock = threading.Lock()
 
 
 class CrashStore(SQLiteStore):
@@ -64,10 +68,16 @@ with sqlite3.connect(root / "business.sqlite") as db:
 
 
 def write(arguments, ctx):
-    with sqlite3.connect(root / "business.sqlite") as db:
-        db.execute("INSERT OR IGNORE INTO effects VALUES (?,?)", (ctx.effect_key, arguments["i"]))
-    if mode == "crash" and window == "external_commit":
-        os._exit(77)
+    if crash_at_external_commit:
+        # Both tool calls imply that the initial model responses are durable.
+        tools_dispatched.wait()
+    with commit_lock:
+        with sqlite3.connect(root / "business.sqlite") as db:
+            db.execute(
+                "INSERT OR IGNORE INTO effects VALUES (?,?)", (ctx.effect_key, arguments["i"])
+            )
+        if crash_at_external_commit:
+            os._exit(77)
     return {"i": arguments["i"]}
 
 

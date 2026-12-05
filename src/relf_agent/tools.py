@@ -479,7 +479,7 @@ def _same_entry_pin(current, original):
     return current is original
 
 
-def _callable_identity(function):
+def _callable_identity(function, *, read_source=None):
     from .delegated_coding import CodingToolHandler
     from .tool_functions import TypedFunctionHandler
 
@@ -490,18 +490,21 @@ def _callable_identity(function):
     if function is None:
         return None
     if isinstance(function, partial):
-        return {"kind": "partial", "function": _callable_identity(function.func)}
+        return {
+            "kind": "partial",
+            "function": _callable_identity(function.func, read_source=read_source),
+        }
     if inspect.ismethod(function):
         owner = function.__self__
         owner_type = owner if inspect.isclass(owner) else type(owner)
         return {
             "kind": "bound-method",
             "owner": f"{owner_type.__module__}.{owner_type.__qualname__}",
-            "function": _callable_identity(function.__func__),
+            "function": _callable_identity(function.__func__, read_source=read_source),
         }
     target = function if hasattr(function, "__qualname__") else type(function)
     try:
-        source = inspect.getsource(target)
+        source = (inspect.getsource if read_source is None else read_source)(target)
     except (OSError, TypeError):
         source = None
     return {"module": target.__module__, "name": target.__qualname__, "source": source}

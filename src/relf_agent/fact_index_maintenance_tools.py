@@ -20,6 +20,7 @@ from .errors import (
     ValidationError,
 )
 from .fact_index_generation import GenerationSourceChanged
+from .fact_index_ports import _read_fact_source
 from .ports import is_async_callable
 from .tool_execution import ToolExecutionOwner
 from .tool_sources import ToolDescriptor
@@ -49,7 +50,8 @@ def _pins(target, names):
         method = getattr(target, name, None)
         if not callable(method):
             raise ValidationError("Maintenance source operation is missing")
-        pins.append((name, _method_binding(method), digest(_callable_identity(method))))
+        fingerprint = digest(_callable_identity(method, read_source=_read_fact_source))
+        pins.append((name, _method_binding(method), fingerprint))
     return tuple(pins)
 
 
@@ -59,7 +61,7 @@ def _check_pins(target, pins):
         if (
             not callable(method)
             or not _same_binding(_method_binding(method), binding)
-            or digest(_callable_identity(method)) != fingerprint
+            or digest(_callable_identity(method, read_source=_read_fact_source)) != fingerprint
         ):
             raise DefinitionMismatch("Maintenance source original operation changed")
 

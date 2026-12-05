@@ -24,16 +24,17 @@ def _stream_capacity(records, *, pending=False):
 
 
 def _candidate(native, episodes):
-    candidate = copy.deepcopy(native["published"] if native else {})
+    candidate = dict(native["published"]) if native else {}
     for episode in episodes:
-        items = candidate.setdefault(episode["stream"], [])
-        items.append(episode)
+        stream = episode["stream"]
+        # Capacity validation never writes to the original published streams.
+        items = [*candidate.get(stream, ()), episode]
+        candidate[stream] = items
         _stream_capacity(items)
     if native:
         encoded = canonical({**native, "published": candidate})
         if len(encoded) > MAX_CHARS * 16 or len(encoded.encode("utf-8")) > MAX_CHARS * 16:
             raise _CapacityExceeded("Native Session bundle capacity exhausted")
-    return candidate
 
 
 def before_model(request):
@@ -47,15 +48,14 @@ def before_model(request):
         _stream_capacity(data["turns"], pending=True)
 
 
+def _successful_episodes(state):
+    for child in state.children:
+        if child.get("settled") and child["state"] == "succeeded":
+            yield from child.get("native_history_bundle", ())
+
+
 def bundle(state):
-    return copy.deepcopy(
-        [
-            episode
-            for child in state.children
-            if child.get("settled") and child["state"] == "succeeded"
-            for episode in child.get("native_history_bundle", [])
-        ]
-    )
+    return copy.deepcopy(list(_successful_episodes(state)))
 
 
 def observed_bundle(proof):
@@ -69,7 +69,7 @@ def observed_bundle(proof):
 
 def parent_capacity(state):
     if state.manifest.get("model_history_protocol") == 2:
-        _candidate(state.request.get("session_native_history"), bundle(state))
+        _candidate(state.request.get("session_native_history"), _successful_episodes(state))
 
 
 def enabled(manifest):
@@ -298,8 +298,9 @@ def freeze(state):
 
 def publish(session, proofs):
     from .session_model_history import validate_native_history_envelope
+    from .temporal_state import detached
 
-    candidate = copy.deepcopy(session.native_history)
+    candidate = detached(session.native_history)
     for proof in proofs:
         if proof["snapshot"]["state"] != "succeeded":
             # Root success is proved by the caller; unsuccessful members cannot

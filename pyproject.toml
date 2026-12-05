@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "relf-agent"
-version = "0.1.0a8+alignment.20261204.92"
+version = "0.1.0a9"
 description = "Relf-Agent: reliable and extensible lifecycle framework for intelligent agents"
 readme = "README.md"
 requires-python = ">=3.11"

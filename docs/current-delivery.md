@@ -1,5 +1,10 @@
 # 当前本地交付
 
+## 0.1.0a9 发布候选
+
+SDK `relf-agent` 与资料助手 `relf-local-documents-example` 均使用 `0.1.0a9`。
+按[发行说明](releases/0.1.0a9.md)核对验收范围和兼容边界。
+
 ## 2026-12-01 统一候选
 
 | 制品 | 精确版本 |
@@ -25,11 +30,13 @@ Ubuntu 固定门禁待重验。
 
 本地审查修订候选使用 SDK `0.1.0a8+alignment.20261204.92` 和资料助手
 `0.1.0+alignment.20261204.92`。SDK sdist 内的资料助手源码和独立资料助手制品
-使用同一精确 SDK 依赖。四份制品的 SHA-256 和源码提交见
-[固定门禁清单](../tools/unified_candidate_artifacts.json)。按
+使用同一精确 SDK 依赖。四份原制品的 SHA-256 和源码提交见
+[.92 固定门禁清单](https://github.com/RalfNick/relf-agent/blob/9b87841f473e53b111744239a9b77b42a1c478d3/tools/unified_candidate_artifacts.json)。按
 [资料助手安装教程](../examples/local_documents/README.md#1-从空目录安装)
-校验同批制品，安装两个 wheel 后运行 `pip check`。修订候选待远端按原五组门禁复验。原 .91 的失败和超时按原制品归档。
-[原 .91 验收和本轮修订](../architecture/reviews/2026-12-04-ubuntu-91-follow-up.md)
+校验同批制品，安装两个 wheel 后运行 `pip check`。.92 的 Ubuntu 验收通过 Data 和 Deployment，
+Installed、History 和 Composition 仍有失败。修复源码需随新冻结候选按原门禁复验。
+[.92 验收和修复](../architecture/reviews/2026-12-04-ubuntu-92-follow-up.md) ·
+[原 .91 验收](../architecture/reviews/2026-12-04-ubuntu-91-follow-up.md)
 
 较早的 .59 SDK／资料助手配套包见[完整性清单](../architecture/reviews/2026-12-04-paired-local-delivery.md)。
 

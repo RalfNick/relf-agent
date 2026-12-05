@@ -36,6 +36,27 @@ def api():
     return importlib.import_module(name)
 
 
+def test_fact_source_reuse_keeps_fingerprint_and_detects_source_changes(tmp_path):
+    from relf_agent.fact_index_ports import _read_fact_source
+    from relf_agent.tools import _callable_identity
+
+    path = tmp_path / "fact_source.py"
+    original = "def operation():\n    return 1\n"
+    path.write_text(original, encoding="utf-8")
+    spec = importlib.util.spec_from_file_location("fact_source", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    original_identity = _callable_identity(module.operation)
+    assert _callable_identity(module.operation, read_source=_read_fact_source) == original_identity
+    path.write_text("def operation():\n    return 200\n", encoding="utf-8")
+    changed_identity = _callable_identity(module.operation, read_source=_read_fact_source)
+    assert changed_identity == _callable_identity(module.operation)
+    assert changed_identity != original_identity
+    path.write_text(original, encoding="utf-8")
+    assert _callable_identity(module.operation, read_source=_read_fact_source) == original_identity
+
+
 class NativePorts:
     def __init__(self, root, label="native"):
         module = api()

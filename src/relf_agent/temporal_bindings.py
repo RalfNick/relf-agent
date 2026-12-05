@@ -691,19 +691,25 @@ def capabilities(manifest):
     }
 
 
+def _session_data_for_path(manifest, selections, path):
+    if type(manifest) is not dict or type(selections) is not dict:
+        descriptor = selections.get(path, AgentBindingDescriptor().to_dict())
+        return effective_manifest(manifest, descriptor).get("session_data")
+    if path in selections:
+        return effective_manifest(manifest, selections[path]).get("session_data")
+    # An implicit Agent inherits the already validated host Session. Its
+    # selection does not need a detached copy of the entire host Release.
+    return detached(manifest.get("session_data"))
+
+
 def selected_session_data(request, manifest):
     from .binding_paths import agent_paths
 
+    selections = request.get("agent_bindings", {})
     values = [
-        value
+        data
         for path in agent_paths(request["definition"])
-        if (
-            value := effective_manifest(
-                manifest,
-                request.get("agent_bindings", {}).get(path, AgentBindingDescriptor().to_dict()),
-            ).get("session_data")
-        )
-        is not None
+        if (data := _session_data_for_path(manifest, selections, path)) is not None
     ]
 
     # Model planners are managed child Agents and inherit host capabilities.
@@ -716,12 +722,9 @@ def selected_session_data(request, manifest):
                 .get("effective_agent_release")
             )
             if stage is not None:
-                selected = effective_manifest(
-                    manifest,
-                    stage["agent_bindings"].get("agent", AgentBindingDescriptor().to_dict()),
-                )
-                if selected.get("session_data") is not None:
-                    values.append(selected["session_data"])
+                selected = _session_data_for_path(manifest, stage["agent_bindings"], "agent")
+                if selected is not None:
+                    values.append(selected)
         if definition.get("kind") == "dynamic":
             planner = (
                 manifest.get("orchestration", {}).get("planners", {}).get(definition["planner"], {})

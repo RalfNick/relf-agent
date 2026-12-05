@@ -80,7 +80,7 @@ def test_nested_members_keep_root_binding_and_structured_original_path():
         "answer",
     ]
     assert accepted["root_ref"] == state.ref.to_dict()
-    assert accepted["definition_digest"] == digest(asdict(leaf))
+    assert accepted["definition_digest"] == digest(leaf.to_dict())
     assert accepted["root_run_id"] == state.active["run_id"]
 
 
@@ -166,8 +166,8 @@ def test_sequence_members_have_distinct_leaf_paths_and_definition_identity():
     b = member_projection(child, state.binding["manifest"], state.scope, 1)
     assert a["path"] == ["team", "members", "steps", "calls", "execute", "sequence", "steps", "0"]
     assert b["path"][-1] == "1" and a["path"] != b["path"]
-    assert a["definition_digest"] == digest(asdict(first))
-    assert b["definition_digest"] == digest(asdict(second))
+    assert a["definition_digest"] == digest(first.to_dict())
+    assert b["definition_digest"] == digest(second.to_dict())
     with pytest.raises(ValidationError):
         member_projection(child, state.binding["manifest"], state.scope, True)
     with pytest.raises(ValidationError):
@@ -260,3 +260,37 @@ def test_lineage_refuses_changed_original_coordination_resource():
     _, _, validate = functions()
     with pytest.raises(DefinitionMismatch):
         validate(request, state.binding["manifest"], state.scope)
+
+
+def test_inherited_session_selection_does_not_copy_the_effective_manifest(monkeypatch):
+    from relf_agent import AgentBindingDescriptor, BindingSelection, temporal_bindings
+    from relf_agent.temporal_session_identity import selected_source
+
+    physical = {"backend": "original"}
+    session = {"namespace": "root", "physical": physical}
+    manifest = {
+        "context_builder": None,
+        "session_data": session,
+        "session_save_protocol": {"dataset_ids": {digest(physical): "a" * 64}},
+    }
+    request = submission_request(AgentSpec("writer", "Write"), None)
+    original = temporal_bindings.effective_manifest
+    prepared = []
+
+    def prepare(*args, **kwargs):
+        prepared.append(True)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(temporal_bindings, "effective_manifest", prepare)
+    values = temporal_bindings.selected_session_data(request, manifest)
+    assert values == [session]
+    values[0]["physical"]["backend"] = "other"
+    assert physical == {"backend": "original"}
+    assert selected_source(request, manifest) == {"dataset_id": "a" * 64, **session}
+    assert not prepared
+
+    request["agent_bindings"] = {
+        "agent": AgentBindingDescriptor(session=BindingSelection.disabled()).to_dict()
+    }
+    assert temporal_bindings.selected_session_data(request, manifest) == []
+    assert prepared == [True]

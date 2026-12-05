@@ -169,40 +169,43 @@ def test_cancelled_parent_retains_actual_root_handler_until_late_receipt(tmp_pat
         host = Runtime.from_temporal(engine)
         try:
             async with build_temporal_worker(client, task_queue=queue, runtime=execution):
-                entry = await host.open_session(definition("graph"), "chat", command_id="open")
-                turn = await entry.submit("task", command_id="first", budget=32)
-                for _ in range(200):
-                    if committed.is_set():
-                        break
-                    await asyncio.sleep(0.05)
-                assert committed.is_set()
-                await engine.cancel(turn.turn.run.run_id, command_id="cancel")
-                assert (await engine.status(turn.turn.run.run_id)).state == "cancelled"
-                assert (await entry.status()).busy
-                with pytest.raises(SessionBusy):
-                    await entry.submit("next", command_id="busy")
-                assert not await execution.wait_session_executions(wait_timeout=0.05)
-                with pytest.raises(CloseIncomplete):
-                    await execution.close_session_execution(wait_timeout=0.05)
-                finish.set()
-                for _ in range(200):
-                    await engine.drive(turn.turn.run.run_id)
-                    if not (await entry.status()).busy:
-                        break
-                    await asyncio.sleep(0.05)
-                assert not (await entry.status()).busy
-                proof = await engine.diagnostics(turn.turn.run.run_id)
-                assert proof.snapshot.state == "cancelled"
-                assert proof.budget["reserved"] == proof.budget["unknown"] == 0
-                assert backend.read(engine.scope, entry.ref.key.storage_key)[0] == 1
-                assert len(provider.calls) == 1
-                await replay_temporal_history(
-                    await client.get_workflow_handle(turn.turn.run.run_id).fetch_history(),
-                    namespace=client.namespace,
-                )
+                try:
+                    entry = await host.open_session(definition("graph"), "chat", command_id="open")
+                    turn = await entry.submit("task", command_id="first", budget=32)
+                    for _ in range(200):
+                        if committed.is_set():
+                            break
+                        await asyncio.sleep(0.05)
+                    assert committed.is_set()
+                    await engine.cancel(turn.turn.run.run_id, command_id="cancel")
+                    assert (await engine.status(turn.turn.run.run_id)).state == "cancelled"
+                    assert (await entry.status()).busy
+                    with pytest.raises(SessionBusy):
+                        await entry.submit("next", command_id="busy")
+                    assert not await execution.wait_session_executions(wait_timeout=0.05)
+                    with pytest.raises(CloseIncomplete):
+                        await execution.close_session_execution(wait_timeout=0.05)
+                    finish.set()
+                    for _ in range(200):
+                        await engine.drive(turn.turn.run.run_id)
+                        if not (await entry.status()).busy:
+                            break
+                        await asyncio.sleep(0.05)
+                    assert not (await entry.status()).busy
+                    proof = await engine.diagnostics(turn.turn.run.run_id)
+                    assert proof.snapshot.state == "cancelled"
+                    assert proof.budget["reserved"] == proof.budget["unknown"] == 0
+                    assert backend.read(engine.scope, entry.ref.key.storage_key)[0] == 1
+                    assert len(provider.calls) == 1
+                    await replay_temporal_history(
+                        await client.get_workflow_handle(turn.turn.run.run_id).fetch_history(),
+                        namespace=client.namespace,
+                    )
+
+                finally:
+                    finish.set()
+                    await execution.close_session_execution(wait_timeout=3)
         finally:
-            finish.set()
-            await execution.close_session_execution(wait_timeout=3)
             await host.aclose()
             await engine.aclose()
 
