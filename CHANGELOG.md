@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0a12
+
+- 减少 Local Coding 的重复资源校验，以及 Temporal 上下文采纳和 Session 入队的重复复制。
+- 保留 Ubuntu Composition 的即时失败堆栈和原验收门槛。SDK 和资料助手使用同批版本。
+- 版本范围、兼容条件与历史验收见[发行说明](docs/releases/0.1.0a12.md)。
+
 ## Unreleased — a8 后维护
 
 - 默认 oncall starter 直接导出可编辑的连续工单应用及组件替换示例；原审批工厂与其他27类模板保持字节一致。应用支持借用 Provider／异步工具／同步或异步组合记忆，初始化 Facts 等待实际结果；不新增框架端口、模板或执行能力。

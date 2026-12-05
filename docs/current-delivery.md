@@ -1,9 +1,15 @@
 # 当前本地交付
 
-## 0.1.0a11 发布候选
+## 0.1.0a12
+
+SDK 和资料助手均为 `0.1.0a12`。本版包含 Local Coding 校验与 Temporal 上下文、
+Session 激活修订。源码提交和四份制品的 SHA-256 见[固定门禁清单](../tools/unified_candidate_artifacts.json)。
+验收范围见[发行说明](releases/0.1.0a12.md)。
+
+## 0.1.0a11 原候选
 
 SDK 和资料助手均为 `0.1.0a11`。本候选包含根读取请求序列化与关闭顺序修订。
-四份制品由 `f3ef285` 冻结，SHA-256 见[固定门禁清单](../tools/unified_candidate_artifacts.json)。
+四份制品由 `f3ef285` 冻结，SHA-256 见[原固定门禁清单](https://github.com/RalfNick/relf-agent/blob/9856d061989d4be02b8055e999ac6422ffc1e336/tools/unified_candidate_artifacts.json)。
 版本范围和验收方式见[发行说明](releases/0.1.0a11.md)。
 
 ## 0.1.0a10 原候选
