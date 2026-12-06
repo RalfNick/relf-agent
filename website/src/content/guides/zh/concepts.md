@@ -3,7 +3,7 @@ title: 核心概念
 description: 将 Agent 定义、持久执行事实与外部业务效果分开理解。
 locale: zh
 slug: concepts
-sources: [docs/concepts.md, docs/recovery-guide.md, docs/agent-api.md, docs/completion-verification.md, docs/agent-stream-updates.md]
+sources: [docs/concepts.md, docs/recovery-guide.md, docs/agent-api.md, docs/completion-verification.md, docs/agent-stream-updates.md, docs/static-workflows.md]
 ---
 
 ## 一次任务如何执行

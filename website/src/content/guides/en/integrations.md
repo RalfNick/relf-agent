@@ -31,7 +31,7 @@ Tools still run through registration, authorization, approval, actions and recei
 
 Adapters declare protocol capabilities. Verify your account, region, model, tool round trips and streaming cancellation in your environment. Applications explicitly select models; failures do not silently fall back to offline results or another protocol. Credentials come from the environment or a trusted credential service; profiles retain credential variable names.
 
-The original Provider SSE path supplies temporary display data; tool proposals still require a complete, validated and recorded response. The fixed maintenance source can explicitly combine `StreamedModelProvider` and `StreamUpdatePolicy` to record bounded display updates in original Run events. This does not provide token-level model resumption. See the [model adapter guide (Chinese)](repo:docs/model-adapters.md).
+The original Provider SSE path supplies temporary display data; tool proposals still require a complete, validated and recorded response. The a21 SDK can explicitly combine `StreamedModelProvider` and `StreamUpdatePolicy` to record bounded display updates in original Run events. This does not provide token-level model resumption. See the [model adapter guide (Chinese)](repo:docs/model-adapters.md).
 
 ## Run a real offline MCP tool
 
@@ -54,6 +54,10 @@ relf --db .ralf/runs.sqlite \
 
 The sample business service deduplicates with the framework-injected `effect_key`. An identical submission retrieves the original run. This verifies local integration, approval and receipts, rather than compatibility with every MCP service or model task quality.
 
+### Handle a form requested by an MCP tool
+
+With `MCPToolSource(wire, durable_forms=forms)` configured explicitly, a supported tool call can enter `waiting_input` on the original Run. Reply with the original `pending_id`, `target_digest` and a command ID, then continue the original call. Temporal requires a PostgreSQL EffectJournal and the default Python ToolExecutor. Deployment admission and tool streaming have separate restrictions. [Local and Temporal setup and continuation (Chinese)](repo:docs/mcp-http.md#在-local-run-等待-mcp-表单)
+
 ## The host chooses external-tool policies
 
 `register_tool_source` registers only tools explicitly selected in `policies`. Remote descriptions and annotations cannot grant permissions. `ToolPolicy` starts with conservative write and approval defaults; declare `read_only` only after confirming the actual behavior.
@@ -68,7 +72,7 @@ A timeout or cancelled wait does not prove the remote operation stopped. Follow 
 
 ## Fixed HTTP GET and query parameters
 
-`HTTPToolSource` still defaults to POST. The fixed maintenance source also supports explicit `method="GET"` and parameter mapping. This async startup factory is a configuration example: replace the fixed endpoint with your trusted service and confirm read-only semantics before calling it and injecting the returned tools:
+`HTTPToolSource` still defaults to POST. The a21 SDK also supports explicit `method="GET"` and parameter mapping. This async startup factory is a configuration example: replace the fixed endpoint with your trusted service and confirm read-only semantics before calling it and injecting the returned tools:
 
 ```python
 from relf_agent import HTTPToolSource, ToolDescriptor, ToolPolicy, ToolRegistry, register_tool_source

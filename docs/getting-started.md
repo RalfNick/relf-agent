@@ -2,21 +2,21 @@
 
 [文档目录](README.md) · [安装与可选依赖](installation.md) · [核心概念](concepts.md)
 
-本文适用于[当前交付入口](current-delivery.md)推荐的精确本地候选，使用 `relf_agent` 导入与 `relf` CLI。先跑离线项目的提交、审批、原工厂重启恢复，再接自己的模型／工具。默认使用 SQLite，不需要远程数据库、Temporal、Docker或密钥。
+本文使用公开 SDK `0.1.0a21`，使用 `relf_agent` 导入与 `relf` CLI。先跑离线项目的提交、审批、原工厂重启恢复，再接自己的模型／工具。默认使用 SQLite，不需要远程数据库、Temporal、Docker或密钥。
 
 默认 starter 也导出 `agent_app/journey.py` 和 `customize.py`，用于[连续工单教程](support-journey.md)。历史公开 a2 使用旧入口，原 a8 不包含后续维护能力；请在独立环境按[历史安装说明](installation.md#从公开-alpha-安装)使用。
 
-## 1. 安装：使用已核对的候选
+## 1. 安装 a21 SDK
 
-从[当前交付入口](current-delivery.md#安装与依赖)复制精确 wheel 安装命令，建立新虚拟环境，核对 SHA、`python -m pip check`、Python导入版本与 `relf --version`。本教程不需要仓库 examples。框架源码开发方式另见[安装指南](installation.md)，源码基版本不代替私有包的完整版本。
+从[当前交付入口](current-delivery.md#安装-sdk)复制带 SHA-256 的公开 wheel 安装命令，在新虚拟环境中执行。通过 `python -m pip check` 核对依赖，并确认 `relf --version` 显示 `Relf-Agent 0.1.0a21`。示例由安装好的 SDK 生成，源码安装见[安装指南](installation.md)。
 
 ## 2. 生成自己的离线项目
 
 选择一个不存在的目录，从其父目录执行 init；源码使用者可在仓库外创建项目。已有空目录也可以作为目标，但不能在目标目录内执行 `relf init .`，避免替换当前工作目录。
 
 ```bash
-relf --format text init ../my-agent
-cd ../my-agent
+relf --format text init my-agent
+cd my-agent
 python -m agent_app --db .ralf/runs.sqlite --ticket INC-001
 ```
 

@@ -1,7 +1,7 @@
 {
   "url": "https://github.com/RalfNick/relf-agent",
-  "ref": "61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56",
-  "sdkVersion": "0.1.0a8+unified.20261201.1",
-  "verifiedAt": "2026-12-01",
+  "ref": "05538b5faaf03c6a8a4be4e82c0bb33265e097fb",
+  "sdkVersion": "0.1.0a21",
+  "verifiedAt": "2026-12-06",
   "publishedRef": "refs/heads/main"
 }

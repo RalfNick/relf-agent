@@ -3,10 +3,10 @@ title: API & CLI reference
 description: Find common Local Agent, Runtime, Session and CLI signatures, return values and recovery contracts.
 locale: en
 slug: api-reference
-sources: [docs/api-reference.md, docs/agent-api.md, docs/session-api.md, docs/user-input.md, docs/sdk-model-tools.md, docs/recovery-guide.md, docs/runtime-assembly.md, docs/getting-started.md, docs/agent-stream-updates.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/node-adapter-contracts.md, docs/http-tools.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md, docs/close-diagnostics.md]
+sources: [docs/api-reference.md, docs/agent-api.md, docs/session-api.md, docs/user-input.md, docs/sdk-model-tools.md, docs/recovery-guide.md, docs/runtime-assembly.md, docs/getting-started.md, docs/agent-stream-updates.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/node-adapter-contracts.md, docs/http-tools.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md, docs/close-diagnostics.md, docs/static-workflows.md, docs/http-run-controls.md]
 ---
 
-This is a curated reference for the common Local path, checked against SDK `0.1.0a8+unified.20261201.1`. It is not an exhaustive generated API listing. Start with the [application tutorial](/en/docs/app-tutorial/) for a complete program; use [models and tools](/en/docs/models-tools/) for provider setup. Temporal and optional backends have separate contracts in [operations](/en/docs/operations/).
+These are the common SDK and CLI entry points in a21. Start with the [application tutorial](/en/docs/app-tutorial/) for a complete program, or [models and tools](/en/docs/models-tools/) for provider setup. Backend-specific contracts are linked in [operations](/en/docs/operations/).
 
 ## Definitions and runnable entries
 
@@ -70,12 +70,14 @@ These methods **return closable async subscriptions directly; do not await the c
 | `StreamedModelProvider(base_provider, chunk_chars=128)` | Wrap a Provider that actually supports `stream`; it does not call complete before dispatching a second streaming request. |
 | `StreamUpdatePolicy()` | Explicit text/tool-progress display; defaults per Attempt: 64 deltas, 64 KiB total payload, 4 KiB per delta. |
 | `await emit_tool_delta(json_value)` | Explicit progress from the original async Tool Attempt. False does not prove no business effect and cannot authorize repeating a write. |
+| `handle.stream_tree_updates(after=cursor, follow=False)` | Read the root and registered child Runs. Each row contains `.path`, `.event` and `.cursor`. Deserialize a saved cursor with `RunTreeCursor.from_dict()`. |
+| `await handle.workflow_progress()` | Read current node progress and plan revision from the original Workflow. |
 
 `follow=True` waits for future events through approval/input pauses. Use `follow=False` or `max_events` for bounded history. `read_timeout` limits one source read; use `asyncio.timeout(...)` for an overall observation deadline. Only delivered records advance the cursor. Early close, timeout or cancellation stops observation without implicitly cancelling/resuming business work or closing the borrowed Runtime.
 
-Display is off by default. Select `StreamUpdatePolicy` in the **new Run's fixed components**, wrap the model with `StreamedModelProvider`, and explicitly call `emit_tool_delta` in async tools. Shared Agents cannot override the Runtime's policy; no new built-in JSON/TOML streaming factory is provided. `model_delta`/`tool_delta`/`gap` are nonauthoritative. `model_end`/`tool_end` mean the original response, receipt or unknown-result fact was recorded; inspect the Snapshot and original effect evidence for final outcomes. Reasoning, arbitrary stdout and record-by-record Workflow dataflow are outside this capability.
+Display is off by default. Select `StreamUpdatePolicy` in the **new Run's fixed components**, wrap the model with `StreamedModelProvider`, and explicitly call `emit_tool_delta` in async tools. Shared Agents use the Runtime's fixed policy. Configure the bounded policy with `components.stream_updates` in JSON or TOML. To emit model deltas, supply a streaming wrapper or a registered Provider factory that does so. `model_delta`/`tool_delta`/`gap` are nonauthoritative. `model_end`/`tool_end` mean the original response, receipt or unknown-result fact was recorded; inspect the Snapshot and original effect evidence for final outcomes. Reasoning, arbitrary stdout and record-by-record Workflow dataflow are outside this capability.
 
-See [runtime and deployment](/en/docs/operations/) for complete offline code, reconnect and replay. These APIs belong to the pinned maintenance source; original a8 archives lack them.
+See [runtime and deployment](/en/docs/operations/) for offline examples, reconnect and replay.
 
 ## Durable Sessions
 
@@ -158,6 +160,7 @@ relf send-input --help
 | `init my-agent --template config` | Writes an offline starter to a new directory. Follow its README. |
 | `run --spec agent.toml --input hello --command-id hello-1 --budget 32` | Requires `--config` or `--factory`; submits and drives to completion/pause. `--input-json` selects JSON input instead. |
 | `run ... --submit-only` | Returns serialized `RunHandle`; does not drive. |
+| `preview --spec graph.json` / `preview --run RUN_ID --compare 0` | Read a declaration's topology or compare adopted dynamic DAG plans from Local SQLite. |
 | `status RUN_ID` | JSON snapshot; read-only. Text format uses the inspection summary. |
 | `inspect RUN_ID` | Read-only release, budget, pending evidence and command hints. |
 | `events RUN_ID --after 0 --limit 1000` | Read-only ordered event page. Resume pagination after the last `seq`. |

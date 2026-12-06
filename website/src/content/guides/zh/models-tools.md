@@ -3,7 +3,7 @@ title: 模型与工具
 description: 注册普通 Python 函数，连接模型，选择 Agent 便捷入口或直接装配 LocalEngine。
 locale: zh
 slug: models-tools
-sources: [docs/sdk-model-tools.md, docs/getting-started.md, docs/model-adapters.md, docs/completion-verification.md, README.md, docs/agent-api.md, docs/extending.md, docs/schema-validation.md, docs/managed-async-nodes.md]
+sources: [docs/sdk-model-tools.md, docs/getting-started.md, docs/model-adapters.md, docs/completion-verification.md, README.md, docs/agent-api.md, docs/extending.md, docs/schema-validation.md, docs/managed-async-nodes.md, docs/vision-inputs.md]
 ---
 
 ## 先用 Agent 便捷入口
@@ -112,6 +112,10 @@ asyncio.run(main())
 这里的 `spec` 是 `AgentSpec` 声明，由 Engine 提交并推进。[会话完整示例](/zh/docs/sessions-memory/)会另外创建提供 `open_session` 的 `Agent` 入口，两者是不同对象。
 
 Provider 只提出模型响应与工具调用，由引擎负责授权和执行。不同兼容端点仍需单独验证协议与工具调用契约。更多适配器见[模型接入指南](repo:docs/model-adapters.md)。
+
+## 把图片交给指定 Agent
+
+在 Provider 上声明 `ModelCapabilities(images=True)`，用 `ImagePart.from_bytes(...)` 和提示构造 `VisionInput`。每次请求最多 4 张 PNG、JPEG 或 WebP，解码后合计不超过 256 KiB。静态图通过 `GraphNode.include_images` 指定读图节点。图片会随原请求保存在执行存储或 Temporal History 中，按这些存储的访问与保留策略管理。后续 Turn 需要再次看图时，使用新请求附图或引用已授权的 Artifact。[手把手示例和适配条件](repo:docs/vision-inputs.md)
 
 ## 约束最终输出
 

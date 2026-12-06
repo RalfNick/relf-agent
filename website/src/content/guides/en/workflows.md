@@ -3,7 +3,7 @@ title: Workflows & teams
 description: Choose static graphs, bounded plans or teams to match the structure of your task.
 locale: en
 slug: workflows
-sources: [docs/static-workflows.md, docs/orchestration.md, docs/parallel-workflows.md, docs/dynamic-dag.md, docs/concepts.md, docs/user-input.md, docs/managed-tools.md, docs/runtime-assembly.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/schema-validation.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md]
+sources: [docs/static-workflows.md, docs/orchestration.md, docs/parallel-workflows.md, docs/dynamic-dag.md, docs/concepts.md, docs/user-input.md, docs/managed-tools.md, docs/runtime-assembly.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/schema-validation.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md, docs/record-streams.md]
 ---
 
 ## Choose the task structure
@@ -16,6 +16,21 @@ sources: [docs/static-workflows.md, docs/orchestration.md, docs/parallel-workflo
 | `DynamicWorkflowSpec` | Planning, execution, verification and replanning within explicit limits |
 
 Start with the smallest useful structure. Child runs retain the existing tool, approval, budget and effect-recovery protocols.
+
+## Preview a workflow before submitting it
+
+Generate a graph in a new directory and inspect its topology before running it:
+
+```bash
+relf init preview-graph --template graph
+cd preview-graph
+relf --config runtime.toml --format text preview --spec graph.json
+relf preview --spec graph.json --mermaid > graph.mmd
+```
+
+Expect the `triage` graph with conditional `urgent` and `routine` nodes. The Mermaid file shows dependencies. Run `python -m agent_app --input urgent --command-id previewed-task` to check that the result uses the urgent branch. Preview reads declarations without submitting a Run or connecting to a model. Supply `--config` to check the default Profile declarations. Runtime assembly still checks credentials and actual components.
+
+Once a Local SQLite dynamic DAG has adopted a plan, use `relf --db PATH preview --run RUN_ID --compare 0` to compare its current plan against revision zero. Read progress and approvals from the original Run. See [declaration preview (Chinese)](repo:docs/static-workflows.md#提交前预览编排) and [adopted plans (Chinese)](repo:docs/dynamic-dag.md#查看已采纳的计划版本).
 
 ## Run a static graph
 
@@ -41,7 +56,7 @@ Static graphs support explicit dependencies, conditions, input mapping and joins
 
 ## Run async Tool flows without a model
 
-The fixed maintenance source's graph template also generates a separate order/stock Tool application. Start from a writable working directory and choose a new target:
+The a21 SDK's graph template also generates a separate order/stock Tool application. Start from a writable working directory and choose a new target:
 
 ```bash
 relf --format text init ../my-tool-flow --template graph
@@ -100,7 +115,7 @@ Return to the **fixed framework source root** used for installation, keep the en
 
 ```bash
 mkdir ../managed-node-app
-git show 61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56:examples/managed_async_nodes.py > ../managed-node-app/managed_async_nodes.py
+git show 05538b5faaf03c6a8a4be4e82c0bb33265e097fb:examples/managed_async_nodes.py > ../managed-node-app/managed_async_nodes.py
 cd ../managed-node-app
 python managed_async_nodes.py --db .ralf/receipts.sqlite --command-id receipt-1 --pause-before-approval
 python managed_async_nodes.py --db .ralf/receipts.sqlite --command-id receipt-1
@@ -159,8 +174,8 @@ The new default `NodeCapacityOwner` still has 16 execution slots. When they are 
 From the pinned SDK checkout used for installation, keep its virtual environment activated and choose a new destination directory. The two examples use Local SQLite and read-only arithmetic. Automatic approval in these scripts is for their known local fixtures.
 ```bash
 mkdir ../bounded-workflow-app
-git show 61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56:examples/fan_out_workflow.py > ../bounded-workflow-app/fan_out_workflow.py
-git show 61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56:examples/bounded_loop_workflow.py > ../bounded-workflow-app/bounded_loop_workflow.py
+git show 05538b5faaf03c6a8a4be4e82c0bb33265e097fb:examples/fan_out_workflow.py > ../bounded-workflow-app/fan_out_workflow.py
+git show 05538b5faaf03c6a8a4be4e82c0bb33265e097fb:examples/bounded_loop_workflow.py > ../bounded-workflow-app/bounded_loop_workflow.py
 cd ../bounded-workflow-app
 python fan_out_workflow.py --db .ralf/batch.sqlite --command-id batch-1 --pause-before-approval
 python fan_out_workflow.py --db .ralf/batch.sqlite --command-id batch-1
@@ -173,6 +188,10 @@ python bounded_loop_workflow.py --db .ralf/loop.sqlite --command-id loop-1
 The batch pauses before approval with zero calls. The second invocation completes the same Run with `{"keys":["map-0000","map-0001","map-0002"],"values":[9,1,4],"total":14}`, four calls, four receipts and four credits spent. The loop pauses at the second approval after one call. It resumes through the third round with `value=3`, `done=true`, three calls, three receipts and three credits spent. The third invocation of each example returns the original Run with `receipt_replay_matches=true` and `requests_this_process=0`. Keep the execution database and its adjacent `.business.sqlite` receipt database.
 
 For JSON/TOML assembly, select the factories explicitly using the [fan-out](repo:docs/fan-out-workflows.md) and [bounded iteration](repo:docs/bounded-loop-workflows.md) guides (Chinese). Temporal uses its existing parent/child execution and History. Configure its Service and Worker separately and follow the limits of the selected node combination.
+
+## Process records from a cursor
+
+`RecordStreamPolicy` composes a paged source, read-only operator and sink into a bounded Workflow. The cursor advances after the previous page's sink receipts settle. An approval pause or an unknown write outcome holds the next page. Use it for finite batches such as order synchronization or index updates. For continuation across root Runs, deduplicate using source identity and record ID. Validate the chosen sink, EffectJournal and Worker together when using Temporal. [Setup, offline examples and recovery (Chinese)](repo:docs/record-streams.md)
 
 ## Define a team
 

@@ -3,10 +3,10 @@ title: Quickstart
 description: Generate a key-free offline agent and experience submission, approval and cross-process recovery.
 locale: en
 slug: quickstart
-sources: [docs/installation.md, docs/getting-started.md, docs/recovery-guide.md]
+sources: [docs/installation.md, docs/getting-started.md, docs/recovery-guide.md, docs/current-delivery.md]
 ---
 
-This page covers the complete local path from installation to a completed task. Use **Python 3.11+**. SQLite and an offline provider require no model key, Redis, Temporal or Docker. If the SDK is already installed, continue from step 2.
+Use **Python 3.11–3.13** to finish a local task from installation through approval and recovery. SQLite and the offline provider require no model key, Redis, Temporal or Docker. If a21 is already installed, continue from step 2.
 
 ## 1. Install the SDK
 
@@ -20,22 +20,22 @@ Run these commands in a separate environment to reproduce the pinned source tuto
 ```bash
 git clone https://github.com/RalfNick/relf-agent.git
 cd relf-agent
-git checkout 61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56
+git checkout 05538b5faaf03c6a8a4be4e82c0bb33265e097fb
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e .
 relf --version
 ```
 
-The checkout pins the documentation baseline **0.1.0a8+unified.20261201.1**, verified on 2026-12-01; confirm that version before continuing. See [installation](/en/docs/installation/) if your version differs.
+The wheel and the pinned source both give you **0.1.0a21**. Confirm `Relf-Agent 0.1.0a21` before continuing.
 
 ## 2. Create an offline ticket project
 
 With the virtual environment active, choose a target directory that does not yet exist.
 
 ```bash
-relf --format text init ../my-agent
-cd ../my-agent
+relf --format text init my-agent
+cd my-agent
 python -m agent_app --db .ralf/runs.sqlite --ticket INC-001
 ```
 

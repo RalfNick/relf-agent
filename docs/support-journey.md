@@ -10,7 +10,7 @@
 
 ## 从安装包生成同一个应用
 
-安装本批推荐私有 wheel 后，从新目录的父目录执行：
+安装公开 a21 SDK 并激活虚拟环境后，从可写目录执行：
 
 ```bash
 relf init my-support
@@ -22,7 +22,7 @@ python -m agent_app.journey agent --command-id agent-1
 
 本教程后续命令都在生成项目目录中执行。`journey.py` 使用安装好的 SDK 与标准库，内容与仓库 [support_journey.py](../examples/support_journey.py) 一致。已有项目不会自动改写；在新的空目录生成后比较应用代码，保留原版本供历史 Run 恢复。
 
-原 a6–a8 没有这两个生成文件，可继续使用[固定 a6 原示例](https://github.com/RalfNick/relf-agent/blob/ba1c81fca67e15e70c1d51d0f4ecbbbcbbb37239/examples/support_journey.py)及对应教程，按 `python support_journey.py ...` 运行。本批候选的安装成绩不授予旧包。
+原 a6–a8 没有这两个生成文件，可继续使用[固定 a6 原示例](https://github.com/RalfNick/relf-agent/blob/ba1c81fca67e15e70c1d51d0f4ecbbbcbbb37239/examples/support_journey.py)及对应教程，按 `python support_journey.py ...` 运行。
 
 所有步骤使用同一工单与只读 Python 工具；不同阶段使用独立 SQLite 文件，避免把新定义或配置用于旧 Run／Session。默认目录 `.ralf/support-journey/` 保存执行记录、Session、知识和 Facts，不需要额外数据库服务。
 

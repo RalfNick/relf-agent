@@ -3,26 +3,26 @@ title: Build one support application
 description: Advance one generated application from an offline Agent through Sessions, RAG, explicit Facts and a sequential Workflow.
 locale: en
 slug: app-tutorial
-sources: [docs/support-journey.md, docs/installation.md, docs/agent-api.md, docs/session-api.md, docs/recall-and-rag.md, docs/managed-memory.md, docs/orchestration.md, docs/recovery-guide.md, docs/local-documents-assistant.md, docs/current-delivery.md]
+sources: [docs/support-journey.md, docs/installation.md, docs/agent-api.md, docs/session-api.md, docs/recall-and-rag.md, docs/managed-memory.md, docs/orchestration.md, docs/recovery-guide.md, docs/local-documents-assistant.md, docs/current-delivery.md, docs/releases/0.1.0a21.md]
 ---
 
 Follow ticket `INC-001` through five stages in one generated application: an Agent with a read-only tool, a persistent Session, local RAG, lasting Facts and a sequential Workflow. Each stage composes existing SDK components. The default provider is an offline fixture; it demonstrates execution and evidence plumbing without model credentials or network services.
 
-This tutorial targets the **0.1.0a8+unified.20261201.1 Local SDK** at pinned source commit `61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56`. Complete [installation](/en/docs/installation/) and the [approval quickstart](/en/docs/quickstart/) first. The stages below run without Temporal, Docker, embeddings or an external database. Online model compatibility and task quality need separate [testing and evaluation](/en/docs/testing/).
+This tutorial targets the **0.1.0a21 Local SDK** at pinned source commit `05538b5faaf03c6a8a4be4e82c0bb33265e097fb`. Complete [installation](/en/docs/installation/) and the [approval quickstart](/en/docs/quickstart/) first. The stages below run without Temporal, Docker, embeddings or an external database. Online model compatibility and task quality need separate [testing and evaluation](/en/docs/testing/).
 
 ## 1. Generate an editable application
 
-Complete installation of the fixed maintenance source first. Return to the framework checkout root with its virtual environment active and choose a new target directory:
+Activate the a21 environment, then choose a new project name in a writable directory:
 
 ```bash
-relf --format text init ../support-app
-cd ../support-app
+relf --format text init support-app
+cd support-app
 python -m agent_app.journey --help
 ```
 
 The default oncall template generates `agent_app/journey.py`, `agent_app/customize.py` and the original approval application's `runtime.py`. The journey uses the installed SDK directly, without downloading repository examples or copying a file manually. Help should list `agent`, `session`, `rag`, `memory` and `workflow`.
 
-This generation capability belongs to the fixed maintenance source; original a8 and older archives lack these files. Existing projects are not rewritten automatically: generate into a new directory, compare application code and preserve the original version for old Runs. `python -m agent_app` remains the approval/write tutorial; `python -m agent_app.journey` uses read-only tools and separate data.
+The a21 template generates both files. Existing projects are not rewritten automatically: generate into a new directory, compare application code and preserve the original version for old Runs. `python -m agent_app` remains the approval/write tutorial; `python -m agent_app.journey` uses read-only tools and separate data.
 
 Run all remaining commands from the generated `support-app` project directory. By default, `.ralf/support-journey/` contains five independent stage databases, including their execution history, Sessions, Knowledge and Facts. Each stage assembles its own data from the same source file; it does not migrate or share the preceding stage's Run or Session.
 
@@ -197,9 +197,9 @@ The repository [support journey (Chinese)](repo:docs/support-journey.md) describ
 
 ### Check the application combination before installation
 
-The distribution is `relf-local-documents-example`, import `local_documents`, CLI `relf-docs`. Its pyproject at the fixed source pins SDK `0.1.0a8+maintenance.a97223496646bac0`, so this is a separate installation path. The public SDK source's a8 base version does not satisfy that private exact dependency.
+Install `relf-local-documents-example==0.1.0a21` with its matching `relf-agent==0.1.0a21` wheel in a dedicated virtual environment. The Python import is `local_documents` and the command is `relf-docs`. Use the verified [installation commands](/en/docs/installation/).
 
-If you have the frozen SDK and application wheels, verify both versions and hashes using the [exact application delivery guide (Chinese)](repo:docs/local-documents-assistant.md) and install them in a separate virtual environment. That guide also requires the complete application configuration and demo documents. The public checkout's application directory does not provide a direct pip installation path without the private package. This application entry does not replace the verified SDK tutorial above.
+Get the companion source archive from the same [GitHub release](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a21), verify its SHA-256, and extract the configuration and demo documents. Follow the [application README](repo:examples/local_documents/README.md) to set document/output roots, the model and the credential environment variable.
 
 ### Query, preview and resume the original report
 

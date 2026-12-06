@@ -90,7 +90,7 @@ def verify_command_recipes(locale, directory, sdk, env):
         "ACTION_ID": proposal["action_id"],
         "OPERATION_DIGEST": proposal["digest"],
     }
-    application = checkout.parent / "my-agent"
+    application = checkout / "my-agent"
     assert "waiting_approval" in bash(substitute(quickstart[2], refs), application)
     assert "succeeded" in bash(substitute(quickstart[3], refs), application)
     repeated = json_records(bash(quickstart[4], application))[-1]
@@ -116,7 +116,7 @@ def verify_command_recipes(locale, directory, sdk, env):
     checkout = directory / "application" / "sdk"
     checkout.mkdir(parents=True)
     bash(journey[0], checkout)
-    app = checkout.parent / "support-app"
+    app = checkout / "support-app"
     agent = json_records(bash(journey[1], app))
     assert len(agent) == 2 and all(r["state"] == "succeeded" for r in agent)
     assert agent[0]["run_id"] == agent[1]["run_id"]
@@ -139,6 +139,27 @@ def verify_command_recipes(locale, directory, sdk, env):
     assert custom[0]["result"]["source"] == "custom-model"
     assert custom[0]["result"]["ticket"]["source"] == "custom-lookup"
     assert all(row["model_calls"] is None for row in custom)
+
+    graph = directory / "preview"
+    graph.mkdir()
+    recipe = next(
+        code
+        for code in blocks(locale, "workflows", "bash")
+        if "preview --spec graph.json --mermaid" in code
+    )
+    topology = bash(recipe, graph)
+    project = graph / "preview-graph"
+    assert 'graph "triage"' in topology and "urgent [agent] after normalize" in topology
+    assert (project / "graph.mmd").read_text().startswith("flowchart TD")
+    assert not (project / ".ralf").exists(), "Declaration preview started a runtime"
+    result = json_records(
+        bash("python -m agent_app --input urgent --command-id previewed-task", project)
+    )[-1]
+    assert result["state"] == "succeeded" and result["result"] == {
+        "routine": None,
+        "urgent": {"echo": "urgent", "label": "graph-demo"},
+    }, result
+    print(f"{locale}: read-only workflow preview and urgent branch passed")
     # journey[2] is the explicit live-model example and is never executed here.
     evaluations = blocks(locale, "testing", "bash")
     offline = next(code for code in evaluations if "relf-evaluate-business --offline" in code)

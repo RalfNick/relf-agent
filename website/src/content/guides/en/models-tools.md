@@ -3,7 +3,7 @@ title: Models & tools
 description: Register ordinary Python functions, connect models through Agent or explicit LocalEngine assembly.
 locale: en
 slug: models-tools
-sources: [docs/sdk-model-tools.md, docs/getting-started.md, docs/model-adapters.md, docs/completion-verification.md, README.md, docs/agent-api.md, docs/extending.md, docs/schema-validation.md, docs/managed-async-nodes.md]
+sources: [docs/sdk-model-tools.md, docs/getting-started.md, docs/model-adapters.md, docs/completion-verification.md, README.md, docs/agent-api.md, docs/extending.md, docs/schema-validation.md, docs/managed-async-nodes.md, docs/vision-inputs.md]
 ---
 
 ## Start with the Agent entry
@@ -112,6 +112,10 @@ Run `python ticket_agent.py`. A successful response prints a snapshot with `stat
 Here `spec` is an `AgentSpec` declaration. The engine submits and drives it. The complete [Session example](/en/docs/sessions-memory/) instead creates an `Agent` entry that provides `open_session`; these are different objects.
 
 The provider proposes responses and calls. The engine controls authorization and execution. Each compatible endpoint needs its own protocol and tool-call verification. See the [model adapter guide (Chinese)](repo:docs/model-adapters.md) for more adapters.
+
+## Send images to a designated Agent
+
+Enable `ModelCapabilities(images=True)` on the Provider. Create a `VisionInput` from the prompt and `ImagePart.from_bytes(...)`. Each request accepts up to four PNG, JPEG or WebP images, up to 256 KiB total after decoding. Use `GraphNode.include_images` to select who sees the images in a static graph. Image bytes are persisted with the request in the execution store or Temporal History. Apply the store's access and retention policy. To show an image in a later Turn, attach it to the new request or use an authorized Artifact reference. [Examples and adapter requirements (Chinese)](repo:docs/vision-inputs.md)
 
 ## Constrain final output
 

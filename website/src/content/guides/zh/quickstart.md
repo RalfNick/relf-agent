@@ -3,10 +3,10 @@ title: 快速开始
 description: 无需模型密钥，生成自己的离线 Agent，体验提交、审批与跨进程恢复。
 locale: zh
 slug: quickstart
-sources: [docs/installation.md, docs/getting-started.md, docs/recovery-guide.md]
+sources: [docs/installation.md, docs/getting-started.md, docs/recovery-guide.md, docs/current-delivery.md]
 ---
 
-本页包含从安装到完成任务的完整本地流程，需要 **Python 3.11+**。使用 SQLite 和离线 Provider，无需模型密钥、Redis、Temporal 或 Docker。已安装 SDK 时，可直接从第 2 步继续。
+使用 **Python 3.11–3.13**，从安装开始完成一个本地任务，跑通审批和恢复。SQLite 和离线 Provider 无需模型密钥、Redis、Temporal 或 Docker。已经安装 a21 可从第 2 步开始。
 
 ## 1. 安装 SDK
 
@@ -20,22 +20,22 @@ sources: [docs/installation.md, docs/getting-started.md, docs/recovery-guide.md]
 ```bash
 git clone https://github.com/RalfNick/relf-agent.git
 cd relf-agent
-git checkout 61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56
+git checkout 05538b5faaf03c6a8a4be4e82c0bb33265e097fb
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e .
 relf --version
 ```
 
-checkout 固定文档基线 **0.1.0a8+unified.20261201.1**，验证日期为 2026-12-01；继续前确认该版本。版本不同先查[安装与环境](/zh/docs/installation/)。
+公开 wheel 与上述固定源码均为 **0.1.0a21**。继续前确认 `relf --version` 显示 `Relf-Agent 0.1.0a21`。
 
 ## 2. 创建离线工单项目
 
 在虚拟环境已激活的终端中执行。选择一个尚不存在的目标目录。
 
 ```bash
-relf --format text init ../my-agent
-cd ../my-agent
+relf --format text init my-agent
+cd my-agent
 python -m agent_app --db .ralf/runs.sqlite --ticket INC-001
 ```
 

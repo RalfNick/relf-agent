@@ -3,10 +3,10 @@ title: 测试与评估
 description: 运行离线应用回归、检查模型协议，并区分固定样例结果与真实任务质量。
 locale: zh
 slug: testing
-sources: [docs/sdk-model-tools.md, docs/business-evaluation.md, docs/task-evaluation.md, docs/planning-evaluation.md, docs/agent-api.md, docs/completion-verification.md, docs/agent-stream-updates.md, docs/managed-tools.md, docs/node-adapter-contracts.md, docs/adapter-contracts.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md, docs/http-tools.md]
+sources: [docs/sdk-model-tools.md, docs/business-evaluation.md, docs/task-evaluation.md, docs/planning-evaluation.md, docs/agent-api.md, docs/completion-verification.md, docs/agent-stream-updates.md, docs/managed-tools.md, docs/node-adapter-contracts.md, docs/adapter-contracts.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md, docs/http-tools.md, docs/current-delivery.md, docs/releases/0.1.0a21.md]
 ---
 
-先按[快速开始](/zh/docs/quickstart/)安装 SDK `0.1.0a8+unified.20261201.1` 并激活 Python 环境。下面的离线路径不需要模型密钥、网络服务或 pytest，已对照固定的 a8 基版本维护提交验证。
+按[快速开始](/zh/docs/quickstart/)安装 SDK `0.1.0a21`，并激活对应虚拟环境。下面的离线示例使用固定 Provider，无需模型密钥、外部服务或 pytest。
 
 ## 先选择需要的证据
 
@@ -236,11 +236,13 @@ relf-evaluate-business --provider openai --model-env RELF_EVAL_MODEL \
 - [无模型 Tool 图](/zh/docs/workflows/)：默认流程和两次逐节点审批最终均为两个 Tool Action、0 个 Model Action、2 credits；重复控制不额外派发。
 - 自有适配器故障：分别观察业务结果、实际处理器结束和资源关闭；关闭失败不得丢弃原 cleanup／租约，返回校验失败不得新建替代请求。
 
-这些检查验证文档示例与所选执行契约，不替代完整 SDK／平台资格、真实独立接入或业务模型质量。当前网站教程使用固定源码安装，私有候选的原验收按其准确版本单列。
+这些检查覆盖文档示例和部分执行契约。公开制品的验收见 [a21 交付记录](current-delivery:docs/current-delivery.md)。真实模型质量和实际服务组合需要按下文的方法验证。
 
 ## 验证新编排与 HTTP 接入
 
 先运行[两个离线编排示例](/zh/docs/workflows/)。核对列表分发的稳定索引、迭代的停止条件，以及同一 Run 在审批、重启和回读时的调用数、回执和消耗。接入自己的 HTTP 写服务时，在隔离环境用同一 effect key 验证下游去重、响应丢失后的原任务恢复，以及空 204 对可空 Schema 的校验。Temporal 组合需另外在实际 Service 验证 Worker 恢复与 History 重放。
+
+发布包检查与业务上线验证有不同的输入。用[工作流预览](/zh/docs/workflows/)检查声明，再执行一次离线任务核对实际分支。对带子 Run 的应用，验证暂停、关闭观察、重连续读和原 owner 回执。部署 Temporal 时，按实际版本和配置补验 Worker 更换及 History 回放。
 
 ## 检查自定义异步节点
 

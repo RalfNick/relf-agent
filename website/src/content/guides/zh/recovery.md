@@ -3,7 +3,7 @@ title: 审批与恢复
 description: 检查原操作、保存人工决定，并根据真实业务证据恢复原 Run。
 locale: zh
 slug: recovery
-sources: [docs/recovery-guide.md, docs/getting-started.md, docs/concepts.md, docs/agent-api.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/local-documents-assistant.md, docs/close-diagnostics.md]
+sources: [docs/recovery-guide.md, docs/getting-started.md, docs/concepts.md, docs/agent-api.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/local-documents-assistant.md, docs/close-diagnostics.md, docs/static-workflows.md, docs/session-api.md]
 ---
 
 ## 先观察原任务
@@ -45,6 +45,10 @@ relf --db .ralf/runs.sqlite --factory agent_app.runtime:create_engine --format t
 这与“所有外部请求都不会重试”不同。模型尝试的响应若尚未被耐久收到，后续恢复仍可能创建新尝试，并产生新的供应商用量。先查看 Action 和事件，区分已保存的证据与未知结果。
 
 `definition_mismatch` 表示当前配置或实现与原 Run 不匹配。恢复原版本与配置，而不是改默认别名去覆盖历史身份。各历史执行协议也不保证任意旧 Run 都能由当前内核续跑。
+
+## 从检查点开启独立分支
+
+原任务中断时，继续使用原 Run。想从一个已结算的图检查点尝试另一条路径时，对已连接的源 Run 调用 `fork_from_checkpoint(...)`。分支复用检查点已采纳的结果。分支有独立的 Run、额度、Action 和审批。源 Run 的历史和已发生的写入保留。Local Session 分支需要同一 SQLite 执行库和新的 Session ID；Temporal 按对应的 scoped／公共部署协议与发布配置启用。先读[静态图检查点](repo:docs/static-workflows.md#在-local-和-temporal-从检查点启动独立-run)和[Session 分支条件](repo:docs/session-api.md#从-local-session-turn-的检查点建立分支)。
 
 ## 未知写效果先核验
 

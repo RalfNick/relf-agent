@@ -3,7 +3,7 @@ title: 会话、记忆与 RAG
 description: 区分对话历史、长期事实与知识文档，控制进入模型的内容，并保留可追溯来源。
 locale: zh
 slug: sessions-memory
-sources: [docs/session-api.md, docs/recall-and-rag.md, docs/managed-memory.md, docs/document-ingestion.md, docs/hybrid-retrieval.md, docs/context-artifacts.md, docs/support-journey.md, docs/html-ingestion.md, docs/docx-ingestion.md, docs/pdf-ingestion.md, docs/agent-api.md]
+sources: [docs/session-api.md, docs/recall-and-rag.md, docs/managed-memory.md, docs/document-ingestion.md, docs/hybrid-retrieval.md, docs/context-artifacts.md, docs/support-journey.md, docs/html-ingestion.md, docs/docx-ingestion.md, docs/pdf-ingestion.md, docs/agent-api.md, docs/static-workflows.md]
 ---
 
 ## 先区分四种数据
@@ -107,6 +107,10 @@ python -m agent_app query --query 'pool timeout' --command-id answer-first
 `expected_version=0` 表示只在文档不存在时创建；更新需传入当前版本，避免覆盖并发变更。相同摄取命令与源内容返回原摄取回执，修改内容使用新命令。来源摘要、文档版本、分块和回执一同保存。
 
 默认支持文本与 Markdown；HTML、DOCX、文本 PDF 有各自解析器和限制，PDF 需要可选依赖，图片 OCR 与页面视觉理解不在该文本链路中。详见[文档摄取](repo:docs/document-ingestion.md)及格式专题。
+
+### 从 Excel 摄取可追溯的数据行
+
+安装 `xlsx` extra 后，用 `relf init my-sheet-agent --template ingest` 生成项目，再按[表格摄取教程](repo:docs/document-ingestion.md#摄取并引用-excel-工作表行)导入本地工作簿。每张可见工作表的第一行提供列名，每个非空数据行保留工作表名与原始行号。公式使用文件保存的缓存值。适用于带结构的数据知识库，可从检索结果回到原工作表核对。
 
 ## 从词法到语义检索
 

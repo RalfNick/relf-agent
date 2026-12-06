@@ -3,7 +3,7 @@ title: 能力总览
 description: 从业务目标选择 Agent、工具、记忆、知识与执行方式，逐步组合你的应用。
 locale: zh
 slug: overview
-sources: [docs/basic-capabilities.md, docs/concepts.md, docs/support-journey.md, docs/agent-stream-updates.md, docs/agent-api.md, docs/managed-tools.md, docs/http-tools.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/node-adapter-contracts.md, docs/local-documents-assistant.md]
+sources: [docs/basic-capabilities.md, docs/concepts.md, docs/support-journey.md, docs/agent-stream-updates.md, docs/agent-api.md, docs/managed-tools.md, docs/http-tools.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/node-adapter-contracts.md, docs/local-documents-assistant.md, docs/current-delivery.md, docs/record-streams.md, docs/static-workflows.md, docs/vision-inputs.md]
 ---
 
 ## Relf-Agent 用来解决什么
@@ -12,11 +12,11 @@ Relf-Agent 是开源 Python Agent 框架。你定义模型、业务工具与任�
 
 全称是 **Reliable and Extensible Lifecycle Framework for Intelligent Agents**，即**可靠、可扩展的智能体全生命周期框架**。定位是：**灵活构建智能体，可靠运行智能应用。** 模型推理、规划与成员协作提供智能能力，可替换组件支持业务定制，持久执行负责审批与恢复。
 
-Relf-Agent 的源码仓库为 `RalfNick/relf-agent`。本站教程固定 SDK **0.1.0a8+unified.20261201.1** 统一候选，统一使用 `relf-agent`、`relf_agent`、`relf`／`relf-*`。从[安装与环境](/zh/docs/installation/)准备对应环境；公开发行、平台和旧任务恢复资格另行核验。
+Relf-Agent 的源码仓库为 `RalfNick/relf-agent`。当前公开 SDK 和配套资料助手均为 **0.1.0a21 Alpha**。本站教程使用同一 SDK 版本，并链接到固定源码。可从[安装与环境](/zh/docs/installation/)选择公开 wheel 或源码安装。
 
 一个典型工单流程是：读取工单 → 检索运维手册 → 提出变更 → 人工审批 → 执行工具 → 检查结果。可以先用一个 Agent 完成，再把固定步骤组合成 Workflow；需要成员协作时，再加入 Plan 或 Team。
 
-先完成[离线快速开始](/zh/docs/quickstart/)。它使用 Python 3.11+ 与本地 SQLite，无需模型密钥、Redis、Temporal 或 Docker。
+先完成[离线快速开始](/zh/docs/quickstart/)。它使用 Python 3.11–3.13 与本地 SQLite，无需模型密钥、Redis、Temporal 或 Docker。
 
 ## 按任务选择能力
 
@@ -40,9 +40,18 @@ Relf-Agent 的源码仓库为 `RalfNick/relf-agent`。本站教程固定 SDK **0
 - **分发一批任务或有限迭代：** 把列表展开为有界并行任务，按需汇总已采纳结果，或在明确轮数内逐轮检查结果。见[编排](/zh/docs/workflows/)。
 - **完整 JSON 异步业务节点：** `GraphNode(executor=...)` 接收完整输入与独立配置；Local 及显式无会话 Temporal 子集复用原执行协议。见[工作流](/zh/docs/workflows/)。
 - **有界观察与接入验证：** `subscribe_events`／`stream_updates` 使用原游标，展示策略可由 JSON／TOML 选择；`node-executor/core` 提供默认不执行的 N01–N10 检查。见[运行配置](/zh/docs/operations/)与[测试](/zh/docs/testing/)。
-- **单独安装的文档助手：** 查询本地 Markdown／TXT、核对来源、批准后保存报告；当前应用依赖冻结私有 SDK 组合。安装前先看[应用前提](/zh/docs/app-tutorial/)。
+- **本地资料助手。** 在同一环境安装两个公开 a21 wheel。查询 Markdown／TXT 时可查看引用来源，批准后才保存新报告。见[配套应用](/zh/docs/app-tutorial/)。
 
-能力以页首固定开发提交为准，原 a8 归档和各私有验证包不自动包含这些增量。等待超时、展示结束或关闭失败均不能替代实际业务完成证据。
+公开制品的验收范围见[当前交付记录](current-delivery:docs/current-delivery.md)。部署前请验证自己的模型、外部服务和恢复场景。等待超时或展示结束需要与业务完成分别判断。
+
+### a21 可用的新入口
+
+| 要做的事 | 建议入口 |
+| --- | --- |
+| 提交前查看节点、条件和依赖，或按游标处理一批业务记录 | [工作流预览与记录流](/zh/docs/workflows/) |
+| 在一个视图中跟踪父子 Run，找到需要人工处理的步骤 | [运行树观察](/zh/docs/operations/) |
+| 由已结算的图检查点尝试另一条路径 | [审批与恢复](/zh/docs/recovery/) |
+| 让指定 Agent 看图，或从 Excel 摄取可引用的数据行 | [图片输入](/zh/docs/models-tools/) · [会话、记忆与 RAG](/zh/docs/sessions-memory/) |
 
 ## 能力如何一起工作
 

@@ -3,7 +3,7 @@ title: 工作流与多 Agent
 description: 从静态图到有界的 Plan 与 Team，按任务需要选择编排方式。
 locale: zh
 slug: workflows
-sources: [docs/static-workflows.md, docs/orchestration.md, docs/parallel-workflows.md, docs/dynamic-dag.md, docs/concepts.md, docs/user-input.md, docs/managed-tools.md, docs/runtime-assembly.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/schema-validation.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md]
+sources: [docs/static-workflows.md, docs/orchestration.md, docs/parallel-workflows.md, docs/dynamic-dag.md, docs/concepts.md, docs/user-input.md, docs/managed-tools.md, docs/runtime-assembly.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/schema-validation.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md, docs/record-streams.md]
 ---
 
 ## 先选择任务结构
@@ -16,6 +16,21 @@ sources: [docs/static-workflows.md, docs/orchestration.md, docs/parallel-workflo
 | `DynamicWorkflowSpec` | 在明确成员与次数上限内规划、执行、验证与重规划 |
 
 先从最小结构开始。子 Run 继续遵循原有工具、审批、预算与效果恢复协议。
+
+## 提交前预览工作流
+
+在新目录生成静态图示例，先检查拓扑，再运行任务：
+
+```bash
+relf init preview-graph --template graph
+cd preview-graph
+relf --config runtime.toml --format text preview --spec graph.json
+relf preview --spec graph.json --mermaid > graph.mmd
+```
+
+文本输出应包含 `triage` 及带条件的 `urgent`／`routine`，Mermaid 文件可用于查看依赖。可继续运行 `python -m agent_app --input urgent --command-id previewed-task`，检查结果是否走紧急分支。预览读取声明，不提交 Run、不连接模型。提供 `--config` 可预检默认 Profile 声明，运行时仍负责凭据和实际组件装配。
+
+本地 SQLite 动态 DAG 已采纳计划后，可用 `relf --db PATH preview --run RUN_ID --compare 0` 比较当前计划与修订 0。进度和审批状态仍由原 Run 提供。见[静态图预览](repo:docs/static-workflows.md#提交前预览编排)与[已采纳计划](repo:docs/dynamic-dag.md#查看已采纳的计划版本)。
 
 ## 运行一个静态图
 
@@ -41,7 +56,7 @@ relf --config runtime.toml --format text inspect RUN_ID
 
 ## 不需要模型时，直接运行 async Tool 流程
 
-固定维护源码的 graph 模板还生成一个独立的订单／库存工具应用。从一个可写工作目录开始，选择不存在的目标：
+a21 SDK 的 graph 模板还生成一个独立的订单／库存工具应用。从一个可写工作目录开始，选择不存在的目标：
 
 ```bash
 relf --format text init ../my-tool-flow --template graph
@@ -100,7 +115,7 @@ relf --db .ralf/tool-graph.sqlite --format text inspect RUN_ID
 
 ```bash
 mkdir ../managed-node-app
-git show 61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56:examples/managed_async_nodes.py > ../managed-node-app/managed_async_nodes.py
+git show 05538b5faaf03c6a8a4be4e82c0bb33265e097fb:examples/managed_async_nodes.py > ../managed-node-app/managed_async_nodes.py
 cd ../managed-node-app
 python managed_async_nodes.py --db .ralf/receipts.sqlite --command-id receipt-1 --pause-before-approval
 python managed_async_nodes.py --db .ralf/receipts.sqlite --command-id receipt-1
@@ -159,8 +174,8 @@ Temporal 的 SDK 入口为 `TemporalRuntime(providers={}, tools=ToolRegistry(), 
 在安装时的固定源码根目录运行下列命令，选择不存在的目标目录并保持虚拟环境激活。两个示例仅使用 Local SQLite 和只读算术。脚本仅对本地夹具内的已知操作自动批准。
 ```bash
 mkdir ../bounded-workflow-app
-git show 61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56:examples/fan_out_workflow.py > ../bounded-workflow-app/fan_out_workflow.py
-git show 61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56:examples/bounded_loop_workflow.py > ../bounded-workflow-app/bounded_loop_workflow.py
+git show 05538b5faaf03c6a8a4be4e82c0bb33265e097fb:examples/fan_out_workflow.py > ../bounded-workflow-app/fan_out_workflow.py
+git show 05538b5faaf03c6a8a4be4e82c0bb33265e097fb:examples/bounded_loop_workflow.py > ../bounded-workflow-app/bounded_loop_workflow.py
 cd ../bounded-workflow-app
 python fan_out_workflow.py --db .ralf/batch.sqlite --command-id batch-1 --pause-before-approval
 python fan_out_workflow.py --db .ralf/batch.sqlite --command-id batch-1
@@ -173,6 +188,10 @@ python bounded_loop_workflow.py --db .ralf/loop.sqlite --command-id loop-1
 分发示例首次停在审批，调用数为 0。第二次沿同一 Run 完成，汇总为 `{"keys":["map-0000","map-0001","map-0002"],"values":[9,1,4],"total":14}`，调用数、回执数和消耗均为 4。迭代示例在第二轮审批停下时已有 1 次调用；恢复后第三轮完成，结果中的 `value=3`、`done=true`，调用数、回执数和消耗均为 3。两者第三次运行回读原 Run，`receipt_replay_matches=true`、`requests_this_process=0`。保留执行库和相邻的 `.business.sqlite` 回执库。
 
 需要 JSON／TOML 装配时，按[分发与汇总](repo:docs/fan-out-workflows.md)和[有限迭代](repo:docs/bounded-loop-workflows.md)显式选择工厂。Temporal 复用原父子执行与 History，需独立配置 Service／Worker，并遵守选定节点组合的限制。
+
+## 按游标处理业务记录
+
+`RecordStreamPolicy` 将分页来源、只读 Operator 和结果 Sink 组织为有界 Workflow。上一页的 Sink 回执结算后才推进游标，审批或未知写效果会阻止继续派发。适用于有限批处理、订单同步或索引更新。跨根 Run 续接时，由业务系统以来源和记录 ID 去重。启用 Temporal 时按实际的 Sink、EffectJournal 和 Worker 组合验收。[配置、离线示例与恢复](repo:docs/record-streams.md)
 
 ## 定义一个团队
 

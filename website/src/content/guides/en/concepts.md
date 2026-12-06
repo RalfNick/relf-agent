@@ -3,7 +3,7 @@ title: Core concepts
 description: Understand agent definitions, durable execution facts and external business effects as separate concerns.
 locale: en
 slug: concepts
-sources: [docs/concepts.md, docs/recovery-guide.md, docs/agent-api.md, docs/completion-verification.md, docs/agent-stream-updates.md]
+sources: [docs/concepts.md, docs/recovery-guide.md, docs/agent-api.md, docs/completion-verification.md, docs/agent-stream-updates.md, docs/static-workflows.md]
 ---
 
 ## How a task executes

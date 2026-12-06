@@ -3,7 +3,7 @@ title: Sessions, memory & RAG
 description: Separate conversation history, lasting facts and source documents. Bound model context and retain traceable evidence.
 locale: en
 slug: sessions-memory
-sources: [docs/session-api.md, docs/recall-and-rag.md, docs/managed-memory.md, docs/document-ingestion.md, docs/hybrid-retrieval.md, docs/context-artifacts.md, docs/support-journey.md, docs/html-ingestion.md, docs/docx-ingestion.md, docs/pdf-ingestion.md, docs/agent-api.md]
+sources: [docs/session-api.md, docs/recall-and-rag.md, docs/managed-memory.md, docs/document-ingestion.md, docs/hybrid-retrieval.md, docs/context-artifacts.md, docs/support-journey.md, docs/html-ingestion.md, docs/docx-ingestion.md, docs/pdf-ingestion.md, docs/agent-api.md, docs/static-workflows.md]
 ---
 
 ## Four different kinds of data
@@ -107,6 +107,10 @@ python -m agent_app query --query 'pool timeout' --command-id answer-first
 `expected_version=0` creates only when the document is absent. Updates use the current version to avoid overwriting concurrent changes. An identical ingestion command and source retrieve the original receipt; changed content uses a new command. Source digests, document versions, chunks and receipts are retained together.
 
 Text and Markdown are the defaults. HTML, DOCX and text PDFs have dedicated parsers and restrictions; PDF needs an optional dependency. Image OCR and visual page understanding are outside this text pipeline. See [document ingestion (Chinese)](repo:docs/document-ingestion.md) and its format-specific guides.
+
+### Ingest traceable rows from Excel
+
+Install the `xlsx` extra and run `relf init my-sheet-agent --template ingest`. Follow the [workbook walkthrough (Chinese)](repo:docs/document-ingestion.md#摄取并引用-excel-工作表行) to ingest an XLSX file. The first row of each visible worksheet supplies column names. Each nonempty data row retains its worksheet name and original row number. Formulas use cached values saved in the workbook. Use the source coordinates to check a retrieved excerpt against the worksheet.
 
 ## From lexical to semantic retrieval
 

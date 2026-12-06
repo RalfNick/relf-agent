@@ -3,7 +3,7 @@ title: 运行与部署
 description: 选择 Local 或 Temporal，管理版本化配置、执行额度、观察与资源生命周期。
 locale: zh
 slug: operations
-sources: [docs/runtime-assembly.md, docs/agent-api.md, docs/agent-limits.md, docs/temporal-execution.md, docs/recovery-guide.md, docs/agent-stream-updates.md, docs/temporal-managed-nodes.md, docs/close-diagnostics.md]
+sources: [docs/runtime-assembly.md, docs/agent-api.md, docs/agent-limits.md, docs/temporal-execution.md, docs/recovery-guide.md, docs/agent-stream-updates.md, docs/temporal-managed-nodes.md, docs/close-diagnostics.md, docs/current-delivery.md, docs/http-events.md, docs/http-run-controls.md]
 ---
 
 ## 先选择执行后端
@@ -87,7 +87,7 @@ CLI 的 JSON stderr 可附上相同的 `diagnostics`，text 模式显示阶段�
 
 ## 用 Agent 观察事件并重连
 
-在安装了固定维护源码的独立目录中，保存为 `observe_agent.py`，执行 `python observe_agent.py`。这是无密钥、无外部服务的完整例子：提交后等待、先读一条持久事件，再从已交付游标继续，关闭后在原数据库重连。
+在安装了 a21 SDK 的独立目录中，保存为 `observe_agent.py`，执行 `python observe_agent.py`。这是无密钥、无外部服务的完整例子：提交后等待、先读一条持久事件，再从已交付游标继续，关闭后在原数据库重连。
 
 ```python
 import asyncio
@@ -135,13 +135,19 @@ asyncio.run(main())
 
 `subscribe_events()` 直接返回订阅，使用 `aclosing`；`follow=True` 会穿过人工暂停继续等待，有限历史读取用 `follow=False`。只保存已成功交付记录的 `.cursor.token`，不要用原始 seq 替代带 Scope／Run 身份的重连 token。`read_timeout` 限制一次读取；整体期限用 `asyncio.timeout` 包住消费。关闭、取消或观察超时不取消业务，也不关闭借用的 Runtime。
 
+## 观察运行树并续读
+
+已连接原 Run 时，`handle.stream_tree_updates()` 会读取根 Run 和同一执行权威下已登记的子 Run。每条 `row.path` 从根到事件来源，`row.event.workflow_nodes` 可用于显示节点变化。处理完一条再持久化 `row.cursor.to_dict()`，重连后用 `RunTreeCursor.from_dict(saved)` 还原游标。
+
+使用 `follow=False` 读取当前已提交的事件，使用 `max_events` 分页。设置 `stop_on_control=True` 可在待输入、待审批或待核验时排空当时可读的事件并暂停观察。读完后查看迭代器的 `.control`，在目标原 Run 上执行控制，再用保存的游标续读。已启用扩展的远程服务可通过 A2A 观察同一权威内的运行树，跨服务交接则在各自服务查看。[SDK 示例](repo:docs/agent-stream-updates.md#观察运行树) · [A2A 树事件](repo:docs/http-events.md#follow-a-managed-run-tree)
+
 ## 显式展示模型文本与异步工具进度
 
 回到安装所用的**固定框架源码根目录**，虚拟环境保持激活，选择不存在的 `../stream-app`：
 
 ```bash
 mkdir ../stream-app
-git show 61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56:examples/stream_updates.py > ../stream-app/stream_updates.py
+git show 05538b5faaf03c6a8a4be4e82c0bb33265e097fb:examples/stream_updates.py > ../stream-app/stream_updates.py
 cd ../stream-app
 python stream_updates.py --db .ralf/stream-example.sqlite --command-id stream-1
 python stream_updates.py --db .ralf/stream-example.sqlite --command-id stream-1
@@ -192,7 +198,7 @@ API 和部分组合仍在 Alpha 阶段。部署判断使用你的实际组件与
 
 ## 验证基线与支持边界
 
-本站基于页首所示固定源码提交的 SDK **0.1.0a8+unified.20261201.1 统一候选**，验证日期 **2026-12-01**。日期记录这些教程的验证，不表示每种部署或线上型号均获保证。
+本站文档对应公开 SDK **0.1.0a21 Alpha**，并固定示例源码。公开制品的检查结果见[当前交付记录](current-delivery:docs/current-delivery.md)。
 
 | 组合 | 文档状态 | 使用前继续验证 |
 | --- | --- | --- |

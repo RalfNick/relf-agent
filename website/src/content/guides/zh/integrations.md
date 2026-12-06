@@ -31,7 +31,7 @@ sources: [docs/model-adapters.md, docs/managed-tools.md, docs/mcp-http.md, docs/
 
 适配器声明其协议能力，具体账户、地区、型号、工具往返和流式取消仍需在你的环境验证。模型由应用明确选择，失败不会偷偷降级为离线结果或其他协议。密钥通过环境或可信凭据服务提供，Profile 保存凭据变量名。
 
-原 Provider 的 SSE 片段用于临时展示，完整响应仍须校验并保存后才能采纳工具提案。固定维护源码可显式用 `StreamedModelProvider`＋`StreamUpdatePolicy` 将有界展示记录写入原 Run 事件；这不是逐 Token 模型断点恢复。详细范围见[模型适配指南](repo:docs/model-adapters.md)。
+原 Provider 的 SSE 片段用于临时展示，完整响应仍须校验并保存后才能采纳工具提案。a21 SDK 可显式用 `StreamedModelProvider`＋`StreamUpdatePolicy` 将有界展示记录写入原 Run 事件；这不是逐 Token 模型断点恢复。详细范围见[模型适配指南](repo:docs/model-adapters.md)。
 
 ## 运行一个真实的离线 MCP 工具
 
@@ -54,6 +54,10 @@ relf --db .ralf/runs.sqlite \
 
 示例业务按框架注入的 `effect_key` 去重；相同提交命令找回原 Run。它验证本地服务接入、审批与回执，不代表所有 MCP 服务兼容或模型任务质量。
 
+### 处理 MCP 工具要求补填的表单
+
+显式设置 `MCPToolSource(wire, durable_forms=forms)` 后，支持的工具调用可在原 Run 进入 `waiting_input`。客户端用原 `pending_id`、`target_digest` 和命令 ID 提交表单，再继续原调用。Temporal 组合要求 PostgreSQL EffectJournal 和默认 Python ToolExecutor，部署准入与工具增量流等组合另有限制。[Local／Temporal 配置与续传](repo:docs/mcp-http.md#在-local-run-等待-mcp-表单)
+
 ## 外部工具的策略由宿主决定
 
 `register_tool_source` 只注册 `policies` 明确选择的工具。远端描述和 annotations 不能授予权限。`ToolPolicy` 默认采用保守的写入与审批策略；确认只读语义后才声明 `read_only`。
@@ -68,7 +72,7 @@ relf --db .ralf/runs.sqlite \
 
 ## 固定 HTTP GET 与查询参数
 
-`HTTPToolSource` 默认仍为 POST；固定维护源码另支持显式 `method="GET"` 和参数映射。下面是异步启动工厂片段；先将固定端点替换为自己的可信接口，并确认它的只读语义，再调用工厂并将返回的 tools 注入应用：
+`HTTPToolSource` 默认仍为 POST；a21 SDK 另支持显式 `method="GET"` 和参数映射。下面是异步启动工厂片段；先将固定端点替换为自己的可信接口，并确认它的只读语义，再调用工厂并将返回的 tools 注入应用：
 
 ```python
 from relf_agent import HTTPToolSource, ToolDescriptor, ToolPolicy, ToolRegistry, register_tool_source

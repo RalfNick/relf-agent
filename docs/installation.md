@@ -1,6 +1,6 @@
 # 安装与环境
 
-需要Python3.11+。默认本地SDK使用SQLite，不要求Redis、PostgreSQL、Temporal、Docker或模型凭据。完整能力、可选依赖及平台资格分别验收，见[当前支持](implementation-status.md)。
+a21 的安装已验证 Python 3.11–3.13。默认本地 SDK 使用 SQLite，无需 Redis、PostgreSQL、Temporal、Docker 或模型凭据。可选能力的支持范围见[实现清单](implementation-status.md)。
 
 ## 从 GitHub 安装 a21
 
@@ -9,7 +9,7 @@ Python 3.11–3.13 可从 [a21 GitHub Release](https://github.com/RalfNick/relf-
 配套 wheel 和验收记录。安装后可继续[首用教程](getting-started.md)和
 [连续教程](support-journey.md)。
 
-以下命令用于历史 Alpha 对应的旧环境与任务。
+以下 a8 安装命令用于历史环境和旧任务。
 
 ## 原 a8 源码或本地原包（历史）
 
@@ -43,11 +43,12 @@ relf --version
 
 ## 可选能力
 
-从当前源码安装可使用`python -m pip install -e '.[pdf,tokenizer]'`。候选使用者先把`RELF_WHEEL`设为[当前交付入口](current-delivery.md)中已核对的精确绝对路径，再执行`python -m pip install "${RELF_WHEEL}[pdf,tokenizer]"`；不要用历史a8文件替代。发布后才使用相应索引的`relf-agent[extra]`并独立验证。
+从源码安装可运行 `python -m pip install -e '.[pdf,tokenizer]'`。使用公开 wheel 时，先从[当前交付](current-delivery.md)下载并核对摘要，再运行 `python -m pip install '/实际路径/relf_agent-0.1.0a21-py3-none-any.whl[pdf,tokenizer]'`。
 
 | extra | 用途 |
 | --- | --- |
-| `pdf` | 受限文本PDF解析 |
+| `pdf` | 受限文本 PDF 解析 |
+| `xlsx` | Excel 工作簿摄取与可追溯行号 |
 | `tokenizer` | tiktoken协议计量 |
 | `skills` | YAML Skill文档 |
 | `redis`／`postgres`／`remote` | 对应远程数据适配 |
@@ -76,8 +77,8 @@ ralf --version
 
 | 现象 | 检查 |
 | --- | --- |
-| 找不到`relf` | 激活a8 环境，执行`python -m pip show relf-agent`核对位置及版本 |
+| 找不到`relf` | 激活目标虚拟环境，执行`python -m pip show relf-agent`核对位置及版本 |
 | `import relf_agent`失败 | 是否实际安装了a5或更早包，是否使用另一个Python环境 |
 | 只有`ralf`能运行 | 当前是旧SDK环境，不要以别名掩盖版本差异 |
-| 缺少可选依赖 | 为同一a8 环境安装对应extra，参照专题能力边界 |
+| 缺少可选依赖 | 在同一环境为当前版本安装对应 extra，参照专题能力边界 |
 | 原Run提示定义／绑定不匹配 | 保留旧版本、旧定义和组件，按[恢复指南](recovery-guide.md)核对，不清除身份检查 |

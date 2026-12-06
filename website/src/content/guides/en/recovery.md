@@ -3,7 +3,7 @@ title: Approval & recovery
 description: Inspect the original operation, record a human decision and recover the original run from real evidence.
 locale: en
 slug: recovery
-sources: [docs/recovery-guide.md, docs/getting-started.md, docs/concepts.md, docs/agent-api.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/local-documents-assistant.md, docs/close-diagnostics.md]
+sources: [docs/recovery-guide.md, docs/getting-started.md, docs/concepts.md, docs/agent-api.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/local-documents-assistant.md, docs/close-diagnostics.md, docs/static-workflows.md, docs/session-api.md]
 ---
 
 ## Observe the original run
@@ -45,6 +45,10 @@ Recovery uses the original database and matching configuration identities. Fully
 This is not a promise that every external request avoids retries. If a model response was not durably received, recovery can make a new attempt and incur more provider usage. Inspect actions and events to distinguish saved evidence from unknown outcomes.
 
 `definition_mismatch` means the configuration or implementation does not match the original run. Restore the matching version and configuration. A changed default alias cannot replace historical identity. Historical protocols also do not guarantee that every old run can resume on the current kernel.
+
+## Start a separate branch from a checkpoint
+
+Resume an interrupted task using the original Run. To try another path from a settled graph checkpoint, call `fork_from_checkpoint(...)` on the attached source Run. The branch reuses adopted checkpoint results and has its own Run, budget, actions and approvals. The source history and prior writes remain recorded. A Local Session branch needs the same SQLite execution store and a new Session ID. For Temporal, check the deployment protocol and compatible release first. See [graph checkpoints (Chinese)](repo:docs/static-workflows.md#在-local-和-temporal-从检查点启动独立-run) and [Session fork requirements](repo:docs/session-api.md#从-local-session-turn-的检查点建立分支).
 
 ## Reconcile unknown writes
 

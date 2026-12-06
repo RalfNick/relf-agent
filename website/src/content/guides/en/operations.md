@@ -3,7 +3,7 @@ title: Runtime & deployment
 description: Choose Local or Temporal and manage versioned configuration, execution allowances, observation and resource lifetimes.
 locale: en
 slug: operations
-sources: [docs/runtime-assembly.md, docs/agent-api.md, docs/agent-limits.md, docs/temporal-execution.md, docs/recovery-guide.md, docs/agent-stream-updates.md, docs/temporal-managed-nodes.md, docs/close-diagnostics.md]
+sources: [docs/runtime-assembly.md, docs/agent-api.md, docs/agent-limits.md, docs/temporal-execution.md, docs/recovery-guide.md, docs/agent-stream-updates.md, docs/temporal-managed-nodes.md, docs/close-diagnostics.md, docs/current-delivery.md, docs/http-events.md, docs/http-run-controls.md]
 ---
 
 ## Choose an execution backend
@@ -87,7 +87,7 @@ CLI JSON stderr can include the same `diagnostics`. Text mode shows the stage an
 
 ## Observe events and reconnect with Agent
 
-In a separate directory with the fixed maintenance source installed, save `observe_agent.py` and run `python observe_agent.py`. This complete offline example submits and waits, reads one durable event, continues from its delivered cursor, then closes and reopens the same database to reconnect.
+In a separate directory with the a21 SDK installed, save `observe_agent.py` and run `python observe_agent.py`. This complete offline example submits and waits, reads one durable event, continues from its delivered cursor, then closes and reopens the same database to reconnect.
 
 ```python
 import asyncio
@@ -135,13 +135,19 @@ Both outputs should be `succeeded` with the same `run_id`; the first includes `c
 
 `subscribe_events()` returns a subscription directly; use `aclosing`. `follow=True` continues through human pauses; use `follow=False` for finite history. Retain only successfully delivered `.cursor.token` values, not bare sequence numbers in place of Scope/Run-bound reconnect tokens. `read_timeout` limits one read; wrap consumption in `asyncio.timeout` for an overall deadline. Closing, cancelling or timing out observation does not cancel business work or close the borrowed Runtime.
 
+## Follow a Run tree and reconnect
+
+On an attached Run, `handle.stream_tree_updates()` reads the root and its registered children under the same execution authority. Each `row.path` identifies the source from root to leaf. Use `row.event.workflow_nodes` for node changes. Persist `row.cursor.to_dict()` after processing that row, then restore it with `RunTreeCursor.from_dict(saved)` on reconnect.
+
+Use `follow=False` for currently committed events and `max_events` for pages. With `stop_on_control=True`, the observer drains currently readable rows and pauses at an input, approval or reconciliation. Read the iterator's `.control` after iteration, apply the decision to the original owner Run, then continue from the saved cursor. With the remote extension enabled, A2A can follow a tree under the same authority. Observe cross-service handoffs at their respective services. [SDK examples (Chinese)](repo:docs/agent-stream-updates.md#观察运行树) · [A2A tree events](repo:docs/http-events.md#follow-a-managed-run-tree)
+
 ## Explicit model text and async-tool progress
 
 Return to the **fixed framework checkout root** used for installation, keep its environment active and choose a new `../stream-app` directory:
 
 ```bash
 mkdir ../stream-app
-git show 61c420f1dc2dc3e1ddc5015fd1f92e8a9f886e56:examples/stream_updates.py > ../stream-app/stream_updates.py
+git show 05538b5faaf03c6a8a4be4e82c0bb33265e097fb:examples/stream_updates.py > ../stream-app/stream_updates.py
 cd ../stream-app
 python stream_updates.py --db .ralf/stream-example.sqlite --command-id stream-1
 python stream_updates.py --db .ralf/stream-example.sqlite --command-id stream-1
@@ -192,7 +198,7 @@ APIs and some combinations remain Alpha. Evaluate deployment using evidence from
 
 ## Verified baseline and support boundaries
 
-This site documents the SDK **0.1.0a8+unified.20261201.1 unified candidate** at the pinned commit shown above, verified on **2026-12-01**. The date records these tutorial checks, not a guarantee for every deployment or hosted model.
+This site documents public SDK **0.1.0a21 Alpha** and pins the source used by the examples. The [release record](current-delivery:docs/current-delivery.md) describes the checks on the published artifacts.
 
 | Combination | Documentation status | Your next verification |
 | --- | --- | --- |

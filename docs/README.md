@@ -1,18 +1,15 @@
 # Relf-Agent 文档
 
-2026-11-10 框架对照更新见[LangChain／AgentScope／AutoGen 比较](../architecture/reviews/2026-11-10-framework-comparison.md)；固定 HTTP 写方法见[工具指南](http-tools.md)。这不改变原推荐组合。
+当前公开版本为 **0.1.0a21 Alpha**。SDK 与资料助手使用同一版本，可从 GitHub Releases 安装带 SHA-256 的制品。先按[安装](installation.md)和[首用教程](getting-started.md)跑通离线审批与恢复，再按自己的任务选读专题。制品摘要、平台验收和历史候选见[当前交付](current-delivery.md)，已开始的 Run 使用匹配的 SDK、Release、配置和存储继续执行。
 
-> 2026-11-01 示例交付更新：[本地资料助手首版已按所选门槛验收并冻结](local-documents-assistant.md)，提供精确制品与完整安装／审批／恢复流程。本批维护候选与首版原包分别固定，准确版本以当前交付入口为准。
-
-本轮唯一推荐包、精确提交／哈希、安装命令、支持矩阵和剩余状态见[当前交付入口](current-delivery.md)。本地候选已组合事件／展示流、连续应用及组件替换、Local无模型Tool配置与必要维护修复；不与原Alpha或历史私有包混用资格。
-
-2026-11-10新增[有界执行与检查](bounded-loop-workflows.md)私有候选 `0.1.0a8+loop.1f1b6e386ee578cd`，复用原Dynamic修订与Local／Temporal执行权威。源码／准确安装各692项、各2项真实Service和15条运行依赖检查通过；完整成绩见[验收](../architecture/reviews/2026-11-10-bounded-loop.md)。它不替换原推荐组合或原FanOut候选。
-
-2026-11-10新增[有界批量工作流](fan-out-workflows.md)私有候选 `0.1.0a8+fanout.b4d9e82927e77bf2`，复用原DAG与Local／Temporal执行权威。源码／准确安装各498项、仅运行依赖15条及真实Service各2项通过；完整离线成绩与范围见[本批验收](../architecture/reviews/2026-11-10-fan-out-planning.md)。它不替换原推荐组合。
-
-2026-11-09容量背压／关闭诊断维护包已冻结为 `0.1.0a8+capacity.c5a29d8fa601a9ec`，所选源码／准确安装各884项、同5项Service及运行依赖16条检查通过，sdist重建464产品一致；完整离线15685通过／913条件跳过、零失败／错误，本轮有限维护已验收。它不替换11月1日推荐SDK／应用组合，使用前按[快照简表](current-delivery.md#先选择交付快照)选择。
-
-资料助手首版及此前维护源码e94c57c已合入main；后续源码、推荐SDK／应用与各批验证包保持各自精确版本，先按[当前交付简表](current-delivery.md#先选择交付快照)选择。已推开发源码和本轮仅本地维护不等于更新了推荐包、官网或公开发行。安装见[资料助手交付](local-documents-assistant.md)；独立采用与历史资格继续分开记录。
+| 我想做什么 | 从这里开始 |
+| --- | --- |
+| 从一个工单接入模型、Session、知识、Facts 和 Workflow | [连续工单教程](support-journey.md) |
+| 预览节点依赖，比较运行中已采纳的 DAG 计划 | [声明预览](static-workflows.md#提交前预览编排) · [计划比较](dynamic-dag.md#查看已采纳的计划版本) |
+| 跟踪父子 Run，断线后续读，或找到待处理的原操作 | [运行树观察](agent-stream-updates.md#观察运行树) · [HTTP 人工操作](http-run-controls.md#discover-human-controls-across-a-run-tree) |
+| 从已结算的检查点尝试另一条路径 | [Workflow 分支](static-workflows.md#在-local-和-temporal-从检查点启动独立-run) · [Session 分支](session-api.md#从-local-session-turn-的检查点建立分支) |
+| 分页处理记录、摄取 Excel 或传入图片 | [记录流](record-streams.md) · [Excel 摄取](document-ingestion.md#摄取并引用-excel-工作表行) · [图片输入](vision-inputs.md) |
+| 安装配套资料助手并验证查询、审批与恢复 | [配套安装](current-delivery.md#安装资料助手) · [配置与教程](../examples/local_documents/README.md) |
 
 [项目首页](../README.md) · [示例目录](../examples/README.md) · [贡献指南](../CONTRIBUTING.md)
 
@@ -24,8 +21,9 @@
 
 | 文档 | 解决的问题 |
 | --- | --- |
-| [当前本地交付](current-delivery.md) | 唯一推荐制品、安装、支持与待办 |
+| [当前公开交付](current-delivery.md) | SDK 与资料助手安装、制品与验收 |
 | [首次独立业务接入](independent-onboarding.md) | 自有模型／工具、审批和原进程恢复验收 |
+| [0.1.0a21 发行说明](releases/0.1.0a21.md) | 发行范围、验证门禁和旧 Run 的兼容条件 |
 | [0.1.0a8 历史修复候选](releases/0.1.0a8.md) | 中断清理修复、独立制品与冻结门禁 |
 | [Alpha 8 验收清单](alpha8-validation-status.md) | 本地安装和外部待办 |
 | [0.1.0a6入口统一](releases/0.1.0a6.md) | 新导入、CLI与独立制品 |

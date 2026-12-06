@@ -3,12 +3,12 @@ title: Durable user input
 description: Pause an original run for a question, submit a targeted JSON answer and resume across processes.
 locale: en
 slug: user-input
-sources: [docs/user-input.md, docs/agent-api.md, docs/session-api.md, docs/recovery-guide.md]
+sources: [docs/user-input.md, docs/agent-api.md, docs/session-api.md, docs/recovery-guide.md, docs/http-run-controls.md, docs/mcp-http.md]
 ---
 
 Use durable input when an application needs a missing parameter or clarification. An explicitly registered `request_input` tool pauses its original Run at `waiting_input`. The question survives shutdown and restart. Business approval, a new conversation Turn and a reply to this question are different operations. Ordinary output such as `{"status":"needs_input"}` does not create a durable question.
 
-The following path uses the installed **0.1.0a8+unified.20261201.1** Local SDK and an offline provider. It needs no model key or network service. First complete [installation](/en/docs/installation/) or the [quickstart](/en/docs/quickstart/).
+The following path uses the installed **0.1.0a21** Local SDK and an offline provider. It needs no model key or network service. First complete [installation](/en/docs/installation/) or the [quickstart](/en/docs/quickstart/).
 
 ## 1. Create the installed input starter
 
