@@ -44,8 +44,12 @@ def test_cli_previews_original_and_patched_plan_and_never_drives_it(tmp_path):
             (control,) = (await handle.wait_for_control(wait_timeout=8)).controls
             run_id = handle.ref.run_id
             host.engine.patch_plan(run_id, _SECOND, expected_plan_revision=0, command_id="patch")
-            events_before = host.engine.events(run_id)
             revision = await handle.plan_revision()
+
+        # The child approval can be visible before the parent records its pause.
+        # Take the baseline once the owning Runtime has drained.
+        reader = r.SQLiteRunReader(path)
+        events_before = reader.events(run_id)
         result = command(path, "preview", "--run", run_id, "--compare", "0")
         assert result.returncode == 0, result.stderr
         assert "private-run-input" not in result.stdout and "private-task" not in result.stdout
@@ -65,11 +69,12 @@ def test_cli_previews_original_and_patched_plan_and_never_drives_it(tmp_path):
         missing = command(path, "preview", "--run", run_id, "--revision", "2")
         assert missing.returncode == 2
         assert json.loads(missing.stderr)["code"] == "not_found"
+        assert reader.events(run_id) == events_before
+        assert calls == []
+
         async with r.Runtime(
             r.LocalEngine(r.SQLiteStore(path), **components(calls)), owned=True
         ) as host:
-            assert host.engine.events(run_id) == events_before
-            assert calls == []
             pending = await host.aattach(r.RunRef.from_dict(control["ref"]))
             await pending.approve(control["action_id"], control["digest"], command_id="ok")
             root = await host.aattach(handle.ref)
