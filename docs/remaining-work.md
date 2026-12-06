@@ -587,6 +587,22 @@ PG Knowledge/Inbox/Outbox、Qdrant、HTTP Embedding、Hybrid/RRF／基础重排�
 生命周期、安装包场景和必要的真实证据。缺少必需能力应在准入前拒绝。
 维护经过验收的组合矩阵，无需先实现所有数据库与全部角色的笛卡尔积。
 
+### SDK CI 待办（2026-12-06）
+
+以下条目来自 `fddaef6` 的 [SDK CI](https://github.com/RalfNick/relf-agent/actions/runs/47609621761)，状态核对于北京时间 14:56。
+
+- [ ] Local Session 检查点分支。Python 3.11 的
+  `test_graph_turn_checkpoint_creates_independent_session_and_recovers_approval[None]`
+  返回 `SessionBusy`。核对原 Turn 的完成确认与后续会话操作之间的时序。
+  [作业](https://github.com/RalfNick/relf-agent/actions/runs/47609621761/job/145956067416)
+- [ ] Temporal 上下文恢复。`history-context` 分片的
+  `test_actual_history_restores_summary_before_adoption_after_worker_kill[sqlite-parallel]`
+  在 Worker 重启后仍观测到 `running`。复查摘要恢复、采纳与状态观察。
+  [作业](https://github.com/RalfNick/relf-agent/actions/runs/47609621761/job/145956067459)
+- [ ] Python 3.12 全量回归。`python -m pytest -q` 已运行超过两小时，
+  状态仍为进行中，等待最终结果与日志。
+  [作业](https://github.com/RalfNick/relf-agent/actions/runs/47609621761/job/145956067189)
+
 ## 3. 沿既有架构继续的顺序
 
 ~~~mermaid
