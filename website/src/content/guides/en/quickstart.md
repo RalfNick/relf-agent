@@ -6,28 +6,19 @@ slug: quickstart
 sources: [docs/installation.md, docs/getting-started.md, docs/recovery-guide.md, docs/current-delivery.md]
 ---
 
-Use **Python 3.11–3.13** to finish a local task from installation through approval and recovery. SQLite and the offline provider require no model key, Redis, Temporal or Docker. If a21 is already installed, continue from step 2.
+Use **Python 3.11–3.13** to install the SDK, create an offline ticket application, and complete an approval and cross-process recovery. The offline flow uses SQLite and needs no model key or external service. The commands below use Python 3.12.
 
-## 1. Install the SDK
-
-Follow [installation](/en/docs/installation/) to install the public a21 wheel from GitHub.
-Confirm that `relf --version` shows `Relf-Agent 0.1.0a21`, then continue to step 2.
-
-### Pinned source tutorial
-
-Run these commands in a separate environment to reproduce the pinned source tutorial.
+## 1. Install the SDK from PyPI
 
 ```bash
-git clone https://github.com/RalfNick/relf-agent.git
-cd relf-agent
-git checkout 05538b5faaf03c6a8a4be4e82c0bb33265e097fb
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e .
+python -m pip install relf-agent==0.1.0a21
+python -m pip check
 relf --version
 ```
 
-The wheel and the pinned source both give you **0.1.0a21**. Confirm `Relf-Agent 0.1.0a21` before continuing.
+Confirm that `relf --version` prints `Relf-Agent 0.1.0a21`. If this version is already installed, start at step 2. See [installation](/en/docs/installation/) for the document assistant and optional dependencies.
 
 ## 2. Create an offline ticket project
 

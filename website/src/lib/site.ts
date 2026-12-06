@@ -96,7 +96,7 @@ export const featuredGuideSlugs: GuideSlug[] = [
 export const guideDescriptions: Record<Locale, Record<GuideSlug, string>> = {
   zh: {
     overview: "按业务目标选择能力，了解默认起点与可选组件。",
-    installation: "源码安装、Python 环境与可选依赖。",
+    installation: "从 PyPI 安装 SDK，或从 GitHub Release 安装资料助手。",
     quickstart: "从安装到审批恢复，完成第一个离线任务。",
     "app-tutorial": "围绕一个工单，逐步加入模型、会话、知识、记忆与编排。",
     concepts: "理解 Run、Action、Session 与执行权威。",
@@ -114,7 +114,7 @@ export const guideDescriptions: Record<Locale, Record<GuideSlug, string>> = {
     overview:
       "Choose capabilities by task, with clear defaults and optional components.",
     installation:
-      "Source installation, Python setup and optional dependencies.",
+      "Install the SDK from PyPI or the document assistant from GitHub Releases.",
     quickstart:
       "Complete an offline task from installation through approval and recovery.",
     "app-tutorial": "Add models, conversations, knowledge, facts and workflows to one ticket app.",

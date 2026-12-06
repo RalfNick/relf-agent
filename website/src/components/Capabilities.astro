@@ -5,17 +5,17 @@ interface Props { locale: Locale }
 const { locale } = Astro.props;
 const zh = locale === 'zh';
 const cards = zh ? [
-  { icon: 'code', title: '模型与 Python 工具', body: '连接明确的模型协议，把业务函数注册为工具。用参数 Schema、输出约束和审批规则定义调用边界。', use: '工单查询、订单助手、业务操作', tag: 'MODELS / TOOLS', guide: 'models-tools' },
-  { icon: 'layers', title: '工作流与多 Agent', body: '预览工作流的节点与依赖，按需加入有界并行、动态规划或 Team。运行后追踪原 Run 树的节点进度。', use: '分步诊断、路由分派、研究与复核', tag: 'WORKFLOW / PLAN / TEAM', guide: 'workflows' },
+  { icon: 'code', title: '模型与 Python 工具', body: '接入 OpenAI、Anthropic、Gemini 或 DeepSeek，把业务函数注册为工具。用参数 Schema 和权限规则约束工具调用。', use: '工单处理与内部运维', tag: 'MODELS / TOOLS', guide: 'models-tools' },
+  { icon: 'layers', title: '工作流与多 Agent', body: '预览工作流的节点与依赖，按需加入有界并行、动态规划或 Team。运行后追踪原 Run 树的节点进度。', use: '多步骤业务流程、分步诊断与复核', tag: 'WORKFLOW / PLAN / TEAM', guide: 'workflows' },
   { icon: 'restart', title: '持久会话与长期记忆', body: '用 Session 串起多轮任务，用版本化 Facts 保存已确认信息。显式选择召回和上下文策略。', use: '连续对话、客户偏好、跨轮任务', tag: 'SESSION / FACTS / CONTEXT', guide: 'sessions-memory' },
-  { icon: 'book', title: '文档摄取与知识检索', body: '摄入文档、保存版本与来源，选择词法、向量或混合检索。让回答依据可以追溯，再验证实际效果。', use: '运维手册、产品问答、知识助手', tag: 'INGESTION / RAG / ARTIFACTS', guide: 'sessions-memory' },
+  { icon: 'book', title: '文档摄取与知识检索', body: '摄入文档、保存版本与来源，选择词法、向量或混合检索。让回答依据可以追溯，再验证实际效果。', use: '内部资料助手、运维手册与产品问答', tag: 'INGESTION / RAG / ARTIFACTS', guide: 'sessions-memory' },
   { icon: 'globe', title: '外部工具与工作资料', body: '按需接入 MCP、HTTP、固定 CLI、Workspace 与 Skills。宿主选择工具与范围，执行仍沿用审批和回执协议。', use: '复用服务、内部脚本、文件与操作说明', tag: 'MCP / HTTP / CLI / SKILLS', guide: 'integrations' },
   { icon: 'shield', title: '配置、交互与恢复', body: '固定组件版本与执行限制。分别处理审批、补充输入和未知效果，通过原记录观察并恢复任务。', use: '版本管理、运行排障、受控执行', tag: 'PROFILE / LIMITS / RECOVERY', guide: 'operations' },
 ] : [
-  { icon: 'code', title: 'Models and Python tools', body: 'Connect an explicit model protocol and register business functions as tools. Define arguments, output constraints and approval rules.', use: 'Ticket lookups, order assistants, business actions', tag: 'MODELS / TOOLS', guide: 'models-tools' },
-  { icon: 'layers', title: 'Workflows and teams', body: 'Preview workflow nodes and dependencies. Add bounded parallelism, dynamic plans or teams, then follow node progress in the original Run tree.', use: 'Stepwise diagnosis, routing, research and review', tag: 'WORKFLOW / PLAN / TEAM', guide: 'workflows' },
+  { icon: 'code', title: 'Models and Python tools', body: 'Connect OpenAI, Anthropic, Gemini, or DeepSeek and register business functions as tools. Define argument schemas and authorization rules for tool calls.', use: 'Ticket handling and internal operations', tag: 'MODELS / TOOLS', guide: 'models-tools' },
+  { icon: 'layers', title: 'Workflows and teams', body: 'Preview workflow nodes and dependencies. Add bounded parallelism, dynamic plans or teams, then follow node progress in the original Run tree.', use: 'Multi-step business processes, diagnosis, and review', tag: 'WORKFLOW / PLAN / TEAM', guide: 'workflows' },
   { icon: 'restart', title: 'Durable conversations and memory', body: 'Link turns through sessions and retain confirmed information as versioned facts. Select recall and context policies explicitly.', use: 'Follow-up questions, preferences, multi-turn tasks', tag: 'SESSION / FACTS / CONTEXT', guide: 'sessions-memory' },
-  { icon: 'book', title: 'Documents and retrieval', body: 'Ingest documents with versions and sources. Choose lexical, vector or hybrid retrieval, trace the evidence and evaluate actual results.', use: 'Runbooks, product questions, knowledge assistants', tag: 'INGESTION / RAG / ARTIFACTS', guide: 'sessions-memory' },
+  { icon: 'book', title: 'Documents and retrieval', body: 'Ingest documents with versions and sources. Choose lexical, vector or hybrid retrieval, trace the evidence and evaluate actual results.', use: 'Internal document assistants, runbooks, and product questions', tag: 'INGESTION / RAG / ARTIFACTS', guide: 'sessions-memory' },
   { icon: 'globe', title: 'External tools and references', body: 'Opt into MCP, HTTP, fixed CLIs, workspaces and skills. The host selects tools and scope; approval and receipt protocols still apply.', use: 'Existing services, internal scripts, files and instructions', tag: 'MCP / HTTP / CLI / SKILLS', guide: 'integrations' },
   { icon: 'shield', title: 'Configuration, input and recovery', body: 'Pin components and execution limits. Handle approvals, user input and uncertain effects through their own controls, then observe and resume original tasks.', use: 'Version management, diagnosis, controlled execution', tag: 'PROFILE / LIMITS / RECOVERY', guide: 'operations' },
 ];

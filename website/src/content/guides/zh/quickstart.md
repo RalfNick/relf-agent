@@ -6,28 +6,19 @@ slug: quickstart
 sources: [docs/installation.md, docs/getting-started.md, docs/recovery-guide.md, docs/current-delivery.md]
 ---
 
-使用 **Python 3.11–3.13**，从安装开始完成一个本地任务，跑通审批和恢复。SQLite 和离线 Provider 无需模型密钥、Redis、Temporal 或 Docker。已经安装 a21 可从第 2 步开始。
+使用 **Python 3.11–3.13** 安装 SDK，然后创建离线工单应用，完成一次审批和跨进程恢复。离线流程使用 SQLite，无需模型密钥或外部服务。下文以 Python 3.12 为例。
 
-## 1. 安装 SDK
-
-按[安装与环境](/zh/docs/installation/)安装 GitHub 上的 a21 wheel，
-确认 `relf --version` 显示 `Relf-Agent 0.1.0a21`，然后继续第 2 步。
-
-### 固定源码教程
-
-需要复现固定源码教程时，可在独立环境执行以下命令。
+## 1. 从 PyPI 安装 SDK
 
 ```bash
-git clone https://github.com/RalfNick/relf-agent.git
-cd relf-agent
-git checkout 05538b5faaf03c6a8a4be4e82c0bb33265e097fb
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e .
+python -m pip install relf-agent==0.1.0a21
+python -m pip check
 relf --version
 ```
 
-公开 wheel 与上述固定源码均为 **0.1.0a21**。继续前确认 `relf --version` 显示 `Relf-Agent 0.1.0a21`。
+确认 `relf --version` 显示 `Relf-Agent 0.1.0a21`。已安装该版本可从第 2 步开始。资料助手和可选依赖见[安装与环境](/zh/docs/installation/)。
 
 ## 2. 创建离线工单项目
 

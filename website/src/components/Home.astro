@@ -9,16 +9,18 @@ import { brand, guideSlugs, guideNames, guideDescriptions, featuredGuideSlugs, r
 interface Props { locale: Locale }
 const { locale } = Astro.props; const zh = locale === 'zh';
 const docs = `/${locale}/docs/`;
-const description = zh ? `${brand.name}：${brand.meaning.zh}按需组合模型、工具、上下文与记忆，通过持久审批和恢复运行智能应用。` : `${brand.name}: ${brand.meaning.en} Compose models, tools and memory with durable approvals and recovery.`;
-const installCode = `git clone ${repository}.git\ncd relf-agent\ngit checkout ${repositoryInfo.ref}\npython3 -m venv .venv\nsource .venv/bin/activate\npython -m pip install -e .`;
-const runCode = 'relf --format text init ../my-agent\ncd ../my-agent\npython -m agent_app --ticket INC-001';
+const description = zh
+  ? '面向工具调用、人工审批和可恢复执行的 Python 智能体框架。'
+  : 'A Python framework for agents that call tools, pause for human approval, and resume after a restart.';
+const installCode = `python3.12 -m venv .venv\nsource .venv/bin/activate\npython -m pip install relf-agent==${repositoryInfo.sdkVersion}`;
+const runCode = 'relf --db demo.sqlite --format text demo --ticket INC-001';
 ---
 <Base locale={locale} title={`${brand.name} — ${brand.tagline[locale]}`} description={description}>
   <main id="main">
     <section class="hero container">
-      <a class="hero-announcement" href={`${docs}installation/`}><span class="status-dot"></span>{zh ? `公开发行 ${repositoryInfo.sdkVersion}` : `Public release ${repositoryInfo.sdkVersion}`}<Icon name="arrow" size={14}/></a>
-      <h1>{zh ? <>灵活构建智能体，<br/><span>可靠运行智能应用。</span></> : <>Build intelligent agents.<br/><span>Run them reliably.</span></>}</h1>
-      <p class="hero-description">{zh ? <>{brand.meaning.zh}<br class="desktop-break"/>按需组合模型、工具与记忆，保存审批和回执，重启后继续原任务。</> : <>{brand.fullName}.<br class="desktop-break"/>Compose models, tools and memory. Keep approvals and receipts. Resume after a restart.</>}</p>
+      <a class="hero-announcement" href={`${docs}installation/`}><span class="status-dot"></span>{zh ? '从 PyPI 安装 SDK' : 'Install the SDK from PyPI'}<Icon name="arrow" size={14}/></a>
+      <h1>{zh ? <>构建智能体应用，<br/><span>让任务可审批、可恢复。</span></> : <>Build agent applications.<br/><span>Approve and resume runs.</span></>}</h1>
+      <p class="hero-description">{zh ? '从一个本地 Agent 开始，按需接入模型、工具、会话和知识检索，再组合 Workflow 与多智能体团队。用原 Run ID 查看待批操作，重启后继续同一个任务。' : 'Start with a local Python agent, then add tools, sessions, knowledge retrieval, workflows, and agent teams. Use the original Run ID to review pending actions and continue after a restart.'}</p>
       <div class="hero-actions"><a class="button button-primary" href={`${docs}quickstart/`}>{zh ? '运行离线示例' : 'Run offline example'}<Icon name="arrow" size={18}/></a><a class="button button-secondary" href="#execution">{zh ? '体验审批与恢复' : 'Try the demo'}<Icon name="restart" size={17}/></a></div>
       <div class="hero-caption"><span>Python 3.11–3.13</span><i></i><span>{zh ? '无需模型密钥' : 'No model key needed'}</span><i></i><span>{zh ? '本地 SQLite' : 'Local SQLite'}</span><i></i><span>Alpha</span></div>
       <HeroArt locale={locale}/>
@@ -32,15 +34,14 @@ const runCode = 'relf --format text init ../my-agent\ncd ../my-agent\npython -m 
       <div class="build-copy">
         <div class="eyebrow"><span class="section-index">03 /</span> YOUR FIRST LOCAL RUN</div>
         <h2>{zh ? <>无需密钥，<br/><span class="muted">跑通第一个本地任务。</span></> : <>No model key.<br/><span class="muted">Your first local run.</span></>}</h2>
-        <p>{zh ? '源码安装后，生成一个离线工单项目。固定 Provider 会提出待批操作，让你先理解执行协议，再接入自己的模型。' : 'Install from source and generate an offline ticket project. A fixed provider proposes an operation for approval, so you can learn the execution protocol before connecting a real model.'}</p>
-        <ol class="build-steps"><li><span>01</span><div><strong>{zh ? '安装 SDK，生成项目' : 'Install the SDK and create a project'}</strong><p>{zh ? 'Python 3.11–3.13 · 本地 SQLite' : 'Python 3.11–3.13 · local SQLite'}</p></div></li><li><span>02</span><div><strong>{zh ? '检查并批准原操作' : 'Inspect and approve the operation'}</strong><p>inspect → approve</p></div></li><li><span>03</span><div><strong>{zh ? '恢复原 Run，检查完成状态' : 'Resume the run and inspect its result'}</strong><p>resume → succeeded</p></div></li></ol>
+        <p>{zh ? '从 PyPI 安装 SDK 后，运行离线工单示例。检查待批工具和参数，批准后恢复原任务。' : 'Install the SDK from PyPI and run the offline ticket demo. Inspect the proposed tool and arguments, approve the operation, then resume the original run.'}</p>
+        <ol class="build-steps"><li><span>01</span><div><strong>{zh ? '安装 SDK，运行离线示例' : 'Install the SDK and run the offline demo'}</strong><p>{zh ? 'Python 3.12 · 本地 SQLite' : 'Python 3.12 · local SQLite'}</p></div></li><li><span>02</span><div><strong>{zh ? '检查并批准原操作' : 'Inspect and approve the operation'}</strong><p>inspect → approve</p></div></li><li><span>03</span><div><strong>{zh ? '恢复原 Run，检查完成状态' : 'Resume the run and inspect its result'}</strong><p>resume → succeeded</p></div></li></ol>
         <a class="text-link" href={`${docs}quickstart/`}>{zh ? '按完整教程继续审批与恢复' : 'Continue with the full approval & recovery tutorial'}<Icon name="arrow" size={17}/></a>
-        <p class="code-note">{zh ? `示例固定 SDK ${repositoryInfo.sdkVersion} 源码。也可以先安装同版本公开 wheel，再按快速开始生成项目。` : `This example pins the SDK ${repositoryInfo.sdkVersion} source. You can also install the matching public wheel and create the project in the quickstart.`}</p>
       </div>
       <div class="sdk-code-panel">
         <div class="code-toolbar"><span><span class="tiny-square"></span>{zh ? '终端 · 离线工单' : 'Terminal · offline ticket'}</span><span>LOCAL / SQLITE</span></div>
-        <div class="command-step"><h3>{zh ? '1. 从源码安装' : '1. Install from source'}</h3><Code code={installCode} lang="bash" theme="github-dark"/></div>
-        <div class="command-step"><h3>{zh ? '2. 启动离线项目' : '2. Start the offline project'}</h3><Code code={runCode} lang="bash" theme="github-dark"/></div>
+        <div class="command-step"><h3>{zh ? '1. 从 PyPI 安装' : '1. Install from PyPI'}</h3><Code code={installCode} lang="bash" theme="github-dark"/></div>
+        <div class="command-step"><h3>{zh ? '2. 运行离线示例' : '2. Run the offline demo'}</h3><Code code={runCode} lang="bash" theme="github-dark"/></div>
         <div class="code-panel-footer"><span class="status-dot"></span><span>{zh ? '预期状态' : 'Expected state'}: <code>waiting_approval</code></span></div>
         <details class="model-next"><summary>{zh ? '下一步：接入真实模型与 Python 工具' : 'Next: connect a real model and Python tools'}</summary><p>{zh ? '在模型与工具指南中查看完整 Python 示例。真实模型需配置凭据与型号，并产生供应商用量。' : 'Find the complete Python example in the models and tools guide. A real model requires credentials and model selection, and incurs provider usage.'}</p><a class="text-link" href={`${docs}models-tools/`}>{zh ? '阅读模型与工具指南' : 'Read the models & tools guide'}<Icon name="arrow" size={16}/></a></details>
       </div>

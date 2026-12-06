@@ -69,15 +69,14 @@
     },
     "installation": {
       "translations": {
-        "zh": "decf7514918fbdfd8c6b56cc87a271ee35e7fe8615859045f8714e3c872f3042",
-        "en": "1975a825a45cca2c4d7755d5045fb11348513aafaa75b3c6c6415726844e0eb3"
+        "zh": "567cf7b891a89a90f2930e23b1f99f70c5488e5d4b016770da76034c79181eec",
+        "en": "7af7d77902cadb20475917e218de701599a94323c486741ed6f2744edb20a5a3"
       },
       "sources": {
         "docs/current-delivery.md": "9de2052e0a4754ea9921f2191993e4107a8a592463e44dd5bb0f6d4c20546111",
         "docs/document-ingestion.md": "6f9b83f1195e84b85821e6b7f87748314346ccfc11c1f5cdc44fef03f7bfb5c0",
         "docs/getting-started.md": "5d41b268cfca9c8524ccdab4de3bee88fd6f647201d4121e899b89744aae02e3",
         "docs/installation.md": "be4b83edbafc99d372caa750ae0108aead7659b535b182ec3b9c8abe2b059f49",
-        "docs/project-naming.md": "19571c67dfb973ccc17e342bcff790881c81648fe3392458b0815174d86a8dd8",
         "docs/releases/0.1.0a21.md": "fbed7beba3e38c44e9899f0aedf8748292d82f9b4f51151ab2366d898170fa44"
       }
     },
@@ -162,8 +161,8 @@
     },
     "quickstart": {
       "translations": {
-        "zh": "7394cefa2ac07da329392d91462d72037da9aada2340a912891dbc8cc4ff5b0b",
-        "en": "6af207aa9d96735017be121cd48761ee8bf4a7396c9d1b909f4cbc43858686c0"
+        "zh": "ff26a6189656dae4504d332eeee1cbbfbac9eb4bde626a80f3a853318424b8bd",
+        "en": "ba2b7c4922a3b276e56961f04c1b1bb32cdb2fe6089c96ecda65574b7a8e2d78"
       },
       "sources": {
         "docs/current-delivery.md": "9de2052e0a4754ea9921f2191993e4107a8a592463e44dd5bb0f6d4c20546111",
