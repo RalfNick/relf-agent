@@ -260,6 +260,9 @@ def test_http_unknown_effect_resume_and_manual_confirmation_never_repeat_write(t
             async with asyncio.timeout(3):
                 while service._active:
                     await asyncio.gather(*tuple(service._active.values()))
+                    # gather can return immediately for completed tasks.
+                    # Let their callbacks clear the active runs before checking again.
+                    await asyncio.sleep(0)
             assert engine.status(task["id"]).state == "waiting_reconciliation"
             assert writes(tmp_path) == 1
         async with hosted(tmp_path, uncertain=True) as (_, _, client, _):
