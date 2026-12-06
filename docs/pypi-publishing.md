@@ -1,8 +1,6 @@
 # SDK PyPI 发布
 
-[GitHub Alpha 0.1.0a21](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a21)
-已提供公开下载。PyPI 发布范围为 SDK `relf-agent`，资料助手通过同一
-GitHub Release 提供。当前公开安装命令、完整制品清单和验收记录见[当前交付](current-delivery.md)。
+SDK `relf-agent 0.1.0a21` 已发布到[正式 PyPI](https://pypi.org/project/relf-agent/0.1.0a21/)。资料助手由 [GitHub Release](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a21) 提供。见[安装验收](current-delivery.md#a21-正式发布与安装验收)和[正式发布工作流](https://github.com/RalfNick/relf-agent/actions/runs/47587360462)。
 
 ## a21 原包与验收
 
@@ -16,7 +14,7 @@ wheel 与 sdist。它复核两份文件的公开元数据、长度和 SHA-256，
 `twine check --strict`。上传作业从本次工作流接收这两份原包，复核文件集合和摘要后
 使用 OIDC 发布。默认输入 `verify` 只运行预检。
 
-## 需要维护者配置
+## Trusted Publisher 配置
 
 在 TestPyPI 和 PyPI 分别准备账号，完成邮箱验证与双重认证，并确认 `relf-agent`
 的项目创建或维护权限。

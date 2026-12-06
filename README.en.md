@@ -10,10 +10,10 @@ When a ticket, an approval, or a file change outlasts one process, use the origi
 
 ## Quick start
 
-Use Python 3.11–3.13. The offline ticket demo uses local SQLite and needs no model key or external service.
+Use Python 3.11–3.13. The commands below use Python 3.12. The offline ticket demo uses local SQLite and needs no model key or external service.
 
 ```bash
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install relf-agent==0.1.0a21
 relf --db demo.sqlite --format text demo --ticket INC-001
@@ -22,6 +22,8 @@ relf --db demo.sqlite --format text demo --ticket INC-001
 The demo proposes an operation and pauses in `waiting_approval`. Review the tool, arguments, and operation digest, then run the printed approval and resume commands. The task keeps the same Run ID and finishes in `succeeded`.
 
 Run `relf init my-agent` to scaffold a standalone, editable application. Follow the [application tutorial](https://relfagent.com/en/docs/app-tutorial/) to add sessions, RAG, durable facts, and a workflow.
+
+Install the SDK from PyPI and the companion document assistant from GitHub Releases. [Installation guide](https://relfagent.com/en/docs/installation/) · [Quick start](https://relfagent.com/en/docs/quickstart/) · [Release verification](docs/current-delivery.md)
 
 ## Build an agent with Python
 

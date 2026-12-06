@@ -38,7 +38,7 @@ Suite 的 probe Spec 固定只读、cost=2，验证 fixture 测试配置的接�
 
 ## 准确私有验证包
 
-基础源码版本仍为0.1.0a8，仅隔离构建副本使用唯一私有版本；不准备新 Alpha，不替换[原推荐组合](../../docs/current-delivery.md#原推荐组合与来源)，应用未修改／重建。
+基础源码版本仍为0.1.0a8，仅隔离构建副本使用唯一私有版本；不准备新 Alpha，不替换[原推荐组合](https://github.com/RalfNick/relf-agent/blob/3ead6ec67c279162ced61928411e4d87c5d0f1c2/docs/current-delivery.md#原推荐组合与来源)，应用未修改／重建。
 
 | 制品 | 准确值 |
 | --- | --- |

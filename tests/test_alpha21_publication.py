@@ -150,27 +150,42 @@ def test_rejects_mixed_attempts_and_changed_assets(release, evidence, tmp_path, 
     assert not output.exists()
 
 
-def test_public_install_commands_use_frozen_direct_urls():
+def test_public_install_commands_use_pypi_sdk_and_frozen_example_wheel():
     manifest = json.loads((ROOT / "tools/unified_candidate_artifacts.json").read_text())
-    if manifest["version"] != "0.1.0a21":
+    version = manifest["version"]
+    if version != "0.1.0a21":
         pytest.skip("a21 is no longer the current installation entry")
-    sdk, example = [name for name in manifest["artifacts"] if name.endswith(".whl")]
-    release_page = "https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a21"
-    prefix = "https://github.com/RalfNick/relf-agent/releases/download/v0.1.0a21/"
-    sdk_url = prefix + sdk + "#sha256=" + manifest["artifacts"][sdk]
+    example = next(
+        name
+        for name in manifest["artifacts"]
+        if name.startswith("relf_local_documents_example-") and name.endswith(".whl")
+    )
+    pypi_command = f"python -m pip install relf-agent=={version}"
+    pypi_page = f"https://pypi.org/project/relf-agent/{version}/"
+    release_page = f"https://github.com/RalfNick/relf-agent/releases/tag/v{version}"
+    prefix = f"https://github.com/RalfNick/relf-agent/releases/download/v{version}/"
     example_url = prefix + example + "#sha256=" + manifest["artifacts"][example]
-    assert sdk_url in (ROOT / "README.md").read_text()
-    delivery = (ROOT / "docs/current-delivery.md").read_text()
-    assert sdk_url in delivery and example_url in delivery and release_page in delivery
+
+    def check_sdk(path):
+        content = (ROOT / path).read_text()
+        install_commands = [
+            line for line in content.splitlines() if line.startswith("python -m pip install ")
+        ]
+        assert install_commands and install_commands[0] == pypi_command, path
+        return content
+
+    for path in ("README.md", "README.en.md", "docs/getting-started.md"):
+        check_sdk(path)
+    for path in ("docs/installation.md", "docs/current-delivery.md"):
+        content = check_sdk(path)
+        assert example_url in content and pypi_page in content and release_page in content
 
     for locale in ("zh", "en"):
-        directory = ROOT / "website/src/content/guides" / locale
-        install = (directory / "installation.md").read_text()
-        quickstart = (directory / "quickstart.md").read_text()
-        assert sdk_url in install and example_url in install
+        directory = f"website/src/content/guides/{locale}"
+        install = check_sdk(f"{directory}/installation.md")
+        quickstart = check_sdk(f"{directory}/quickstart.md")
+        assert example_url in install and pypi_page in install and release_page in install
         assert f"/{locale}/docs/installation/" in quickstart
-        baseline = json.loads((ROOT / "website/repository.json").read_text())["ref"]
-        assert f"git checkout {baseline}" in install and f"git checkout {baseline}" in quickstart
 
 
 def test_workflow_is_manual_and_verify_has_no_upload_permission():

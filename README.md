@@ -10,10 +10,10 @@ Relf-Agent（Reliable and Extensible Lifecycle Framework for Intelligent Agents�
 
 ## 快速开始
 
-使用 Python 3.11–3.13。离线工单示例只需要本地 SQLite，无需模型密钥或外部服务。
+使用 Python 3.11–3.13。以下命令以 Python 3.12 为例。离线工单示例只需要本地 SQLite，无需模型密钥或外部服务。
 
 ```bash
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install relf-agent==0.1.0a21
 relf --db demo.sqlite --format text demo --ticket INC-001
@@ -22,6 +22,8 @@ relf --db demo.sqlite --format text demo --ticket INC-001
 示例会生成一个操作提案，并停在 `waiting_approval`。检查输出中的工具、参数和操作摘要，执行输出给出的批准命令，再执行恢复命令。任务继续使用同一个 Run ID，完成后显示 `succeeded`。
 
 运行 `relf init my-agent` 可生成一个独立、可编辑的应用。按[上手教程](https://relfagent.com/zh/docs/app-tutorial/)逐步加入会话、RAG、长期事实和 Workflow。
+
+SDK 从正式 PyPI 安装。配套资料助手通过 GitHub Release 提供。[安装指南](docs/installation.md) · [快速开始](docs/getting-started.md) · [当前交付](docs/current-delivery.md)
 
 ## 用 Python 构建自己的 Agent
 

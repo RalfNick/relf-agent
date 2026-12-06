@@ -9,63 +9,27 @@
 
 ## 1. 从空目录安装
 
-从[当前交付入口](../../docs/current-delivery.md)选择同一批 SDK wheel、资料助手 wheel
-和资料助手 sdist。将三个路径和各自 SHA-256 填入下方命令。新项目目录需要 POSIX 和
-该批制品已验证的 Python 版本。下面以 Python 3.12 为例。
+按[安装指南](../../docs/installation.md)创建独立虚拟环境，从正式 PyPI 安装 SDK，再从 GitHub Release 安装同版本资料助手 wheel。命令中的 SHA-256 核对资料助手原包。安装后运行 `pip check` 和 `relf-docs --help`。
 
-```sh
-SDK_WHEEL="/ABS/本批-sdk.whl"
-APP_WHEEL="/ABS/本批-资料助手.whl"
-APP_SDIST="/ABS/本批-资料助手.tar.gz"
-SDK_SHA256="SDK wheel 的 SHA-256"
-APP_SHA256="资料助手 wheel 的 SHA-256"
-APP_SDIST_SHA256="资料助手 sdist 的 SHA-256"
+再从同一 [GitHub Release](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a21) 下载 `relf_local_documents_example-0.1.0a21.tar.gz`。将 `APP_SDIST` 改为实际路径，核对摘要后提取配置和示例资料。
 
-mkdir relf-docs-demo
-cd relf-docs-demo
-python3.12 -m venv .venv
-. .venv/bin/activate
-
-python - "$SDK_WHEEL" "$SDK_SHA256" "$APP_WHEEL" "$APP_SHA256" "$APP_SDIST" "$APP_SDIST_SHA256" <<'PY'
+```bash
+APP_SDIST="/实际路径/relf_local_documents_example-0.1.0a21.tar.gz"
+python - "$APP_SDIST" <<'PY' || exit 1
 import hashlib
 import sys
 from pathlib import Path
 
-files = iter(sys.argv[1:])
-for name, expected in zip(files, files, strict=True):
-    path = Path(name)
-    with path.open("rb") as stream:
-        actual = hashlib.file_digest(stream, "sha256").hexdigest()
-    if actual != expected:
-        raise SystemExit(f"SHA-256 不匹配 {path.name}")
-    print(f"{path.name} SHA-256 OK")
+with Path(sys.argv[1]).open('rb') as stream:
+    actual = hashlib.file_digest(stream, 'sha256').hexdigest()
+expected = 'e07c16e741fe5f1b5d07c60ff80d64d790a3821f4f9c9613548ab934c867dab6'
+if actual != expected:
+    raise SystemExit('资料助手 sdist 的 SHA-256 不匹配')
 PY
-```
-
-校验通过后安装两份 wheel。可以为 SDK 的运行依赖提供本机 wheelhouse。
-`pip check` 会检查资料助手声明的精确 SDK 版本是否满足。
-
-```sh
-python -m pip install "$SDK_WHEEL" "$APP_WHEEL"
-python -m pip check
-relf --version
-relf-docs --help
-python - <<'PY'
-from importlib.metadata import version
-print("SDK", version("relf-agent"))
-print("资料助手", version("relf-local-documents-example"))
-PY
-```
-
-从刚校验过的应用源码包中复制配置和演示资料。将 `APP_SOURCE` 设置为解压后
-实际生成的应用目录，然后继续在新项目目录运行后续命令。
-
-```sh
 mkdir app-source
-tar -xf "$APP_SDIST" -C app-source
-APP_SOURCE="app-source/解压后的应用目录"
-cp "$APP_SOURCE/assistant.example.toml" assistant.toml
-cp -R "$APP_SOURCE/demo-documents" demo-documents
+tar -xzf "$APP_SDIST" -C app-source --strip-components=1
+cp app-source/assistant.example.toml assistant.toml
+cp -R app-source/demo-documents demo-documents
 ```
 
 ## 2. 配置资料、输出和模型

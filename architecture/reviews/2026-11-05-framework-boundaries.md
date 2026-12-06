@@ -29,7 +29,7 @@ Local／Temporal 保持原执行权威；没有新增后端、循环、流式 Wo
 
 ## 准确验证制品
 
-仅为本轮目录外安装验证构建，不替换[原推荐组合](../../docs/current-delivery.md#原推荐组合与来源)，不是新Alpha。源码基础版本仍是0.1.0a8；隔离构建副本设置唯一私有版本和应用精确SDK依赖，原制品不重建。
+仅为本轮目录外安装验证构建，不替换[原推荐组合](https://github.com/RalfNick/relf-agent/blob/3ead6ec67c279162ced61928411e4d87c5d0f1c2/docs/current-delivery.md#原推荐组合与来源)，不是新Alpha。源码基础版本仍是0.1.0a8；隔离构建副本设置唯一私有版本和应用精确SDK依赖，原制品不重建。
 
 | 制品 | 准确值 |
 | --- | --- |

@@ -1,6 +1,6 @@
 # Relf-Agent 文档
 
-当前公开版本为 **0.1.0a21 Alpha**。SDK 与资料助手使用同一版本，可从 GitHub Releases 安装带 SHA-256 的制品。先按[安装](installation.md)和[首用教程](getting-started.md)跑通离线审批与恢复，再按自己的任务选读专题。制品摘要、平台验收和历史候选见[当前交付](current-delivery.md)，已开始的 Run 使用匹配的 SDK、Release、配置和存储继续执行。
+SDK `relf-agent` 从[正式 PyPI](https://pypi.org/project/relf-agent/0.1.0a21/)安装，配套资料助手从 [GitHub Release](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a21) 安装。先按[安装指南](installation.md)和[快速开始](getting-started.md)跑通离线审批与恢复。制品摘要和验收记录见[当前交付](current-delivery.md)。
 
 | 我想做什么 | 从这里开始 |
 | --- | --- |
@@ -13,8 +13,6 @@
 
 [项目首页](../README.md) · [示例目录](../examples/README.md) · [贡献指南](../CONTRIBUTING.md)
 
-可靠、可扩展的智能体全生命周期框架。a6统一使用发行名`relf-agent`、导入`relf_agent`与CLI`relf`；原版本及其入口保留当时身份，见[名称与兼容边界](project-naming.md)。
-
 第一次使用按“安装 → 首用教程 → 核心概念 → 选择功能指南”阅读。这里按使用任务组织现有文档；出现某项功能的链接表示有对应指南，支持范围仍以[实现清单](implementation-status.md)及各指南为准。
 
 ## 开始使用
@@ -24,22 +22,10 @@
 | [当前公开交付](current-delivery.md) | SDK 与资料助手安装、制品与验收 |
 | [首次独立业务接入](independent-onboarding.md) | 自有模型／工具、审批和原进程恢复验收 |
 | [0.1.0a21 发行说明](releases/0.1.0a21.md) | 发行范围、验证门禁和旧 Run 的兼容条件 |
-| [0.1.0a8 历史修复候选](releases/0.1.0a8.md) | 中断清理修复、独立制品与冻结门禁 |
-| [Alpha 8 验收清单](alpha8-validation-status.md) | 本地安装和外部待办 |
-| [0.1.0a6入口统一](releases/0.1.0a6.md) | 新导入、CLI与独立制品 |
-| [Alpha 6验收清单](alpha6-validation-status.md) | 本地结果和外部待办 |
-| [0.1.0a5历史改名候选](releases/0.1.0a5.md) | 发行名、导入与CLI兼容及独立制品 |
-| [Alpha 5验收清单](alpha5-validation-status.md) | 本地结果和外部待办 |
-| [0.1.0a4历史候选](releases/0.1.0a4.md) | 近期修复、独立原包与有限首版范围 |
-| [Alpha 4 验收清单](alpha4-validation-status.md) | 实际本地／Linux结果和未完成发布步骤 |
-| [0.1.0a3 历史候选](releases/0.1.0a3.md) | 新品牌／PyPI 元数据、精确制品与原有功能边界 |
-| [Alpha 3 验收清单](alpha3-validation-status.md) | 本地结果与尚未执行的远端／上传步骤 |
-| [PyPI 发布准备](pypi-publishing.md) | 账号、Trusted Publisher、手动门禁与公开安装核对 |
-| [0.1.0a2 Alpha 范围与候选](releases/0.1.0a2.md) | 首版范围、已测平台、实验性能力及本地制品／公开发行边界 |
-| [Alpha 2 验证与待处理](alpha2-validation-status.md) | 当前门禁、历史失败、未定位问题、待验证平台与公开发行关口 |
+| [PyPI 发布流程](pypi-publishing.md) | 账号、Trusted Publisher、手动门禁与公开安装核对 |
 | [可复现发布门禁](release-gate.md) | 固定制品、离线依赖、精确测试集合、平台矩阵及失败证据 |
-| [安装与环境](installation.md) | 源码／wheel 安装、可选依赖和安装排障 |
-| [第一次使用](getting-started.md) | 生成独立工程，完成提交、审批、跨进程恢复 |
+| [安装与环境](installation.md) | PyPI SDK、GitHub Release 资料助手、可选依赖与排障 |
+| [快速开始](getting-started.md) | 生成独立工程，完成提交、审批、跨进程恢复 |
 | [提交前预览编排](static-workflows.md#提交前预览编排) | 查看依赖与成员，校验声明和样例输入 |
 | [离线交互式诊断](interactive-starter.md) | 在同一个 Run 中读项目、回答澄清、审批登记和按游标重连 |
 | [一个工单逐步加入能力](support-journey.md) | 同一应用接模型、Session、RAG、Facts 和 Workflow |

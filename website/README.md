@@ -2,7 +2,7 @@
 
 独立的 Astro 静态官网。当前展示品牌为 **Relf-Agent**：**Reliable and Extensible Lifecycle Framework for Intelligent Agents**，可靠、可扩展的智能体全生命周期框架。定位：灵活构建智能体，可靠运行智能应用。
 
-Relf-Agent 的仓库为 [RalfNick/relf-agent](https://github.com/RalfNick/relf-agent)。中英文文档与离线教程对应公开 SDK **0.1.0a21**。首页示例与技术来源由 `repository.json` 固定到公开源码。安装指南提供配套 SDK／资料助手 wheel 及摘要，旧版任务使用原 SDK、配置和数据环境。
+Relf-Agent 的仓库为 [RalfNick/relf-agent](https://github.com/RalfNick/relf-agent)。中英文文档与离线教程对应公开 SDK **0.1.0a21**。首页示例与技术来源由 `repository.json` 固定到公开源码。安装指南默认从正式 PyPI 安装 SDK，并从 GitHub Release 安装带 SHA-256 的资料助手 wheel。旧版任务使用原 SDK、配置和数据环境。
 
 2026-11-09 的[独立发布与上线验收](reviews/2026-11-09-framework-docs-deployment.md)记录双语文档发布及当时首次搜索失败的原始证据；后续搜索超时的修复、回归及部署复验见[搜索修复记录](reviews/2026-11-09-search-timeout-fix.md)。
 

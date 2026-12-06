@@ -1,18 +1,24 @@
-# 第一次使用 Relf-Agent
+# 快速开始
 
-[文档目录](README.md) · [安装与可选依赖](installation.md) · [核心概念](concepts.md)
+[文档目录](README.md) · [安装与环境](installation.md) · [当前交付](current-delivery.md)
 
-本文使用公开 SDK `0.1.0a21`，使用 `relf_agent` 导入与 `relf` CLI。先跑离线项目的提交、审批、原工厂重启恢复，再接自己的模型／工具。默认使用 SQLite，不需要远程数据库、Temporal、Docker或密钥。
+使用 **Python 3.11–3.13** 安装 SDK，然后创建离线工单应用，完成一次审批和跨进程恢复。离线流程使用 SQLite，无需模型密钥或外部服务。下文以 Python 3.12 为例。
 
-默认 starter 也导出 `agent_app/journey.py` 和 `customize.py`，用于[连续工单教程](support-journey.md)。历史公开 a2 使用旧入口，原 a8 不包含后续维护能力；请在独立环境按[历史安装说明](installation.md#从公开-alpha-安装)使用。
+## 1. 从 PyPI 安装 SDK
 
-## 1. 安装 a21 SDK
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install relf-agent==0.1.0a21
+python -m pip check
+relf --version
+```
 
-从[当前交付入口](current-delivery.md#安装-sdk)复制带 SHA-256 的公开 wheel 安装命令，在新虚拟环境中执行。通过 `python -m pip check` 核对依赖，并确认 `relf --version` 显示 `Relf-Agent 0.1.0a21`。示例由安装好的 SDK 生成，源码安装见[安装指南](installation.md)。
+确认 `relf --version` 显示 `Relf-Agent 0.1.0a21`。已安装该版本可从第 2 步开始。资料助手和可选依赖见[安装与环境](installation.md)。
 
-## 2. 生成自己的离线项目
+## 2. 创建离线工单项目
 
-选择一个不存在的目录，从其父目录执行 init；源码使用者可在仓库外创建项目。已有空目录也可以作为目标，但不能在目标目录内执行 `relf init .`，避免替换当前工作目录。
+在虚拟环境已激活的终端中执行。选择一个尚不存在的目标目录。
 
 ```bash
 relf --format text init my-agent
@@ -20,54 +26,57 @@ cd my-agent
 python -m agent_app --db .ralf/runs.sqlite --ticket INC-001
 ```
 
-生成的 `agent_app/runtime.py` 提供工具注册、离线 Provider、业务效果保存及 `create_engine(db_path)`；`agent_app/__main__.py` 是入口。它们使用安装好的 SDK，自身不依赖框架仓库。离线 Provider 产生固定提案，不需要模型密钥，也不代表真实模型的质量。
+生成的 `agent_app/runtime.py` 包含工具、离线 Provider 与 `create_engine(db_path)` 工厂。工程使用已安装的 SDK，自身不依赖框架仓库。
 
-首次运行提交后会停在 `waiting_approval`，输出 JSON 中包含 `run_id`、`pending` 和提交回执。下面的 `RUN_ID` 要替换为实际值：
+离线 Provider 生成固定提案，用来理解执行协议。它不会调用真实模型，也不代表模型任务质量。
+
+## 3. 观察待批操作
+
+首次运行会停在 `waiting_approval`。输出中包含 `run_id`、`pending` 与提交回执。将以下占位符替换成实际 ID：
 
 ```bash
-relf --db .ralf/runs.sqlite --factory agent_app.runtime:create_engine --format text inspect RUN_ID
+relf --db .ralf/runs.sqlite \
+  --factory agent_app.runtime:create_engine \
+  --format text inspect RUN_ID
 ```
 
-`inspect` 显示状态、待批操作及可复制的批准／恢复命令。它只读取默认 Scope 的 SQLite，不加载工厂、不取得执行租约。提供 `--factory` 是为了诊断中的恢复命令指向原项目配置。
+`inspect` 展示原工具、参数、操作摘要与可复制的下一步命令。只读 SQLite 检查不加载工厂，也不取得执行租约。
 
-## 3. 审批并跨进程恢复
+> `--db`、`--factory`、`--format` 是全局参数，放在子命令之前。默认输出 JSON；`--format text` 用于人工阅读。
 
-检查待批工具、参数和操作摘要，再执行 `inspect` 给出的命令。也可以手工填写：
+## 4. 批准并恢复原任务
+
+核对操作后，优先执行 `inspect` 给出的实际命令。手工填写时，`ACTION_ID` 与 `OPERATION_DIGEST` 必须取自原 pending：
 
 ```bash
-relf --db .ralf/runs.sqlite --factory agent_app.runtime:create_engine approve RUN_ID ACTION_ID --digest OPERATION_DIGEST --command-id approve-001
-relf --db .ralf/runs.sqlite --factory agent_app.runtime:create_engine --format text resume RUN_ID
+relf --db .ralf/runs.sqlite \
+  --factory agent_app.runtime:create_engine \
+  approve RUN_ID ACTION_ID \
+  --digest OPERATION_DIGEST --command-id approve-001
+relf --db .ralf/runs.sqlite \
+  --factory agent_app.runtime:create_engine \
+  --format text resume RUN_ID
 relf --db .ralf/runs.sqlite --format text inspect RUN_ID
 ```
 
-批准回执的 `applied` 表示决定已保存；`resume` 推进工具执行和结果保存。完成后应看到 `succeeded`。审批和恢复是不同进程，执行数据库保留原 Run、Action 和业务效果证据。
+批准回执的 `applied` 表示决定已保存。`resume` 才推进工具执行与结果采纳。流程完成后检查 `state` 是否为 `succeeded`，不要仅凭进程退出码判断业务成功。
 
-再次运行同一工单入口，默认 `command_id` 为 `starter:INC-001`，会找回原提交。相同 ID 改变 AgentSpec、输入、budget 或 session_id 会冲突；新任务应使用新的命令 ID。具体恢复边界见 [恢复指南](recovery-guide.md)。
+这些命令可以运行在不同进程中。保留同一数据库、原工厂与原配置，才能继续原 Run。
 
-## 4. 修改为自己的 Agent
+## 5. 检查结果并找回原任务
 
-先在生成项目的 `agent_app/runtime.py` 中修改固定定义与工厂，再从同一模块导入工具实现。已经开始的 Run 继续使用原配置；调整工具、模型、记忆或上下文身份后，为新任务创建新的 Run。
-
-| 修改内容 | 需要保持的契约 |
-| --- | --- |
-| AgentSpec／Workflow | 指令、工具、决策限制和输出 Schema 明确；顺序入口或串行静态图，图可自定义依赖、条件与输入映射 |
-| Python 工具 | JSON 参数 Schema；读／写效果类别；写操作的 effect_key、审批和核验方式 |
-| 授权 policy | 同步执行，成功返回 None，拒绝抛 AuthorizationDenied；其他返回值拒绝 |
-| Provider | 异步 complete 返回 ModelResponse；只提出决策，工具由引擎执行 |
-| Harness／ToolExecutor | 默认原生策略与 Python 执行器；需要领域策略或业务派发适配时按[组件指南](execution-components.md)注入 |
-| 记忆 | 会话／长期记忆独立注入；稳定 backend_id、Scope 隔离、CAS 和去重 |
-
-接入实际模型时可用 `OpenAIChatProvider` 替换离线 Provider，并在进程环境中提供 `OPENAI_API_KEY` 和模型名。真实调用产生供应商用量；不要把密钥加入 ToolSpec.config、Provider.identity 或版本库。兼容的服务需要单独验证响应和工具调用契约。完整端口要求见 [扩展指南](extending.md)，常用 SDK 调用见 [API 参考](api-reference.md)。
-
-预算 `budget` 使用整数 execution credits，每个真实尝试预留和结算；它不是金额，也不是 Token 上限。本教程仅使用 Local 默认链路。Temporal、MCP、沙箱和向量检索已有可选实现，各自需要显式配置、依赖及对应的验证条件；不需要为运行本教程先接入它们。已交付范围与未验收项见 [实现清单](implementation-status.md)。
-
-## 5. 命令使用习惯
-
-`--db`、`--factory` 和 `--format` 属于全局参数，放在子命令前。默认输出 JSON；`--format text` 面向阅读。保留命令 ID 和 Run ID，便于在进程重启后找回原回执。
+检查 `inspect` 输出中的 `state: succeeded` 和实际结果。随后重复原工单入口，观察它是否仍指向同一个 `run_id`：
 
 ```bash
-relf --db .ralf/runs.sqlite events RUN_ID --after 0 --limit 100
-relf --db .ralf/runs.sqlite --factory agent_app.runtime:create_engine cancel RUN_ID --command-id cancel-001
+python -m agent_app --db .ralf/runs.sqlite --ticket INC-001
 ```
 
-事件下一页的 `--after` 使用上一页最后一个 `seq`。取消停止后续调度，不撤销已发出的业务操作。不要通过删除数据库或换一个 Run 来解决未知写效果。
+再次运行相同工单，默认 `command_id` 为 `starter:INC-001`，会找回原提交。相同 ID 对应不同定义、输入、budget 或 Session 时会冲突。新任务使用新 ID；结果不确定时先找回原命令。
+
+## 6. 接入自己的业务
+
+本地流程跑通后，在[核心概念](concepts.md)中理解 Run、Action 与命令身份；在[模型与工具](sdk-model-tools.md)中换成自己的业务函数与真实模型。真实模型需要配置凭据和型号，并产生供应商用量。
+
+可选依赖和安装排障见[安装与环境](installation.md)；未知写效果、重启与取消的边界见[审批与恢复](recovery-guide.md)。
+
+在同一个示例上继续加入 Session、RAG、长期事实和 Workflow，见[连续工单教程](support-journey.md)。

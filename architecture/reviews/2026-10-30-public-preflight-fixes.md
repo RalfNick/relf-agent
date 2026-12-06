@@ -22,7 +22,7 @@
 
 451产品中只有六个Facade／事件参数校验文件改变，其余445文件字节一致。没有修改LocalEngine、ModelProvider、工具执行、持久化、数据／语义模型、Temporal Activities／History／协议或公开角色端口。正常调用和直接观察／取消有回归证据；执行credits、审批、效果回执、unknown与真实处理器结束仍分开。
 
-所选Agent／Session、语义RAG参考组合、有限Plan／固定Supervisor Team、Local Tool图与opt-in事件／展示流范围保持。[支持矩阵](../../docs/current-delivery.md#冻结支持范围)没有自动增加通用节点、reducer、更多Temporal组合、多模态或企业治理。
+所选Agent／Session、语义RAG参考组合、有限Plan／固定Supervisor Team、Local Tool图与opt-in事件／展示流范围保持。[支持矩阵](https://github.com/RalfNick/relf-agent/blob/3ead6ec67c279162ced61928411e4d87c5d0f1c2/docs/current-delivery.md#冻结支持范围)没有自动增加通用节点、reducer、更多Temporal组合、多模态或企业治理。
 
 ## 风险回归与隔离安装
 
