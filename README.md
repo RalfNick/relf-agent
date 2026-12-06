@@ -1,8 +1,8 @@
 # Relf-Agent
 
-当前公开版本为 `0.1.0a21` Alpha。SDK 与资料助手可从 [GitHub Release](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a21) 配套安装，摘要与验收见[当前交付](docs/current-delivery.md)。
+当前公开版本为 `0.1.0a21` Alpha。SDK 与资料助手可从 [GitHub Release](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a21) 配套安装，摘要与验收见[当前交付](https://github.com/RalfNick/relf-agent/blob/main/docs/current-delivery.md)。
 
-用 [Workflow 预览](docs/static-workflows.md#提交前预览编排)先核对节点和依赖，用[运行树](docs/agent-stream-updates.md#观察运行树)跟踪子任务和待处理操作。已结算的任务可从[保留的检查点](docs/static-workflows.md#在-local-和-temporal-从检查点启动独立-run)开启分支。批量处理和知识接入见[记录流](docs/record-streams.md)、[表格摄取](docs/document-ingestion.md#摄取并引用-excel-工作表行)与[图片输入](docs/vision-inputs.md)。
+用 [Workflow 预览](https://github.com/RalfNick/relf-agent/blob/main/docs/static-workflows.md#提交前预览编排)先核对节点和依赖，用[运行树](https://github.com/RalfNick/relf-agent/blob/main/docs/agent-stream-updates.md#观察运行树)跟踪子任务和待处理操作。已结算的任务可从[保留的检查点](https://github.com/RalfNick/relf-agent/blob/main/docs/static-workflows.md#在-local-和-temporal-从检查点启动独立-run)开启分支。批量处理和知识接入见[记录流](https://github.com/RalfNick/relf-agent/blob/main/docs/record-streams.md)、[表格摄取](https://github.com/RalfNick/relf-agent/blob/main/docs/document-ingestion.md#摄取并引用-excel-工作表行)与[图片输入](https://github.com/RalfNick/relf-agent/blob/main/docs/vision-inputs.md)。
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](https://github.com/RalfNick/relf-agent/blob/main/LICENSE)
 
