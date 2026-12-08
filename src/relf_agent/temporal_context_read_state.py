@@ -226,6 +226,8 @@ def recreate_unadmitted(state, action, response):
 
 def recover_timed_out_artifact_plan(state, action_id, response, *, patched):
     """Recreate an independent Artifact plan once its original read is discharged."""
+    if not owns(state, action_id):
+        return False
     record, action = _record(state, action_id)
     policy = state.managed_context_stages[action["stage_key"]]["policy"]
     key = f"{state.node}:{state.decisions}:plan"
