@@ -23,7 +23,7 @@ relf --db demo.sqlite --format text demo --ticket INC-001
 
 运行 `relf init my-agent` 可生成一个独立、可编辑的应用。按[上手教程](https://relfagent.com/zh/docs/app-tutorial/)逐步加入会话、RAG、长期事实和 Workflow。
 
-SDK 从正式 PyPI 安装。配套资料助手通过 GitHub Release 提供。[安装指南](docs/installation.md) · [快速开始](docs/getting-started.md) · [当前交付](docs/current-delivery.md)
+SDK 从正式 PyPI 安装。配套资料助手通过 GitHub Release 提供。[安装指南](https://github.com/RalfNick/relf-agent/blob/main/docs/installation.md) · [快速开始](https://github.com/RalfNick/relf-agent/blob/main/docs/getting-started.md) · [当前交付](https://github.com/RalfNick/relf-agent/blob/main/docs/current-delivery.md)
 
 ## 用 Python 构建自己的 Agent
 
