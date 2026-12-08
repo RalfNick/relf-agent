@@ -20,7 +20,7 @@ with workflow.unsafe.imports_passed_through():
         temporal_coding_recovery_transport,  # noqa: F401 -- original receipt/stop observations
         temporal_coding_state,  # noqa: F401 -- preload original pure native gates
         temporal_command_transport,  # noqa: F401 -- original Run control observations
-        temporal_context_read_state,  # noqa: F401 -- preload original pure read gates
+        temporal_context_read_state,
         temporal_deployment_checkpoint_fork,
         temporal_deployment_coding_registry,  # noqa: F401 -- original scoped close index
         temporal_deployment_coding_state,  # noqa: F401 -- original pure call fencing
@@ -1096,17 +1096,24 @@ class TemporalRunWorkflow:
                         },
                     )
                 elif action["kind"] == "managed_context":
-                    self.state.accept_managed_context(
-                        action["id"],
-                        {
-                            "ok": False,
-                            "code": "context_failed"
-                            if complete_history_read and not context_timeout
-                            else "activity_outcome_unknown",
-                            "dispatched": action["phase"] in {"write", "summary"},
-                            "execution_uncertain": action["phase"] == "write",
-                        },
-                    )
+                    failure = {
+                        "ok": False,
+                        "code": "context_failed"
+                        if complete_history_read and not context_timeout
+                        else "activity_outcome_unknown",
+                        "dispatched": action["phase"] in {"write", "summary"},
+                        "execution_uncertain": action["phase"] == "write",
+                    }
+                    if (
+                        context_timeout
+                        and action["phase"] == "plan"
+                        and owns_context_read(self.state.manifest, action)
+                        and temporal_context_read_state.recover_timed_out_artifact_plan(
+                            self.state, action["id"], failure, patched=workflow.patched
+                        )
+                    ):
+                        continue
+                    self.state.accept_managed_context(action["id"], failure)
                 elif action["kind"] == "context":
                     self.state.accept_context(
                         action["id"],
