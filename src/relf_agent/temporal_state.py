@@ -1241,7 +1241,7 @@ class TemporalRunState:
             signature = self.context_cache_signature()
             if signature != self.context_signature:
                 context_id = f"{self.run_id}:context:{self.node}:{self.decisions + 1}"
-                retry = getattr(self, "unadmitted_context_retries", {}).get(
+                retry = getattr(self, "context_read_retries", {}).get(
                     f"{self.node}:{self.decisions}:context", 0
                 )
                 if retry:

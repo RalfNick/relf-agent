@@ -212,13 +212,39 @@ def recreate_unadmitted(state, action, response):
         or action.get("dispatch_grant", {}).get("allowed") is True
     ):
         return False
-    retries = getattr(state, "unadmitted_context_retries", {})
+    retries = getattr(state, "context_read_retries", {})
     key = f"{state.node}:{state.decisions}:{phase}"
     if retries.get(key, 0) >= 1:
         return False
     retries[key] = 1
-    state.unadmitted_context_retries = retries
+    state.context_read_retries = retries
     action["status"] = "not_dispatched"
     state.active_action = None
     state._emit("context_read_recreated", {"action_id": action["id"], "phase": phase})
+    return True
+
+
+def hold_timed_out_plan(state, action_id, response):
+    """Keep the plan pending until the admitted reader proves its actual end."""
+    record, action = _record(state, action_id)
+    key = f"{state.node}:{state.decisions}:plan"
+    retries = getattr(state, "context_read_retries", {})
+    if (
+        record["phase"] != "plan"
+        or state.state in {"succeeded", "failed", "cancelled"}
+        or action.get("dispatch_grant", {}).get("allowed") is not True
+        or retries.get(key, 0) >= 1
+    ):
+        return False
+
+    def retain(trial, original_id, timeout):
+        _, original = _record(trial, original_id)
+        original.update(status="failed", response=timeout)
+        trial.context_read_retries = {**retries, key: 1}
+        trial._emit("context_plan_timeout_recorded", {"action_id": original_id})
+
+    # The original plan stage is still "plan". observe only clears active_action
+    # when both the timeout and the reader's end proof are present. The next
+    # operation then records a distinct Action for the same plan.
+    observe(state, action_id, response, retain)
     return True

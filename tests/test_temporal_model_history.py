@@ -726,7 +726,7 @@ def test_legacy_joint_six_does_not_recreate_unadmitted_context_timeout(managed):
         accept_context = state.accept_managed_context if managed else state.accept_context
         accept_context(action["id"], {"ok": False, "code": "activity_outcome_unknown"})
         assert state.manifest["binding_protocol"] == 6 and state.state == "failed"
-        assert not hasattr(state, "unadmitted_context_retries")
+        assert not hasattr(state, "context_read_retries")
         await runtime.close_context_execution(wait_timeout=1)
 
     asyncio.run(run())
