@@ -139,6 +139,10 @@ backend_id = "business-effects"
 顺序 Workflow 在原 History 中记录启用并发读取的补丁。升级前已运行的
 Workflow 按原串行规则回放；新 Run 需要支持此补丁的 Worker。
 Session Turn 取消后仍占用会话，直到原读取实际结束，额度和回执结算完成。
+上下文读取超时也保留原 Turn 的占用，直到 History 收到已获准读取的结束证据。
+当前源码中的独立 Run 若为选定的 Artifact 资源准备上下文，原规划读取超时后
+仅可重试一次。原 History 必须先确认该读取从未获准，或收到其实际结束证据，
+再为重试登记新的 Action。此规则不涉及摘要模型调用和 Artifact 写入。
 
 ## External effects
 

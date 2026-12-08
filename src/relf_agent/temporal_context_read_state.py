@@ -224,27 +224,34 @@ def recreate_unadmitted(state, action, response):
     return True
 
 
-def hold_timed_out_plan(state, action_id, response):
-    """Keep the plan pending until the admitted reader proves its actual end."""
+def recover_timed_out_artifact_plan(state, action_id, response, *, patched):
+    """Recreate an independent Artifact plan once its original read is discharged."""
     record, action = _record(state, action_id)
+    policy = state.managed_context_stages[action["stage_key"]]["policy"]
     key = f"{state.node}:{state.decisions}:plan"
     retries = getattr(state, "context_read_retries", {})
     if (
         record["phase"] != "plan"
+        or policy.get("artifact_binding", {}).get("mode") != "ref"
+        or any(
+            field in state.request
+            for field in ("session_turn", "session_lineage", "session_observer", "session_history")
+        )
         or state.state in {"succeeded", "failed", "cancelled"}
-        or action.get("dispatch_grant", {}).get("allowed") is not True
         or retries.get(key, 0) >= 1
+        or not patched("relf-artifact-context-plan-timeout-v1")
     ):
         return False
 
+    admitted = action.get("dispatch_grant", {}).get("allowed") is True
+
     def retain(trial, original_id, timeout):
         _, original = _record(trial, original_id)
-        original.update(status="failed", response=timeout)
+        original.update(status="failed" if admitted else "not_dispatched", response=timeout)
         trial.context_read_retries = {**retries, key: 1}
         trial._emit("context_plan_timeout_recorded", {"action_id": original_id})
 
-    # The original plan stage is still "plan". observe only clears active_action
-    # when both the timeout and the reader's end proof are present. The next
-    # operation then records a distinct Action for the same plan.
+    # Keep the stage at plan. Observation fences a missing grant or retains an
+    # admitted reader until its end proof. Only then can a new Action be issued.
     observe(state, action_id, response, retain)
     return True

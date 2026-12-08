@@ -1108,10 +1108,8 @@ class TemporalRunWorkflow:
                         context_timeout
                         and action["phase"] == "plan"
                         and owns_context_read(self.state.manifest, action)
-                        and action.get("dispatch_grant", {}).get("allowed") is True
-                        and workflow.patched("relf-context-plan-timeout-after-end-v1")
-                        and temporal_context_read_state.hold_timed_out_plan(
-                            self.state, action["id"], failure
+                        and temporal_context_read_state.recover_timed_out_artifact_plan(
+                            self.state, action["id"], failure, patched=workflow.patched
                         )
                     ):
                         continue
