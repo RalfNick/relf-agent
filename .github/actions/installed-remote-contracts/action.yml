@@ -9,7 +9,7 @@ runs:
       run: |
         mkdir -p "$RUNNER_TEMP/artifact-contracts"
         cp -R "$GITHUB_WORKSPACE/tests" "$RUNNER_TEMP/artifact-contracts/tests"
-        python -m pytest -q -W error -p no:cacheprovider -c /dev/null "$RUNNER_TEMP/artifact-contracts/tests/test_artifact_binding_temporal.py" "$RUNNER_TEMP/artifact-contracts/tests/test_artifact_binding_temporal_review.py" "$RUNNER_TEMP/artifact-contracts/tests/test_artifact_binding_temporal_service.py" "$RUNNER_TEMP/artifact-contracts/tests/test_artifact_binding_lifetime_service.py"
+        python -m pytest -q -W error -p no:cacheprovider -c /dev/null --basetemp "$RUNNER_TEMP/installed-artifact-tests" "$RUNNER_TEMP/artifact-contracts/tests/test_artifact_binding_temporal.py" "$RUNNER_TEMP/artifact-contracts/tests/test_artifact_binding_temporal_review.py" "$RUNNER_TEMP/artifact-contracts/tests/test_artifact_binding_temporal_service.py" "$RUNNER_TEMP/artifact-contracts/tests/test_artifact_binding_lifetime_service.py"
     - name: Installed durable Local deployment admission outside checkout
       working-directory: ${{ runner.temp }}
       shell: bash

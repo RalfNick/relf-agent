@@ -146,6 +146,34 @@ def test_cancel_and_activity_timeout_hold_read_until_actual_end(phase):
     assert restored.next_operation() is None and restored.budget["spent"] == 0
 
 
+@pytest.mark.parametrize("end_first,cancel", [(True, False), (False, False), (False, True)])
+def test_timed_out_plan_retries_once_only_after_original_end(end_first, cancel):
+    from relf_agent.temporal_context_read_state import hold_timed_out_plan
+
+    state, first, request = state_for("plan")
+    failure = {"ok": False, "code": "activity_outcome_unknown"}
+    assert state.admit_context_dispatch(admission(request))["allowed"]
+    if end_first:
+        state.context_execution_ended(proof(request))
+    assert hold_timed_out_plan(state, first["id"], failure)
+    if not end_first:
+        assert state.state == "running" and state.next_operation() is None
+        if cancel:
+            state.command("cancel", {"kind": "cancel", "scope": state.scope})
+        state.context_execution_ended(proof(request))
+    assert not state.admit_context_dispatch(admission(request))["allowed"]
+    if cancel:
+        assert state.state == "cancelled" and state.next_operation() is None
+        return
+    retry, retry_request = state.next_operation()
+    assert retry["phase"] == "plan" and retry["id"] != first["id"]
+    assert state.budget["reserved"] == state.budget["unknown"] == 0
+    assert state.admit_context_dispatch(admission(retry_request))["allowed"]
+    assert not hold_timed_out_plan(state, retry["id"], failure)
+    state.accept_managed_context(retry["id"], failure)
+    assert state.state == "failed" and state.next_operation() is None
+
+
 def test_timeout_without_admission_permanently_fences_late_read():
     state, action, request = state_for()
     observe(state, action, {"ok": False, "code": "activity_outcome_unknown"})

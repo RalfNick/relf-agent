@@ -359,7 +359,8 @@ jobs:
           run_history_tests() {
             python -m pytest -v -W error --durations=20 -p tests.temporal_ci_failure_log "$@" || status=1
           }
-          run_history_tests tests/test_temporal_binding_service.py \
+          run_history_tests --basetemp "$RUNNER_TEMP/history-context-tests" \
+            tests/test_temporal_binding_service.py \
             tests/test_temporal_managed_context_service.py \
             tests/test_temporal_session_data.py \
             tests/test_temporal_session_data_service.py \
@@ -494,6 +495,16 @@ jobs:
           path: ${{ runner.temp }}/ralf-temporal.log
           if-no-files-found: ignore
 
+      - name: Retain Temporal failure Histories
+        if: always() && (matrix.shard == 'installed' || matrix.shard == 'history-context')
+        uses: actions/upload-artifact@v4
+        with:
+          name: temporal-failure-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/installed-artifact-tests/*/temporal-failure/
+            ${{ runner.temp }}/history-context-tests/*/temporal-failure/
+          if-no-files-found: ignore
+
   remote-contract-installed-private:
     if: github.event_name == 'workflow_dispatch' && github.repository == 'RalfNick/relf-agent'
     needs: stage-unified-candidate
@@ -527,6 +538,15 @@ jobs:
         with:
           name: temporal-service-installed
           path: ${{ runner.temp }}/ralf-temporal.log
+          if-no-files-found: ignore
+
+      - name: Retain Temporal failure Histories
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: temporal-failure-installed-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/installed-artifact-tests/*/temporal-failure/
           if-no-files-found: ignore
 
   remote-contracts:
