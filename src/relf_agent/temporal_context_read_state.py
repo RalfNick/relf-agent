@@ -212,13 +212,46 @@ def recreate_unadmitted(state, action, response):
         or action.get("dispatch_grant", {}).get("allowed") is True
     ):
         return False
-    retries = getattr(state, "unadmitted_context_retries", {})
+    retries = getattr(state, "context_read_retries", {})
     key = f"{state.node}:{state.decisions}:{phase}"
     if retries.get(key, 0) >= 1:
         return False
     retries[key] = 1
-    state.unadmitted_context_retries = retries
+    state.context_read_retries = retries
     action["status"] = "not_dispatched"
     state.active_action = None
     state._emit("context_read_recreated", {"action_id": action["id"], "phase": phase})
+    return True
+
+
+def recover_timed_out_artifact_plan(state, action_id, response, *, patched):
+    """Recreate an independent Artifact plan once its original read is discharged."""
+    record, action = _record(state, action_id)
+    policy = state.managed_context_stages[action["stage_key"]]["policy"]
+    key = f"{state.node}:{state.decisions}:plan"
+    retries = getattr(state, "context_read_retries", {})
+    if (
+        record["phase"] != "plan"
+        or policy.get("artifact_binding", {}).get("mode") != "ref"
+        or any(
+            field in state.request
+            for field in ("session_turn", "session_lineage", "session_observer", "session_history")
+        )
+        or state.state in {"succeeded", "failed", "cancelled"}
+        or retries.get(key, 0) >= 1
+        or not patched("relf-artifact-context-plan-timeout-v1")
+    ):
+        return False
+
+    admitted = action.get("dispatch_grant", {}).get("allowed") is True
+
+    def retain(trial, original_id, timeout):
+        _, original = _record(trial, original_id)
+        original.update(status="failed" if admitted else "not_dispatched", response=timeout)
+        trial.context_read_retries = {**retries, key: 1}
+        trial._emit("context_plan_timeout_recorded", {"action_id": original_id})
+
+    # Keep the stage at plan. Observation fences a missing grant or retains an
+    # admitted reader until its end proof. Only then can a new Action be issued.
+    observe(state, action_id, response, retain)
     return True

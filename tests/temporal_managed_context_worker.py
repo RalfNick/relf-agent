@@ -3,6 +3,7 @@
 import asyncio
 import os
 import sqlite3
+from contextvars import ContextVar
 from pathlib import Path
 
 from relf_agent import FileArtifactStore, Scope, SQLiteArtifactStore
@@ -10,6 +11,8 @@ from relf_agent.temporal import build_temporal_worker
 from relf_agent.temporal_activities import TemporalRuntime
 from tests.test_composite_data_context import Provider, registry
 from tests.test_managed_data_context import context
+
+_held_summary = ContextVar("held_summary", default=None)
 
 
 def runtime(root, queue, *, artifact_backend="sqlite"):
@@ -47,6 +50,11 @@ def runtime(root, queue, *, artifact_backend="sqlite"):
             )
             with sqlite3.connect(root / "business.sqlite") as db:
                 db.execute("INSERT INTO calls VALUES (?)", (kind,))
+            if kind == "summary" and (action_id := _held_summary.get()) is not None:
+                marker = root / "summary-in-flight.tmp"
+                marker.write_text(action_id, encoding="utf-8")
+                marker.replace(root / "summary-in-flight")
+                await asyncio.Event().wait()
             return await super().complete(messages, tools)
 
     writes = []
@@ -80,20 +88,38 @@ async def run():
         root, queue, artifact_backend=os.environ.get("RALF_H3_ARTIFACT_BACKEND", "sqlite")
     )
     original = value.manage_context
+    mode = os.environ["RALF_H3_MODE"]
+    expected_receipts = int(os.environ["RALF_H3_CRASH_RECEIPTS"])
+    ready_runs = set()
 
     async def gated(request, *, dispatch_guard=None):
         if (
-            os.environ.get("RALF_H3_MODE") == "crash"
+            mode in {"crash", "crash-overlap"}
             and request["phase"] == "finalize"
             and request.get("summary_response", {}).get("received_response")
         ):
-            (root / "summary-finalize-ready").write_text("ready")
+            # Finalization can be retried after a crash. Only park Runs whose
+            # original summary response is already recorded in History.
+            ready_runs.add(request["run_id"])
+            if len(ready_runs) == expected_receipts:
+                (root / "summary-finalize-ready").touch()
             await asyncio.Event().wait()
         try:
             value.validate_release(request["runtime_manifest"])
         except Exception as exc:
             print("H3_RELEASE_FAILURE", type(exc).__name__, str(exc), flush=True)
-        response = await original(request, dispatch_guard=dispatch_guard)
+        held = (
+            request["action_id"]
+            if mode == "crash-overlap"
+            and request["phase"] == "summary"
+            and request["step"]["name"] == "b"
+            else None
+        )
+        token = _held_summary.set(held)
+        try:
+            response = await original(request, dispatch_guard=dispatch_guard)
+        finally:
+            _held_summary.reset(token)
         if not response.get("ok"):
             print("H3_PHASE_FAILURE", request["phase"], response, flush=True)
         return response
@@ -102,9 +128,9 @@ async def run():
     original_model = value.complete_model
 
     async def gated_model(request, *, dispatch_guard=None):
-        if os.environ.get("RALF_H3_MODE") == "cancel-read" and request.get("context", {}).get(
-            "context_identity", {}
-        ).get("artifact_projection"):
+        if mode == "cancel-read" and request.get("context", {}).get("context_identity", {}).get(
+            "artifact_projection"
+        ):
             artifacts.block = True
         return await original_model(request, dispatch_guard=dispatch_guard)
 

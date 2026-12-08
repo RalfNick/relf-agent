@@ -146,6 +146,90 @@ def test_cancel_and_activity_timeout_hold_read_until_actual_end(phase):
     assert restored.next_operation() is None and restored.budget["spent"] == 0
 
 
+@pytest.mark.parametrize("end_first,cancel", [(True, False), (False, False), (False, True)])
+def test_timed_out_plan_retries_once_only_after_original_end(end_first, cancel):
+    from relf_agent.temporal_context_read_state import recover_timed_out_artifact_plan
+
+    state, first, request = state_for("plan")
+    state.managed_context_stages[first["stage_key"]]["policy"]["artifact_binding"] = {"mode": "ref"}
+    failure = {"ok": False, "code": "activity_outcome_unknown"}
+    assert state.admit_context_dispatch(admission(request))["allowed"]
+    if end_first:
+        state.context_execution_ended(proof(request))
+    assert recover_timed_out_artifact_plan(state, first["id"], failure, patched=lambda _: True)
+    if not end_first:
+        assert state.state == "running" and state.next_operation() is None
+        if cancel:
+            state.command("cancel", {"kind": "cancel", "scope": state.scope})
+        state.context_execution_ended(proof(request))
+    assert not state.admit_context_dispatch(admission(request))["allowed"]
+    if cancel:
+        assert state.state == "cancelled" and state.next_operation() is None
+        return
+    retry, retry_request = state.next_operation()
+    assert retry["phase"] == "plan" and retry["id"] != first["id"]
+    assert state.budget["reserved"] == state.budget["unknown"] == 0
+    assert state.admit_context_dispatch(admission(retry_request))["allowed"]
+    assert not recover_timed_out_artifact_plan(state, retry["id"], failure, patched=lambda _: True)
+    state.accept_managed_context(retry["id"], failure)
+    assert state.state == "failed" and state.next_operation() is None
+
+
+@pytest.mark.parametrize(
+    "session_field,selected,patched",
+    [
+        ("session_turn", True, True),
+        ("session_lineage", True, True),
+        ("session_observer", True, True),
+        ("session_history", True, True),
+        (None, False, True),
+        (None, True, False),
+    ],
+)
+def test_admitted_plan_timeout_preserves_session_and_ordinary_plan_failure(
+    session_field, selected, patched
+):
+    from relf_agent.temporal_context_read_state import recover_timed_out_artifact_plan
+
+    state, action, request = state_for("plan")
+    if session_field is not None:
+        state.request[session_field] = {}
+    if selected:
+        state.managed_context_stages[action["stage_key"]]["policy"]["artifact_binding"] = {
+            "mode": "ref"
+        }
+    assert state.admit_context_dispatch(admission(request))["allowed"]
+    failure = {"ok": False, "code": "activity_outcome_unknown"}
+    assert not recover_timed_out_artifact_plan(
+        state, action["id"], failure, patched=lambda _: patched
+    )
+    state.accept_managed_context(action["id"], failure)
+    assert state.state == "failed" and not state.quiescent
+    assert state.next_operation() is None
+    state.context_execution_ended(proof(request))
+    assert state.state == "failed" and state.quiescent
+    assert state.next_operation() is None
+
+
+def test_artifact_plan_timeout_before_admission_fences_original_and_retries_once():
+    from relf_agent.temporal_context_read_state import recover_timed_out_artifact_plan
+
+    state, action, request = state_for("plan")
+    state.managed_context_stages[action["stage_key"]]["policy"]["artifact_binding"] = {
+        "mode": "ref"
+    }
+    failure = {"ok": False, "code": "activity_outcome_unknown"}
+    assert recover_timed_out_artifact_plan(state, action["id"], failure, patched=lambda _: True)
+    assert not state.admit_context_dispatch(admission(request))["allowed"]
+    assert state.context_read_stages[action["id"]]["status"] == "not_dispatched"
+    retry, retry_request = state.next_operation()
+    assert retry["id"] != action["id"]
+    assert retry_request["phase"] == "plan"
+    assert not recover_timed_out_artifact_plan(state, retry["id"], failure, patched=lambda _: True)
+    state.accept_managed_context(retry["id"], failure)
+    assert state.state == "failed" and state.quiescent
+
+
 def test_timeout_without_admission_permanently_fences_late_read():
     state, action, request = state_for()
     observe(state, action, {"ok": False, "code": "activity_outcome_unknown"})

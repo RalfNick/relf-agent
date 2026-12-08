@@ -1,5 +1,6 @@
 import asyncio
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -10,6 +11,7 @@ import pytest
 
 from relf_agent import Scope
 from relf_agent.temporal import TemporalEngine, replay_temporal_history
+from tests.temporal_failure_evidence import preserve_failure
 from tests.temporal_managed_context_worker import runtime
 from tests.test_composite_data_context import agent, definition
 
@@ -25,8 +27,16 @@ pytestmark = pytest.mark.skipif(
 def test_actual_history_restores_summary_before_adoption_after_worker_kill(
     tmp_path, kind, artifact_backend
 ):
+    verify_summary_recovery(tmp_path, kind, artifact_backend)
+
+
+def test_actual_parallel_summary_stays_unknown_after_worker_kill(tmp_path):
+    verify_summary_recovery(tmp_path, "parallel", "file", overlap=True)
+
+
+def verify_summary_recovery(tmp_path, kind, artifact_backend, *, overlap=False):
     async def run():
-        from temporalio.client import Client
+        from temporalio.client import Client, WorkflowExecutionStatus
 
         client = await Client.connect(os.environ["RALF_TEST_TEMPORAL_ADDRESS"])
         queue = "h3-context-" + uuid.uuid4().hex
@@ -52,6 +62,7 @@ def test_actual_history_restores_summary_before_adoption_after_worker_kill(
                 "RALF_TEST_TEMPORAL_QUEUE": queue,
                 "RALF_H3_ROOT": str(tmp_path),
                 "RALF_H3_MODE": mode,
+                "RALF_H3_CRASH_RECEIPTS": "2" if kind == "parallel" and not overlap else "1",
                 "RALF_H3_ARTIFACT_BACKEND": artifact_backend,
             }
             with log.open("w") as output:
@@ -75,8 +86,12 @@ def test_actual_history_restores_summary_before_adoption_after_worker_kill(
                 await asyncio.sleep(0.05)
             pytest.fail(log.read_text())
 
+        h = None
+        mode = "cancel-read" if kind == "cancel-read" else "crash"
+        if overlap:
+            mode = "crash-overlap"
         try:
-            first = await start("cancel-read" if kind == "cancel-read" else "crash")
+            first = await start(mode)
             h = await engine.submit(
                 agent() if kind in {"native", "cancel-read"} else definition(kind),
                 "task",
@@ -109,30 +124,42 @@ def test_actual_history_restores_summary_before_adoption_after_worker_kill(
                     namespace=client.namespace,
                 )
                 return
+            ready = [tmp_path / "summary-finalize-ready"]
+            if overlap:
+                ready.append(tmp_path / "summary-in-flight")
             for _ in range(500):
-                if (tmp_path / "summary-finalize-ready").exists():
+                if all(path.exists() for path in ready):
                     break
                 status = await engine.status(h.run_id)
                 assert status.state != "failed", (
                     status.error,
-                    (tmp_path / "worker-crash.log").read_text(),
+                    (tmp_path / f"worker-{mode}.log").read_text(),
                 )
                 await asyncio.sleep(0.05)
-            assert (tmp_path / "summary-finalize-ready").exists()
+            assert all(path.exists() for path in ready)
             first.kill()
             await asyncio.to_thread(first.wait, timeout=5)
             await start("resume")
             done = await engine.drive(h.run_id)
-            if done.state != "succeeded":
-                details = await engine.diagnostics(h.run_id)
-                print("Context recovery state", details.workflow)
-                for child in (details.workflow or {}).get("children", []):
-                    view = await engine.diagnostics(child["run_id"])
-                    print("Child recovery state", view.snapshot.error, view.workflow)
-                print("Resumed Worker log", (tmp_path / "worker-resume.log").read_text())
-            assert done.state == "succeeded", done
+            expected_state = "running" if overlap else "succeeded"
+            assert done.state == expected_state, done
             diagnostics = await engine.diagnostics(h.run_id)
-            assert diagnostics.budget["reserved"] == diagnostics.budget["unknown"] == 0
+            if overlap:
+                child = next(
+                    item for item in diagnostics.workflow["children"] if item["member"] == "b"
+                )
+                failed_action = (tmp_path / "summary-in-flight").read_text(encoding="utf-8")
+                assert not child["settled"] and diagnostics.workflow["unknown_remote_execution"]
+                view = await engine.diagnostics(child["run_id"])
+                (action,) = [
+                    action for action in view.snapshot.actions if action["id"] == failed_action
+                ]
+                assert action["dispatch_grant"]["allowed"] is True
+                assert action["status"] == "outcome_unknown"
+                assert action["response"]["code"] == "activity_outcome_unknown"
+                assert view.budget["unknown"] == 1 and not view.workflow["quiescent"]
+            else:
+                assert diagnostics.budget["reserved"] == diagnostics.budget["unknown"] == 0
             runs = [h.run_id]
             for run_id in runs:
                 info = await client.get_workflow_handle(run_id).query(
@@ -163,6 +190,20 @@ def test_actual_history_restores_summary_before_adoption_after_worker_kill(
                 ).fetchone()[0]
             expected = 1 if kind == "native" else 2
             assert tools == expected * 4 and summaries == expected * 2
+            if overlap:
+                # The asserted unknown attempt intentionally leaves the parent
+                # polling. Retire the synthetic Workflows only after replay.
+                for run_id in runs:
+                    workflow = client.get_workflow_handle(run_id)
+                    if (await workflow.describe()).status == WorkflowExecutionStatus.RUNNING:
+                        await workflow.terminate(reason="parallel summary fault fixture cleanup")
+        except AssertionError:
+            if h is not None:
+                evidence = tmp_path / "temporal-failure"
+                await preserve_failure(client, engine, evidence, h.run_id)
+                for log in tmp_path.glob("worker-*.log"):
+                    shutil.copyfile(log, evidence / log.name)
+            raise
         finally:
             for process in processes:
                 if process.poll() is None:

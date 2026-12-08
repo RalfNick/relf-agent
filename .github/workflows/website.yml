@@ -11,6 +11,7 @@ on:
       - 'src/relf_agent/**'
       - 'pyproject.toml'
   push:
+    branches-ignore: ['codex/temporal-closeout-fix-20261208']
     paths:
       - 'website/**'
       - '.github/workflows/website.yml'
