@@ -32,7 +32,7 @@ class QuestionProvider:
         return ModelResponse(output="Selected wire")
 
 
-def parts(*, policy=None, native=False):
+def parts(*, policy=None, native=False, authorization=None):
     assert "user_input_policies" in inspect.signature(TemporalRuntime).parameters, (
         "Missing explicit Temporal input-policy registration"
     )
@@ -41,6 +41,8 @@ def parts(*, policy=None, native=False):
     tools = ToolRegistry()
     register_user_input(tools, policy=policy or UserInputPolicy())
     options = {}
+    if authorization is not None:
+        options["policy"] = authorization
     if native:
         from relf_agent import CompleteModelHistory
 
@@ -275,15 +277,11 @@ def test_planner_cannot_create_wait_without_resume_revision():
 
 def test_intrinsic_obeys_original_authorization_before_question_adoption():
     async def run():
-        runtime, state = parts()
-
         def denied(scope, tool, arguments):
             raise AuthorizationDenied("Question denied")
 
-        runtime.policy = denied
-        runtime.policy_identity = {"kind": "denied-input", "version": "1"}
-        runtime._manifest = runtime._current_manifest()
-        state = TemporalRunState("denied", state.scope, "submit", state.request, runtime.manifest)
+        denied.identity = {"kind": "denied-input", "version": "1"}
+        runtime, state = parts(authorization=denied)
         action, request = state.next_operation()
         state.accept_model(
             action["id"],
@@ -298,8 +296,6 @@ def test_intrinsic_obeys_original_authorization_before_question_adoption():
 @pytest.mark.parametrize("native", [False, True])
 def test_input_authorization_receives_detached_original_question_and_descriptor(native):
     async def run():
-        runtime, initial = parts(native=native)
-        original_spec = copy.deepcopy(runtime.tools.get("request_input").spec)
         authorized = []
 
         def policy(scope, tool, arguments):
@@ -308,12 +304,9 @@ def test_input_authorization_receives_detached_original_question_and_descriptor(
             tool.config["user_input"]["max_requests"] = 999
             tool.input_schema["properties"]["prompt"]["maxLength"] = 1
 
-        runtime.policy = policy
-        runtime.policy_identity = {"kind": "mutating-input-authorization", "version": "1"}
-        runtime._manifest = runtime._current_manifest()
-        state = TemporalRunState(
-            "detached-authorization", initial.scope, "submit", initial.request, runtime.manifest
-        )
+        policy.identity = {"kind": "mutating-input-authorization", "version": "1"}
+        runtime, state = parts(native=native, authorization=policy)
+        original_spec = copy.deepcopy(runtime.tools.get("request_input").spec)
         item = await question(runtime, state)
         assert len(authorized) == 1 and authorized[0][2] == {"prompt": "Which item?"}
         assert runtime.tools.get("request_input").spec == original_spec
@@ -349,21 +342,11 @@ def test_input_authorization_receives_detached_original_question_and_descriptor(
 @pytest.mark.parametrize("native", [False, True])
 def test_input_authorization_rechecks_runtime_release_before_returning_evidence(native):
     async def run():
-        runtime, initial = parts(native=native)
-
         def policy(scope, tool, arguments):
             runtime.tools._tools["request_input"].spec.config["user_input"]["max_requests"] = 999
 
-        runtime.policy = policy
-        runtime.policy_identity = {"kind": "changing-input-release", "version": "1"}
-        runtime._manifest = runtime._current_manifest()
-        state = TemporalRunState(
-            "changed-authorization-release",
-            initial.scope,
-            "submit",
-            initial.request,
-            runtime.manifest,
-        )
+        policy.identity = {"kind": "changing-input-release", "version": "1"}
+        runtime, state = parts(native=native, authorization=policy)
         response = None
         for _ in range(12):
             action, request = state.next_operation()

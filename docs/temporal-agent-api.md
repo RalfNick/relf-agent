@@ -79,9 +79,13 @@ its client polling is zero-duration and Workers keep execution ownership.
 
 wait returns on terminal or human-wait states; `terminal_only=True` waits for a
 terminal state. wait_timeout bounds slow remote queries too. A timed-out query
-returns the last validated snapshot with its actual `observed_at`, rather than
-claiming fresh server state. Handles receive an initial snapshot at submission/
-async attachment; `wait_timeout=0` uses that observation. Query errors propagate;
+returns the last validated snapshot with its actual `observed_at`. Submission and
+async attachment seed the cache. In the current source, a delayed observation with
+a lower `state_revision` cannot replace a newer snapshot or refresh its timestamp.
+Direct `status()` and `diagnostics()` report their own query results. A zero-timeout
+wait reads the retained snapshot without issuing a query. When the cached revision
+advances during a control query, the wait discards the older prompts and checks
+the new state within the original deadline. Query errors propagate;
 caller cancellation propagates CancelledError and stops only observation.
 Transport/query TimeoutError propagates; only expiration of this wait's own timer
 becomes observation_timeout. Cached/returned values are detached. Timeout never creates a business timed_out

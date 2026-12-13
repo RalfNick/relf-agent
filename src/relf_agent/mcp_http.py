@@ -23,7 +23,7 @@ from .mcp_subscriptions import LISTEN, ChangeSubscriptions, change_filters
 from .tool_json import decode_output
 from .tool_sources import ToolDescriptor, ToolSourceError
 from .tools import ThreadExecutionTracker, current_thread_group, current_thread_tracker
-from .types import InvocationContext, Scope, canonical, digest
+from .types import InvocationContext, Scope, canonical, digest, trusted_scope
 
 
 class MCPHTTPTransport:
@@ -88,7 +88,7 @@ class MCPHTTPTransport:
             max_message_bytes,
             max_operation_bytes,
         )
-        self._session_scope = (session_scope or Scope()) if scoped else None
+        self._session_scope = trusted_scope(session_scope) if scoped else None
         self._oauth_credentials = oauth_client_credentials
         self._oauth = (
             MCPTokenCache(oauth_client_credentials, url)

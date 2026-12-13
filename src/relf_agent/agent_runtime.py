@@ -201,7 +201,9 @@ class Runtime:
         assembly_options = {"scope": scope}
         if metrics is not None:
             assembly_options["metrics"] = metrics_option(metrics)
-        built = (builder or RuntimeBuilder()).build(profile, db_path, **assembly_options)
+        if builder is None:
+            builder = RuntimeBuilder()
+        built = builder.build(profile, db_path, **assembly_options)
         try:
             return cls(built, owned=True, **options)
         except BaseException as error:
@@ -229,7 +231,9 @@ class Runtime:
         assembly_options = {"scope": scope}
         if metrics is not None:
             assembly_options["metrics"] = metrics_option(metrics)
-        built = await (builder or RuntimeBuilder()).abuild(profile, db_path, **assembly_options)
+        if builder is None:
+            builder = RuntimeBuilder()
+        built = await builder.abuild(profile, db_path, **assembly_options)
         try:
             return cls(built, owned=True, **options)
         except BaseException as error:

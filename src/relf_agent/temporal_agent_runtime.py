@@ -597,10 +597,13 @@ class TemporalAgentRun(AgentRun):
 
     def __init__(self, runtime, ref, snapshot, *, receipt=None):
         super().__init__(runtime, ref, receipt=receipt)
-        self._remember(snapshot)
+        self._snapshot, self._observed_at = copy.deepcopy(snapshot), time.time()
 
     def _remember(self, snapshot):
-        self._snapshot, self._observed_at = copy.deepcopy(snapshot), time.time()
+        # Concurrent RPCs may finish out of order. Retain the timestamp of
+        # the accepted observation, never that of a delayed older response.
+        if snapshot.state_revision >= self._snapshot.state_revision:
+            self._snapshot, self._observed_at = copy.deepcopy(snapshot), time.time()
 
     async def status(self):
         snapshot = await super().status()
@@ -623,16 +626,22 @@ class TemporalAgentRun(AgentRun):
         empty = () if for_control else None
 
         async def observe():
-            snapshot = await self.status()
-            observed_at = self._observed_at
+            await self.status()
+            snapshot, observed_at = self._snapshot, self._observed_at
             if snapshot.state in state_targets:
                 return self._wait_result(snapshot, "state_reached", observed_at, empty)
-            if for_control:
-                controls = await self._actionable_controls()
-                if controls:
-                    return self._wait_result(snapshot, "control_available", observed_at, controls)
-            elif not terminal_only and await self._input_available():
-                return self._wait_result(snapshot, "control_available", observed_at)
+            if terminal_only:
+                return None
+            controls = await self._actionable_controls() if for_control else None
+            available = bool(controls) if for_control else await self._input_available()
+            # A concurrent observation can supersede the status while the
+            # second RPC is in flight. Never attach old prompts to a newer Run.
+            if self._snapshot.state_revision > snapshot.state_revision:
+                if self._snapshot.state in state_targets:
+                    return self._observation("state_reached", empty)
+                return None
+            if available:
+                return self._wait_result(snapshot, "control_available", observed_at, controls)
             return None
 
         while True:

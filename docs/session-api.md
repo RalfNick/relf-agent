@@ -56,6 +56,16 @@ Shared Runtime uses `await agent.open_session(...)` or
 Attach/status/turns do not resume work. Use the original RunRef and explicit
 resume/approve/cancel/reconcile; human control is not a new Turn.
 
+## SQLite admission and recovery
+
+On the first writable open, the current source derives a candidate ID index
+from existing Runs in one transaction. Allow time for this one-time scan on a
+large database. A read-only opener uses the original scan on older databases.
+SQLite triggers update candidate IDs in the same transaction as the Run,
+including writes by older clients. Admission, outstanding effect checks and
+delegated shutdown still inspect the original Run and Scope. A terminal Run can
+still block a new Turn while a child, tool receipt or physical stop is pending.
+
 ## Set a business deadline for a Turn
 
 `session.submit()` and `session.run()` accept `deadline_at` on Local when the

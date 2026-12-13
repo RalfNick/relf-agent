@@ -294,3 +294,57 @@ def test_lazy_owned_close_does_not_confirm_resource_cleanup(monkeypatch):
         assert (await runtime.aclose()).state == "closed"
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("read", ["status", "diagnostics", "wait", "wait_for_control"])
+def test_delayed_observation_cannot_restore_an_approved_prompt(monkeypatch, read):
+    import copy
+
+    from .temporal_agent_fixture import StateHandle
+
+    async def scenario():
+        raw = engine(monkeypatch)
+        async with r.Runtime.from_temporal(raw) as runtime:
+            run = await runtime.create_agent(r.AgentSpec("a", "A", ("lookup",))).submit(
+                "q", command_id="s"
+            )
+            (item,) = await run.pending()
+            started, release = asyncio.Event(), asyncio.Event()
+            query = StateHandle.query
+
+            # Delay the second query for a control wait: the status observation
+            # succeeds, but the pending approval list arrives after approval.
+            delay_index = 2 if read == "wait_for_control" else 1
+            observations = 0
+
+            async def delayed(handle, name, value):
+                nonlocal observations
+                result = await query(handle, name, value)
+                if value.get("kind") == "diagnostics":
+                    observations += 1
+                if observations == delay_index and not started.is_set():
+                    result = copy.deepcopy(result)
+                    started.set()
+                    await release.wait()
+                return result
+
+            monkeypatch.setattr(StateHandle, "query", delayed)
+            early = asyncio.create_task(getattr(run, read)())
+            await asyncio.wait_for(started.wait(), 1)
+            try:
+                await run.approve(item["action_id"], item["digest"], command_id="approve")
+                latest = await run.wait(wait_timeout=1)
+                assert latest.snapshot.state == "succeeded"
+            finally:
+                release.set()
+            late = await early
+            cached = await run.wait(wait_timeout=0)
+            assert cached == latest
+            if read == "wait":
+                assert late == latest
+            if read == "wait_for_control":
+                assert late.snapshot == latest.snapshot
+                assert late.controls == ()
+            assert raw.client.tool_calls == 1
+
+    asyncio.run(scenario())

@@ -16,7 +16,7 @@ The dev119 zero-cost write and ACK recovery windows used a test-only SQLite effe
 
 The private Worker-only v1 mode retains its held-only contract; public Engine rejects v1, and an existing v1 Registry is not replaced or silently upgraded. The dev119 selected deployment mode refused Coding and SDK Session-coordinator Turns. Dev120 adds the selected Coding chain; SDK Session-coordinator Turns remain refused and required next work. Ordinary non-Coding managed Session writes retain their original stage contracts. Batch 2, the third phase and complete R01–R26 remain open. The dev119 increment adds no model-quality claim and was delivered with a local commit, with no push.
 
-Current dev65: [Temporal automatic memory and per-Agent bindings](temporal-memory-bindings.md) adds the opt-in temporal-3 protocol. [Facts namespace selection and bounded recall](temporal-facts.md) and [Knowledge namespace selectors](temporal-knowledge-bindings.md) extend the original Context History. Opt-in [History Sessions](temporal-sessions.md) provide durable serial Turns with actual Namespace UUID identities. [Agent limits](temporal-agent-limits.md) add pure replaceable policy proposals and pinned per-node caps. Default-off protocol identities remain unchanged. Full external SessionStore writes/persistent routing and remaining environment roles are unsupported; dev65 supports stateless native/sequence bounded Session reads only.
+[Temporal automatic memory and per-Agent bindings](temporal-memory-bindings.md) adds the opt-in temporal-3 protocol. [Facts namespace selection and bounded recall](temporal-facts.md) and [Knowledge namespace selectors](temporal-knowledge-bindings.md) extend the original Context History. Opt-in [History Sessions](temporal-sessions.md) provide durable serial Turns with actual Namespace UUID identities. [Agent limits](temporal-agent-limits.md) add pure replaceable policy proposals and pinned per-node caps. Default-off protocol identities remain unchanged. The original dev65 Session data protocol covers bounded stateless reads. See [Session data modes](#session-data-modes) for the separate write and tree protocols.
 [Completion verification](temporal-completion-verification.md) pins pure policies and current-node receipts; original History accepts, rejects or retries before memory/completion.
 
 `TemporalEngine` implements the public AsyncExecutionEngine/AsyncRuntimeDiagnostics
@@ -64,10 +64,20 @@ or deployment-version management service.
 
 Native Agent and sequential Workflow are supported with the default NativeHarness
 and History context. Provider and ToolExecutor ports are replaceable; synchronous
-policy must return None after completed authorization, or raise a typed denial.
+authorization must return `None` after completing its check or raise a typed denial.
+In the current source, the Worker checks the registered policy object, callable
+and release identity before dispatch, including user-input authorization. Removing
+or replacing a policy requires a new registration. An explicit `policy_identity`
+defines the release identity. When omitted, a custom policy must keep its
+declared `identity` stable. These in-process checks do not verify transitive
+dependencies or code equivalence across Worker deployments.
+
 The default `runtime.manifest` supports this native subset. The explicit
 `runtime.orchestration_release` adds Graph/DAG/Team/nesting and registered RAG,
-as described in [distributed composition](temporal-composition.md). New source can additionally publish the opt-in [managed-node protocol](temporal-managed-nodes.md) through the same release; its stateless restrictions and separate acceptance apply. The opt-in temporal-3 release adds catalog routing and bounded Facts/Knowledge reads. `enable_sessions=True` adds History-owned shared Sessions. Session binding selection, external SessionStore routing and custom Harness remain refused.
+as described in [distributed composition](temporal-composition.md). New source can additionally publish the opt-in [managed-node protocol](temporal-managed-nodes.md) through the same release; its stateless restrictions and separate acceptance apply. The opt-in temporal-3 release adds catalog routing and bounded Facts/Knowledge reads. `enable_sessions=True` adds History-owned shared Sessions. A host can register a
+pure [DecisionPolicy](temporal-decision-policy.md) with `harness=` or select one
+per Agent through the `decision_policy` binding. It proposes decisions while the
+original Workflow accepts them and records the evidence.
 Do not assume LocalEngine feature parity.
 
 Scoped command IDs are checked across Runs/control kinds by a History-backed
@@ -204,10 +214,17 @@ Dev21 registers pure custom ContextBuilders through an additive release and a
 separate History snapshot; default native context remains compatible. See
 [custom context](temporal-custom-context.md).
 
-[DecisionPolicy](temporal-decision-policy.md) adds host/per-Agent pure Harness selection with original request/response/proposal evidence. No new state authority; external Session stores remain pending.
+## Session data modes
 
+| Mode | Worker registration | Scope |
+| --- | --- | --- |
+| [History conversation](temporal-sessions.md) | `enable_sessions=True` | History coordinates Turns and stores the conversation by default. |
+| [Bounded external reads](temporal-session-data-reads.md) | Register `session_store` or a `session` binding with writes off | Stateless native Agent or sequential Workflow. |
+| [External save-v1](temporal-session-data-writes.md) | Register the data source and enable both `enable_sessions` and `session_writes` | Native Agent or sequential Workflow with one fixed source and namespace. |
+| [Composite tree-v1 / save-v2](temporal-session-trees.md) | Also register `session_topology=CompositeSessionTopology()` | Supported root and member addresses on the orchestration release. |
 
-dev65 [Session data reads](temporal-session-data-reads.md) adds opt-in fixed bounded reads for stateless native/sequence only; external durable Session writes and advanced addressing remain unsupported.
+External stores provide data. The original Workflow History owns admission,
+ordering and recovery. Registering a store alone does not enable durable writes.
 
 ## Control failure diagnostics
 

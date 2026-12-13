@@ -617,8 +617,8 @@ class TemporalRuntime:
             or not default_policy(self.harness)
             or any(k[0] == "decision_policy" for k in self._catalog_objects)
         )
-        self.context = context_builder or ContextAssembler()
-        self.executor = tool_executor or PythonToolExecutor(tools)
+        self.context = ContextAssembler() if context_builder is None else context_builder
+        self.executor = PythonToolExecutor(tools) if tool_executor is None else tool_executor
         self.journal = journal
         self.knowledge = knowledge
         from .temporal_knowledge import KnowledgeRegistration
@@ -703,15 +703,33 @@ class TemporalRuntime:
             or any(role == "artifacts" for role, _, _ in self._catalog_objects)
             else []
         )
+        # Local bindings are Worker-owned, never serialized into History.
+        self._policy_owner = policy
+        self._policy_binding = None if policy is None else _method_binding(policy)
+        self._policy_declared = policy is not None and policy_identity is None
         if policy is None:
             self.policy_identity = {"kind": "allow-all", "version": "1"}
         else:
-            self.policy_identity = detached(policy_identity or getattr(policy, "identity", None))
+            self.policy_identity = detached(
+                getattr(policy, "identity", None) if self._policy_declared else policy_identity
+            )
             if not isinstance(self.policy_identity, dict) or not self.policy_identity:
                 raise ValidationError(
                     "Custom Temporal policies require an explicit policy identity"
                 )
         self._manifest = validate_manifest(self._current_manifest())
+
+    def _authorization_policy(self):
+        from .binding_artifacts import _method_matches
+
+        policy = self._policy_owner
+        if (
+            self.policy is not policy
+            or (policy is not None and not _method_matches(policy, self._policy_binding))
+            or self.policy_identity != self._manifest["policy"]
+        ):
+            raise DefinitionMismatch("Original Temporal authorization policy changed")
+        return policy
 
     def _current_manifest(self):
         if self.deployment_sessions is not self._deployment_sessions_pin:
@@ -1124,6 +1142,11 @@ class TemporalRuntime:
         from .task_controls import _binding
         from .temporal_components import orchestration_identity
 
+        if self._policy_declared and digest(
+            getattr(self._policy_owner, "identity", None)
+        ) != digest(self._manifest["policy"]):
+            raise DefinitionMismatch("Original Temporal authorization identity changed")
+        self._authorization_policy()
         if (
             self._deployment_admission_policy is not self._deployment_admission_policy_pin
             or (
@@ -1210,6 +1233,7 @@ class TemporalRuntime:
                 self.context.check()
                 if self.context.identity != self._manifest["context_builder"]:
                     raise DefinitionMismatch("Selected Artifact Context changed")
+            self._authorization_policy()
             return self.manifest
         if self.artifact_bindings is not self._artifact_bindings_pin or any(
             not _method_matches(getattr(context, name, None), method)
@@ -1380,6 +1404,7 @@ class TemporalRuntime:
         # callable bindings intact. Check after copying the public result too,
         # without evaluating those identity getters again.
         result = self.manifest
+        self._authorization_policy()
         check_capability_bindings()
         if self._workflow_nodes_pin is not None:
             from .temporal_node_registration import registered as registered_nodes
@@ -1422,6 +1447,7 @@ class TemporalRuntime:
         if any(
             current is not original
             for current, original in (
+                (self.policy, self._policy_owner),
                 (self._deployment_admission_policy, self._deployment_admission_policy_pin),
                 (self._deployment_public_execution, self._deployment_public_execution_pin),
                 (self._deployment_execution_owner, self._deployment_execution_owner_pin),
@@ -2169,10 +2195,11 @@ class TemporalRuntime:
         ):
             raise DefinitionMismatch("Tool differs from fixed Temporal manifest")
         tool.validate(envelope.arguments)
-        if self.policy is not None:
-            if not is_sync_callable(self.policy):
+        policy = self._authorization_policy()
+        if policy is not None:
+            if not is_sync_callable(policy):
                 raise ValidationError("Authorization policy must execute synchronously")
-            result = self.policy(context.scope, tool.spec, envelope.arguments)
+            result = policy(context.scope, tool.spec, envelope.arguments)
             if result is not None:
                 _close_lazy(result)
                 raise ValidationError("Synchronous authorization policy must return None")

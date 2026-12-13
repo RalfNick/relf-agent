@@ -35,7 +35,7 @@ from .runtime_config import COMPONENT_KINDS, RuntimeProfile
 from .runtime_lifecycle import BuildContext, RuntimeInstance
 from .storage import SQLiteStore
 from .tools import ToolRegistry
-from .types import ModelResponse, Scope, canonical
+from .types import ModelResponse, canonical, trusted_scope
 
 
 def _completed(value, label):
@@ -1067,9 +1067,7 @@ class RuntimeBuilder:
         return profile.identity
 
     def _prepare(self, profile, db_path, scope):
-        scope = Scope() if scope is None else scope
-        if not isinstance(scope, Scope):
-            raise ValidationError("Runtime scope must be supplied by a trusted host")
+        scope = trusted_scope(scope)
         providers, components, bindings = self._prepare_profile(profile)
         path = str(Path(db_path).resolve())
         return scope, path, providers, components, bindings

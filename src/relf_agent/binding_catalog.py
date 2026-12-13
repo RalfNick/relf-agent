@@ -6,7 +6,7 @@ from dataclasses import asdict
 from .binding_types import BindingSelection, text
 from .errors import AuthorizationDenied, DefinitionMismatch, ValidationError
 from .ports import validate_component_identity
-from .types import Scope, canonical, digest
+from .types import Scope, canonical, digest, trusted_scope
 
 SELECTABLE_ROLES = frozenset(
     {
@@ -133,7 +133,7 @@ class BindingCatalog:
     def __init__(self, *, scope):
         if not isinstance(scope, Scope):
             raise ValidationError("Binding catalog requires trusted Scope")
-        self._scope, self._entries = scope, {}
+        self._scope, self._entries = trusted_scope(scope), {}
         self._model_history_pins = {}
         self._runner_pins = {}
 
