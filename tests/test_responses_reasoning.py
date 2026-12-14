@@ -195,6 +195,15 @@ def test_reasoning_optional_status_is_preserved_without_normalizing_wire_evidenc
     assert result.usage == {"input_tokens": 11, "output_tokens": 7}
 
 
+def test_native_usage_accepts_cache_write_tiers():
+    response = completed()
+    response["usage"]["input_tokens_details"].update(
+        cache_write_tokens=3,
+        cache_write_tokens_details={"ttl_12h_tokens": 1, "ttl_30m_tokens": 2},
+    )
+    assert parse(provider(), response).usage == {"input_tokens": 11, "output_tokens": 7}
+
+
 @pytest.mark.parametrize(
     "changes",
     [{"async": False}, {"caller": None}, {"caller": {"type": "direct"}}, {"namespace": None}],
@@ -442,6 +451,10 @@ def test_explicit_reasoning_rejects_unsupported_generation_parameters(field):
         ("output_tokens", -1),
         ("total_tokens", 20),
         ("input_tokens_details", {"cached_tokens": 12}),
+        (
+            "input_tokens_details",
+            {"cache_write_tokens": 2, "cache_write_tokens_details": {"ttl_12h_tokens": 3}},
+        ),
         ("output_tokens_details", {"reasoning_tokens": 8}),
         ("output_tokens_details", {"reasoning_tokens": False}),
         ("output_tokens_details", {"unknown_tokens": 0}),

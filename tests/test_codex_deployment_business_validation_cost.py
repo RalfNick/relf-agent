@@ -182,6 +182,7 @@ def test_original_execute_false_barriers_still_prevent_business(monkeypatch, met
     runner, owner, calls, _ = business(monkeypatch)
     envelope, _ = setup()
     runner._identity, runner._timeout = {"kind": "fixture"}, 1
+    runner._run_timeout = runner._timeout
     environment = SimpleNamespace(identity={"original": "namespace"})
     inspected = {
         "identity": environment.identity,

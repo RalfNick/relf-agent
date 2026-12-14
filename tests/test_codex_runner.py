@@ -70,6 +70,38 @@ def test_constructor_rejects_nonfinite_or_unbounded_deadline_before_native_io(
     assert list(runner_parts[0].iterdir()) == []
 
 
+def test_explicit_run_deadline_preserves_request_deadline_and_extends_terminal_wait(
+    runner_parts, monkeypatch
+):
+    resource = runner(runner_parts, request_timeout=30, run_timeout=180)
+    assert resource.identity["request_timeout"] == 30
+    assert resource.identity["run_timeout"] == 180
+    for invalid in (True, 29, 301, float("inf")):
+        with pytest.raises(ValidationError):
+            runner(runner_parts, request_timeout=30, run_timeout=invalid)
+
+    class TerminalEvents:
+        count = 0
+
+        async def get(self):
+            self.count += 1
+            if self.count <= 1000:
+                raise TimeoutError
+            return {
+                "method": "turn/completed",
+                "params": {"threadId": "thread", "turn": {"id": "turn", "status": "completed"}},
+            }
+
+    async def noop(*args):
+        return None
+
+    monkeypatch.setattr(resource, "_cancelled_owned", noop)
+    monkeypatch.setattr(resource, "_observe_owned", noop)
+    events = TerminalEvents()
+    asyncio.run(resource._terminal({"events": events}, "thread", "turn"))
+    assert events.count == 1001
+
+
 def test_envelope_or_ordinary_callable_cannot_supply_engine_authority(runner_parts):
     resource = runner(runner_parts)
 

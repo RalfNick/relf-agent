@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#171a18">
+    <title>Relf Workspace</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/app.js" type="module"></script>
+  </head>
+  <body>
+    <div class="workspace">
+      <aside class="sidebar" id="sidebar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">✳</span>
+          <span><strong>Relf</strong><small>Workspace</small></span>
+        </div>
+        <button id="new-chat" class="new-chat" type="button">
+          <span class="plus" aria-hidden="true">+</span> 新建会话
+        </button>
+        <nav class="chat-nav" aria-label="历史会话">
+          <input type="search" id="session-search" aria-label="搜索会话" placeholder="搜索会话或项目">
+          <div class="nav-filters">
+            <select id="session-filter" aria-label="筛选会话">
+              <option value="current">全部会话</option>
+              <option value="busy">进行中</option>
+              <option value="attention">需处理</option>
+              <option value="archived">已归档</option>
+            </select>
+            <select id="project-filter" aria-label="筛选项目" hidden></select>
+          </div>
+          <h2 id="list-title">会话</h2>
+          <ul id="sessions"></ul>
+          <p id="no-sessions" hidden>暂无会话</p>
+        </nav>
+        <div class="runtime">
+          <span class="runtime-icon" aria-hidden="true">›_</span>
+          <div><strong>relf-agent</strong><small id="model-mode">连接中</small></div>
+        </div>
+      </aside>
+      <main>
+        <header class="topbar">
+          <button class="menu-toggle" id="menu-toggle" type="button" aria-label="会话菜单"
+                  aria-controls="sidebar" aria-expanded="false"><span aria-hidden="true">☰</span></button>
+          <div class="breadcrumb"><span>工作台</span><span aria-hidden="true">/</span><strong id="chat-title">新会话</strong></div>
+          <button id="edit-session" class="text-button" type="button" aria-label="会话设置" title="会话设置" hidden>•••</button>
+          <button id="toggle-details" class="text-button" type="button" aria-controls="task-details" aria-expanded="true" hidden>任务详情</button>
+          <div class="connection" role="status"><i aria-hidden="true"></i><span id="connection">连接中</span></div>
+        </header>
+        <div class="scroll-area" id="scroll-area">
+          <section class="welcome" id="welcome" aria-labelledby="welcome-title">
+            <div class="emblem" aria-hidden="true"><span>✳</span></div>
+            <h1 id="welcome-title">今天想和 Agent 做什么？</h1>
+            <p>发起任务，实时跟踪进度，随时回到之前的会话。</p>
+            <div class="suggestions">
+              <button type="button" data-prompt="请记住这个代号：北极星。">
+                <span class="suggestion-icon" aria-hidden="true">⌁</span>
+                <span><strong>试试多轮对话</strong><small>先告诉 Agent 一个代号</small></span>
+                <span class="suggestion-arrow" aria-hidden="true">↗</span>
+              </button>
+              <button type="button" data-prompt="请用三句话解释什么是流式回复。">
+                <span class="suggestion-icon" aria-hidden="true">≋</span>
+                <span><strong>试试实时进度</strong><small>发起任务并观察回复</small></span>
+                <span class="suggestion-arrow" aria-hidden="true">↗</span>
+              </button>
+            </div>
+          </section>
+          <section class="transcript" id="transcript" aria-label="对话记录" hidden></section>
+        </div>
+        <footer class="composer-area">
+          <div id="history-banner" hidden>
+            <span id="history-text"></span>
+            <button id="unarchive" class="text-button" type="button">恢复会话</button>
+          </div>
+          <p class="notice" id="notice" role="alert" hidden></p>
+          <form class="composer" id="composer">
+            <textarea id="prompt" aria-label="消息" placeholder="给 Agent 发消息…" rows="2" maxlength="8000"></textarea>
+            <div class="repository-fields" id="repository-fields" hidden>
+              <label>仓库<select id="repository" aria-label="仓库"></select></label>
+              <label>测试命令<input id="test-command" aria-label="测试命令" value="python -m pytest -q" maxlength="1000" spellcheck="false"></label>
+            </div>
+            <div id="reuse-choice" hidden>
+              <label><input type="checkbox" id="reuse-worktree"> 继续修改上轮 worktree</label>
+              <button type="button" class="text-button" id="draft-repair" hidden>起草修复请求</button>
+              <span id="repair-limit" hidden>连续两轮修复仍未通过，请人工复核测试日志。</span>
+            </div>
+            <div class="composer-tools">
+              <span class="keyboard-hint"><kbd>Enter</kbd> 发送 <span>·</span> <kbd>Shift + Enter</kbd> 换行</span>
+              <select class="execution-mode" id="execution-mode" aria-label="执行模式">
+                <option value="single">单 Agent</option>
+                <option value="team">多 Agent 规划执行</option>
+                <option value="mixed">Coding + 文档示例</option>
+                <option value="native" hidden disabled>原生 Codex · 真实仓库</option>
+                <option value="repository" hidden disabled>原生 Codex · 仓库任务</option>
+              </select>
+              <button type="button" class="stop" id="stop" hidden>
+                <span aria-hidden="true"></span> 停止
+              </button>
+              <button type="submit" class="send" id="send" aria-label="发送消息" disabled>↑</button>
+            </div>
+          </form>
+        </footer>
+      </main>
+      <aside id="task-details" aria-label="任务详情" hidden>
+        <div class="details-header">
+          <h2>任务详情</h2>
+          <button id="close-details" type="button" class="text-button" aria-label="收起任务详情">×</button>
+        </div>
+        <div class="reply" id="details-content"></div>
+      </aside>
+    </div>
+    <dialog id="session-dialog" aria-labelledby="settings-title">
+      <form id="session-form">
+        <h2 id="settings-title">会话设置</h2>
+        <label for="custom-title">会话名称</label>
+        <input id="custom-title" required maxlength="80" autocomplete="off">
+        <p id="edit-hint"></p>
+        <div class="dialog-actions">
+          <button type="button" id="archive" class="text-button">归档会话</button>
+          <button type="button" id="dismiss" class="text-button">取消</button>
+          <button type="submit" class="save-title">保存名称</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

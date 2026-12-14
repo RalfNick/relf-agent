@@ -3,6 +3,7 @@
 import copy
 import inspect
 from dataclasses import FrozenInstanceError
+from pathlib import Path
 
 from .codex_auth_transport import CodexAuthenticatedTransport
 from .codex_connected_environment import ConnectedDockerCodingEnvironment
@@ -16,6 +17,7 @@ from .codex_model_connection import CodexModelConnection
 from .codex_runner import CodexCodingRunner, RunnerUnavailable
 from .component_fingerprint import _code, executable_digest
 from .errors import DefinitionMismatch, ValidationError
+from .ports import validate_component_identity
 from .task_controls import _binding
 from .types import canonical, digest
 
@@ -136,7 +138,16 @@ def connection_implementation():
         )
     result["runner"] = {
         name: executable_digest(getattr(ConnectedCodexCodingRunner, name))
-        for name in ("__init__", "_make_transport", "_environment", "_preflight", "_check_root")
+        for name in (
+            "__init__",
+            "_make_transport",
+            "_environment",
+            "_preflight",
+            "_check_root",
+            "_workspace_registration",
+            "_stage_workspace",
+            "_workspace_artifacts",
+        )
     }
     result["runner"]["identity"] = executable_digest(ConnectedCodexCodingRunner.identity.fget)
     result["inventory"] = {
@@ -152,7 +163,7 @@ def connection_implementation():
 class ConnectedCodexCodingRunner(CodexCodingRunner):
     """One connection, lazy borrowed source, and the original execution authority."""
 
-    def __init__(self, root, *, connection, credential_source=None, **kwargs):
+    def __init__(self, root, *, connection, credential_source=None, workspace=None, **kwargs):
         if type(connection) is not CodexModelConnection:
             raise ValidationError("Connected Coding requires an explicit model connection")
         source = EnvironmentCodingCredentials() if credential_source is None else credential_source
@@ -175,6 +186,10 @@ class ConnectedCodexCodingRunner(CodexCodingRunner):
             )
         )
         self._profile = ConnectedCodexCodingProfile(connection)
+        self._workspace = workspace
+        self._workspace_pin = self._workspace_registration()
+        if workspace is not None:
+            self._identity["workspace_adapter"] = copy.deepcopy(self._workspace_pin[0])
         self._identity.update(
             {
                 "version": "2",
@@ -201,6 +216,11 @@ class ConnectedCodexCodingRunner(CodexCodingRunner):
 
     def _check_root(self):
         CodexCodingRunner._check_root(self)
+        if (
+            self._workspace_registration() != self._workspace_pin
+            or self._identity.get("workspace_adapter") != self._workspace_pin[0]
+        ):
+            raise DefinitionMismatch("Connected Coding workspace adapter changed")
         if (
             type(self) is not ConnectedCodexCodingRunner
             or tuple(
@@ -232,6 +252,34 @@ class ConnectedCodexCodingRunner(CodexCodingRunner):
             or canonical(self._profile._expected_config) != canonical(expected._expected_config)
         ):
             raise DefinitionMismatch("Connected Coding profile changed")
+
+    def _workspace_registration(self):
+        if self._workspace is None:
+            return None, ()
+        methods = ("stage", "collect")
+        identity = validate_component_identity(
+            self._workspace, methods, label="Coding workspace adapter"
+        )
+        return identity, tuple(_binding(getattr(self._workspace, name)) for name in methods)
+
+    async def _stage_workspace(self, owner):
+        self._check_root()
+        if self._workspace is not None:
+            await self._workspace.stage(
+                Path(owner["environment"].identity["root"]["path"]) / "workspace",
+                owner["envelope"].arguments["task"],
+            )
+
+    async def _workspace_artifacts(self, owner):
+        self._check_root()
+        if self._workspace is None:
+            return await CodexCodingRunner._workspace_artifacts(self, owner)
+        if not owner["stop"]["fenced"]:
+            raise RunnerUnavailable("workspace collection requires a stopped container")
+        return await self._workspace.collect(
+            Path(owner["environment"].identity["root"]["path"]) / "workspace",
+            owner["envelope"].arguments["task"],
+        )
 
     def _environment(self, envelope, *, create):
         self._check_root()

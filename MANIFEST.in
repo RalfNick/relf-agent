@@ -13,6 +13,9 @@ include tools/check_alpha8_publication.py tools/release_gate_manifest.alpha8.jso
 include tools/release_gate_manifest.json tools/release_gate_manifest.alpha1.json tools/release_gate_manifest.alpha2-original.json tools/release_gate_requirements.lock
 recursive-include architecture *.md
 recursive-include docs *.md
+include apps/web/*.py apps/web/*.md
+include apps/web/static/*.html apps/web/static/*.css apps/web/static/*.js
+include apps/web/tests/*.js
 recursive-include examples *.py
 recursive-include examples *.md
 include examples/local_documents/pyproject.toml examples/local_documents/assistant.example.toml

@@ -104,6 +104,7 @@ asyncio.run(main())
 | 你想做什么 | 从这里开始 |
 | --- | --- |
 | 理解 Run、Action、Session 和恢复 | [核心概念](https://github.com/RalfNick/relf-agent/blob/main/docs/concepts.md)、[恢复指南](https://github.com/RalfNick/relf-agent/blob/main/docs/recovery-guide.md) |
+| 在浏览器运行仓库任务、发布 Draft PR 和查看 CI | [Relf Workspace 启动与配置](https://github.com/RalfNick/relf-agent/blob/main/apps/web/README.md) |
 | 在同一应用中逐步加入能力 | [连续工单教程](https://github.com/RalfNick/relf-agent/blob/main/docs/support-journey.md) |
 | 接入模型与自己的工具 | [SDK 指南](https://github.com/RalfNick/relf-agent/blob/main/docs/sdk-model-tools.md)、[模型适配](https://github.com/RalfNick/relf-agent/blob/main/docs/model-adapters.md)、[MCP 工具](https://github.com/RalfNick/relf-agent/blob/main/docs/managed-tools.md) |
 | 配置多轮会话、记忆与知识问答 | [Session](https://github.com/RalfNick/relf-agent/blob/main/docs/session-api.md)、[记忆与 RAG](https://github.com/RalfNick/relf-agent/blob/main/docs/recall-and-rag.md)、[推荐 Harness](https://github.com/RalfNick/relf-agent/blob/main/docs/recommended-harness.md) |
