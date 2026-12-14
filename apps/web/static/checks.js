@@ -23,9 +23,29 @@ function diagnosisPanel(info, element) {
     (preview ? " · 合并预览 " + info.check_sha.slice(0, 12) : "");
   section.append(element("p", "ci-status", ref));
   if (info.failed_steps.length) section.append(element("p", "", "先检查失败步骤 " + info.failed_steps.join("、") + "。"));
+  if (info.pytest_summary) {
+    const summary = element("div", "ci-pytest");
+    const title = "最近一次失败的 pytest 结果";
+    summary.setAttribute("role", "group");
+    summary.setAttribute("aria-label", title);
+    summary.append(element("span", "", title));
+    const results = {failed:"失败", errors:"错误", passed:"通过", skipped:"跳过", xfailed:"预期失败", xpassed:"意外通过", warnings:"警告", rerun:"重跑", deselected:"未选中"};
+    for (const [key, label] of Object.entries(results)) {
+      const value = info.pytest_summary[key];
+      if (!Number.isSafeInteger(value) || value < 0) continue;
+      const count = element("span", "ci-badge", value + " " + label);
+      if (key === "failed" || key === "errors") count.dataset.tone = "fail";
+      if (key === "passed") count.dataset.tone = "pass";
+      summary.append(count);
+    }
+    section.append(summary);
+  }
   if (info.failed_tests.length) {
     section.append(element("p", "", "在相同环境和提交上单独复现以下用例，包含各参数组合。"));
     for (const test of info.failed_tests) section.append(element("code", "", test));
+    if (info.more_failed_tests) {
+      section.append(element("p", "ci-status", "仅列出前 " + info.failed_tests.length + " 个不同用例。其余用例请查看完整日志。"));
+    }
     section.append(element("p", "", "修复后重跑对应作业。若单独执行通过，再核对测试顺序和并发条件。"));
   } else {
     section.append(element("p", "", "未识别到具体的 pytest 用例，请结合步骤、注释和完整日志定位失败原因。"));

@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from .publication import PublicationError
-from .repository import failure_hints
+from .pytest_output import ANSI, PytestFailures
 
 SHA = re.compile(r"[0-9a-f]{40}")
 LOG_TAIL = 64 * 1024
@@ -55,10 +55,10 @@ def state(item):
     )
 
 
-def action_log(repo, job_id, headers, *, client=None):
+def action_log(repo, job_id, headers, failures=None, *, client=None):
     if client is None:
         with httpx.Client(timeout=12, follow_redirects=False) as owned:
-            return action_log(repo, job_id, headers, client=owned)
+            return action_log(repo, job_id, headers, failures, client=owned)
     url = f"https://api.github.com/repos/{repo}/actions/jobs/{job_id}/logs"
     tail = bytearray()
     received = 0
@@ -76,14 +76,21 @@ def action_log(repo, job_id, headers, *, client=None):
                     raise PublicationError("check_log_unavailable")
                 deadline = time.monotonic() + 20
                 for chunk in response.iter_bytes(chunk_size=16384):
+                    if received + len(chunk) >= LOG_LIMIT:
+                        chunk = chunk[: LOG_LIMIT - received]
+                        limited = True
                     received += len(chunk)
+                    if failures is not None:
+                        failures.feed(chunk)
                     tail.extend(chunk)
                     if len(tail) > LOG_TAIL:
                         del tail[:-LOG_TAIL]
-                    if received >= LOG_LIMIT or time.monotonic() > deadline:
+                    if limited or time.monotonic() > deadline:
                         limited = True
                         break
-                text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", tail.decode(errors="replace"))
+                if failures is not None:
+                    failures.finish(limited)
+                text = ANSI.sub("", tail.decode(errors="replace"))
                 return {"text": text, "truncated": limited or received > LOG_TAIL}
     except httpx.HTTPError as error:
         raise PublicationError("check_log_unavailable") from error
@@ -247,6 +254,12 @@ class PullRequestChecks:
                 ]
             except PublicationError:
                 result["warnings"].append("check_annotations_unavailable")
+        failures = None
+        if (
+            check["state"] in {"failure", "error", "timed_out", "startup_failure"}
+            and not snapshot["stale"]
+        ):
+            failures = PytestFailures()
         if check["action"]:
             try:
                 job_id = check["action"]["job"]
@@ -264,14 +277,13 @@ class PullRequestChecks:
                     for step in job.get("steps") or []
                 ]
                 if check["state"] in TERMINAL and check["state"] != "skipped":
-                    result["log"] = action_log(self.repo, job_id, self.github.headers)
+                    result["log"] = action_log(self.repo, job_id, self.github.headers, failures)
             except PublicationError:
                 result["warnings"].append("check_log_unavailable")
-        if (
-            check["state"] in {"failure", "error", "timed_out", "startup_failure"}
-            and not snapshot["stale"]
-        ):
-            log = result["log"] or {}
+                # A failed stream may already have delivered some unverified lines.
+                if failures is not None:
+                    failures = PytestFailures()
+        if failures is not None:
             result["diagnosis"] = {
                 "pr": self.number,
                 "head": snapshot["pr"]["sha"],
@@ -282,7 +294,11 @@ class PullRequestChecks:
                     for step in result["steps"]
                     if step["state"] in {"failure", "error", "timed_out"}
                 ],
-                "failed_tests": failure_hints(log.get("text", "")),
-                "truncated": bool(log.get("truncated")),
+                "failed_tests": failures.tests,
+                "truncated": failures.truncated,
             }
+            if failures.more_tests:
+                result["diagnosis"]["more_failed_tests"] = True
+            if failures.summary:
+                result["diagnosis"]["pytest_summary"] = failures.summary
         return result

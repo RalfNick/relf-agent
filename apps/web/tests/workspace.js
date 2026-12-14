@@ -6,6 +6,8 @@ async page => {
   const first = "后台草稿验收 " + Date.now();
   const renamed = "架构回归 " + Date.now();
   const draft = "一段未发送的文字";
+  await page.setViewportSize({width:1280, height:820});
+  await page.goto(page.url().split("?")[0]);
   await input.fill(first);
   await button("发送消息").click();
   await page.locator("#sessions button").filter({hasText: first}).waitFor();

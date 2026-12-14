@@ -450,6 +450,8 @@ main {
 .ci-diagnosis { background: #212a24; margin: 10px 0; padding: 12px; border-radius: 9px; font-size: 13px; line-height: 1.65; }
 .ci-diagnosis h4 { color: var(--accent); margin: 0; }
 .ci-diagnosis p { margin: 5px 0 0; }
+.ci-pytest { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin: 8px 0; }
+.ci-pytest .ci-badge { font-size: 12px; font-variant-numeric: tabular-nums; }
 .ci-diagnosis code { display: block; color: #d9edcb; overflow-wrap: anywhere; margin: 6px 0; font-size: 12px; }
 #reuse-choice { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--accent); font-size: 13px; margin: 4px 0 10px; }
 #reuse-choice label { display: flex; align-items: center; gap: 5px; }

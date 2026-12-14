@@ -4,7 +4,6 @@ import asyncio
 import io
 import json
 import os
-import re
 import tarfile
 from contextlib import asynccontextmanager, closing, suppress
 from pathlib import Path
@@ -32,7 +31,8 @@ from relf_agent.errors import ValidationError
 from relf_agent.runner_journal import RunnerJournal
 
 from ._compat import preserve_executor_module
-from .worktree import PATCH, Repository, WorkspaceTasks, finish_file_operation, git, source_path
+from .pytest_output import PytestFailures
+from .worktree import PATCH, Repository, WorkspaceTasks, finish_file_operation, git
 
 TOOL = "web-repository-coding"
 ARTIFACTS = {
@@ -44,16 +44,12 @@ ARTIFACTS = {
 
 def failure_hints(log):
     """Extract a few test identifiers. Never copy raw output or parameter values."""
-    hints = []
-    for line in re.sub(r"\x1b\[[0-9;]*m", "", log).splitlines():
-        line = re.sub(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ", "", line)
-        match = re.match(r"^(?:FAILED|ERROR) ((?:[\w-]+/)*[\w-]+\.py(?:::\w+)*)(?=\[|\s|$)", line)
-        if match and len(match[1]) <= 200 and source_path(match[1].split("::")[0]):
-            if match[1] not in hints:
-                hints.append(match[1])
-            if len(hints) == 8:
-                break
-    return hints
+    failures = PytestFailures()
+    for line in log.splitlines():
+        failures.read_line(line)
+        if failures.more_tests:
+            break
+    return failures.tests
 
 
 class RepositoryAdapter:

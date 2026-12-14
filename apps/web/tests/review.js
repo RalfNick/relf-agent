@@ -26,7 +26,7 @@ async page => {
       return route.fulfill({json:{review_id:"r", target:{repository:repo,head:"work",base:"main"}, files:["parser.py","test.py"], state:"review",body:"测试未通过"}});
     }
     if (path.endsWith("/checks")) return route.fulfill({json:{pr,checks,checked_at:1700000000}});
-    if (path.endsWith("/run-3")) return route.fulfill({json:{check:checks[2],steps:[{number:2,name:"pytest",state:"failure"}],annotations:[],warnings:[],log:{text:"AssertionError: BOM"},diagnosis:{pr:7,head:pr.sha,check_sha:pr.sha,check_id:"run-3",failed_steps:[2],failed_tests:["tests/test_encoding.py::test_bom"],truncated:true}}});
+    if (path.endsWith("/run-3")) return route.fulfill({json:{check:checks[2],steps:[{number:2,name:"pytest",state:"failure"}],annotations:[],warnings:[],log:{text:"AssertionError: BOM"},diagnosis:{pr:7,head:pr.sha,check_sha:pr.sha,check_id:"run-3",failed_steps:[2],pytest_summary:{failed:132,passed:391,errors:3},more_failed_tests:true,failed_tests:["tests/test_encoding.py::test_bom"],truncated:true}}});
     return route.abort();
   };
   await page.setViewportSize({width:1400,height:900});
@@ -59,9 +59,13 @@ async page => {
     const plan = page.getByRole("region", {name:"排查建议"});
     check((await page.locator(".ci-steps").innerText()).includes("2. pytest · 失败"), "Cannot identify the failed step by number");
     if (!(await plan.innerText({timeout:3000})).includes("tests/test_encoding.py::test_bom") || !(await plan.innerText()).includes(pr.sha.slice(0,12))) throw new Error("Missing CI failure evidence");
+    const summary = plan.getByLabel("最近一次失败的 pytest 结果");
+    check((await summary.innerText({timeout:3000})).includes("132 失败"), "Missing pytest failure count");
+    check((await plan.innerText()).includes("仅列出前"), "Missing identifier limit");
     turn.publication_status = {pr};
     await page.reload();
     await page.getByText("AssertionError: BOM").waitFor();
+    check((await summary.innerText({timeout:3000})).includes("3 错误"), "Missing pytest summary after refresh");
     await page.setViewportSize({width:390,height:844});
     check(await page.evaluate(() => document.body.scrollWidth <= innerWidth), "Review page overflows");
     return "Diff, Markdown, publication guard, CI filter, logs and mobile layout passed";
