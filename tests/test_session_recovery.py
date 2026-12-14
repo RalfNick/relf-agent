@@ -7,19 +7,9 @@ import pytest
 
 import relf_agent as r
 
-from .helpers import ScriptedProvider
+from .helpers import ScriptedProvider, wait_for_completed_turn
 from .test_agent_runtime import engine
 from .test_agent_sessions import api
-
-
-async def wait_for_completed_turn(session, run):
-    # The terminal snapshot can precede hosted drive exit. Both observations
-    # must fit the original deadline before testing durable admission evidence.
-    async with asyncio.timeout(1):
-        completed = await run.wait(wait_timeout=1, terminal_only=True)
-        assert completed.snapshot.state == "succeeded", completed
-        while (await session.status()).busy:  # noqa: ASYNC110 -- no Session idle event
-            await asyncio.sleep(0.01)
 
 
 def test_approval_busy_rejection_is_durable_and_replayed_after_restart(tmp_path):
@@ -66,7 +56,7 @@ def test_approval_busy_rejection_is_durable_and_replayed_after_restart(tmp_path)
             assert rejection.value.receipt == busy
             original = runtime.attach(run_ref)
             await original.approve(action["action_id"], action["digest"], command_id="approve")
-            await wait_for_completed_turn(session, original)
+            await wait_for_completed_turn(session, original, wait_timeout=1)
             # Replaying a rejected command stays busy even after the lane is idle.
             with pytest.raises(r.SessionBusy) as rejection:
                 await session.submit("next", command_id="busy")
@@ -196,7 +186,7 @@ def test_existing_legacy_approval_and_required_save_evidence_hold_lane(tmp_path)
             assert recovered.snapshot.state == "succeeded", recovered
             raw.providers["default"] = ScriptedProvider([r.ModelResponse(output="new")])
             turn = await session.submit("new", command_id="turn")
-            await wait_for_completed_turn(session, turn)
+            await wait_for_completed_turn(session, turn, wait_timeout=1)
             address = session.ref.key.storage_key
             dirty = raw.store.conn.execute(
                 "UPDATE memory_session_index_state SET dirty=1 WHERE session=?", (address,)
