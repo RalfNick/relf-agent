@@ -452,8 +452,11 @@ def test_temporal_trace_header_survives_worker_replacement_and_replay(team):
                 headers = history.events[
                     0
                 ].workflow_execution_started_event_attributes.header.fields
+                # Some SDKs also set the random trace ID flag on a sampled span.
+                assert submitted.context.trace_flags.sampled
                 expected = (
-                    f"00-{submitted.context.trace_id:032x}-{submitted.context.span_id:016x}-01"
+                    f"00-{submitted.context.trace_id:032x}-{submitted.context.span_id:016x}-"
+                    f"{int(submitted.context.trace_flags):02x}"
                 )
                 assert headers["relf.traceparent"].data == expected.encode("ascii")
                 await r.replay_temporal_history(history, namespace=client.namespace)
