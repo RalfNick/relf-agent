@@ -5,7 +5,7 @@ from dataclasses import asdict
 from .dag_planning import DAGProposal, PlanningConclusion
 from .errors import RalfError, ValidationError
 from .orchestration_types import TeamRequest, TeamSelection
-from .planning import PlanningRequest, PlanProposal, Verification
+from .planning import CompleteVerifier, PlanningRequest, PlanProposal, Verification
 from .temporal_parent_state import child_run_id
 from .temporal_state import detached, validate_request
 from .types import RunSnapshot, Scope, digest
@@ -33,7 +33,16 @@ async def select(runtime, value):
     definition, kind = value["definition"], value["kind"]
     if kind == "team":
         request = TeamRequest(
-            value["input"], definition["members"], value["results"], definition["strategy_config"]
+            value["input"],
+            definition.get("member_order", definition["members"])
+            if "turns" in value
+            else definition["members"],
+            value["results"],
+            definition["strategy_config"],
+            completed_calls=value.get("completed_calls"),
+            state=value.get("team_state"),
+            turns=value.get("turns"),
+            max_steps=definition.get("max_steps"),
         )
         result = runtime.teams[definition["strategy"]].select(request)
         if not isinstance(result, TeamSelection):
@@ -53,7 +62,12 @@ async def select(runtime, value):
                 _close_lazy(result)
                 raise ValidationError("Planner must return a completed typed proposal")
         elif kind == "verify":
-            result = runtime.verifiers[definition["verifier"]].verify(request)
+            verifier = runtime.verifiers[definition["verifier"]]
+            result = (
+                Verification("succeeded", value["dag_result"])
+                if type(verifier) is CompleteVerifier and "dag_result" in value
+                else verifier.verify(request)
+            )
             if not isinstance(result, Verification):
                 from .temporal_activities import _close_lazy
 

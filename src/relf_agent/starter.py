@@ -14,6 +14,7 @@ from .dag_starter import DAG_FILES, NESTED_FILES
 from .errors import ValidationError
 from .hybrid_starter import hybrid_files
 from .ingestion_starter import ingestion_files
+from .interactive_starter import INTERACTIVE_FILES
 from .mcp_starter import MCP_FILES
 from .memory_starter import MEMORY_FILES
 from .model_check_starter import MODEL_CHECK_FILES
@@ -41,6 +42,7 @@ import hashlib
 import inspect
 import json
 import sqlite3
+from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
 
@@ -60,14 +62,14 @@ class ChangeService:
 
     def __init__(self, path):
         self.path = str(Path(path).resolve())
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS effects "
                 "(effect_key TEXT PRIMARY KEY, ticket TEXT NOT NULL, result TEXT NOT NULL)"
             )
 
     def apply(self, arguments, effect_key):
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
             existing = connection.execute(
                 "SELECT result FROM effects WHERE effect_key=?", (effect_key,)
@@ -87,14 +89,14 @@ class ChangeService:
             return result
 
     def lookup(self, effect_key):
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection:
             row = connection.execute(
                 "SELECT result FROM effects WHERE effect_key=?", (effect_key,)
             ).fetchone()
             return json.loads(row[0]) if row else None
 
     def verify(self, ticket):
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection:
             row = connection.execute(
                 "SELECT result FROM effects WHERE ticket=? ORDER BY rowid DESC LIMIT 1",
                 (ticket,),
@@ -883,6 +885,7 @@ def create_starter(destination, *, template="oncall") -> StarterProject:
         "observable",
         "sessions",
         "user-input",
+        "interactive",
         "adapter-contracts",
         "session-contracts",
         "facts-contracts",
@@ -890,7 +893,7 @@ def create_starter(destination, *, template="oncall") -> StarterProject:
         "memory-index",
     ):
         raise ValidationError(
-            "Starter template must be oncall, rag, config, model, graph, mcp, cli, parallel, async, plan, team, dag, nested, a2a, temporal, ingest, hybrid, context, memory, model-check, observable, sessions, user-input, adapter-contracts, session-contracts, facts-contracts, model-contracts or memory-index"
+            "Starter template must be oncall, rag, config, model, graph, mcp, cli, parallel, async, plan, team, dag, nested, a2a, temporal, ingest, hybrid, context, memory, model-check, observable, sessions, user-input, interactive, adapter-contracts, session-contracts, facts-contracts, model-contracts or memory-index"
         )
     files = {
         "oncall": _FILES,
@@ -916,6 +919,7 @@ def create_starter(destination, *, template="oncall") -> StarterProject:
         "observable": OBSERVABLE_FILES,
         "sessions": SESSIONS_FILES,
         "user-input": USER_INPUT_FILES,
+        "interactive": INTERACTIVE_FILES,
         "adapter-contracts": None,
         "session-contracts": None,
         "facts-contracts": None,

@@ -8,6 +8,7 @@ from dataclasses import asdict
 from pathlib import Path
 from types import MappingProxyType
 
+from .anthropic_thinking import AnthropicThinkingProvider
 from .context import ContextAssembler
 from .deepseek_thinking import DeepSeekThinkingProvider
 from .engine import LocalEngine
@@ -43,6 +44,30 @@ def _completed(value, label):
             value.close()
         raise ValidationError(f"{label} must finish synchronously")
     return value
+
+
+def _prepare_bundle(registry, kind, components, build, label):
+    prepared = [registry.prepare(kind, component) for component in components]
+
+    if any(is_async_callable(factory) for factory, _ in prepared):
+
+        async def construct(options, context):
+            values = []
+            for factory, config in prepared:
+                value = factory(config, context)
+                if is_async_callable(factory):
+                    value = await value
+                values.append(_completed(value, label))
+            return build(values)
+
+    else:
+
+        def construct(options, context):
+            return build(
+                [_completed(factory(config, context), label) for factory, config in prepared]
+            )
+
+    return construct, {}
 
 
 def _close_complete(value, label):
@@ -107,6 +132,8 @@ def _model_options(config, provider_type, key_env):
     }
     if provider_type in {OpenAIChatProvider, GeminiProvider, GeminiFunctionProvider}:
         allowed.add("seed")
+    if provider_type in {GeminiProvider, GeminiFunctionProvider}:
+        allowed.add("output_schema")
     if provider_type is OpenAIChatProvider:
         allowed.add("token_parameter")
     if provider_type in {
@@ -122,8 +149,11 @@ def _model_options(config, provider_type, key_env):
     if provider_type is OpenAIResponsesReasoningProvider:
         allowed.difference_update({"temperature", "top_p"})
         allowed.update({"reasoning_context", "reasoning_summary", "reasoning_mode"})
-    if provider_type is AnthropicProvider:
-        allowed.add("api_version")
+    if provider_type in {AnthropicProvider, AnthropicThinkingProvider}:
+        allowed.update({"api_version", "output_schema"})
+    if provider_type is AnthropicThinkingProvider:
+        allowed.difference_update({"temperature", "top_p", "stop"})
+        allowed.add("reasoning_effort")
     if provider_type is DeepSeekThinkingProvider:
         allowed.discard("temperature")
         allowed.update({"reasoning_effort", "json_mode"})
@@ -138,9 +168,11 @@ def _model_options(config, provider_type, key_env):
     options = {key: value for key, value in config.items() if key != "api_key_env"}
     if "capabilities" in options:
         values = options["capabilities"]
-        if not isinstance(values, dict) or set(values) - {"text", "tools", "streaming"}:
+        if not isinstance(values, dict) or set(values) - {"text", "tools", "streaming", "images"}:
             raise ValidationError("Invalid model capability configuration")
-        options["capabilities"] = ModelCapabilities(**{**asdict(provider_type.supported), **values})
+        options["capabilities"] = ModelCapabilities(
+            **{**asdict(provider_type.default_capabilities()), **values}
+        )
     provider_type(api_key="configuration-validation", **options)
     return name, options
 
@@ -266,9 +298,20 @@ def validate_session_history_declarations(profile, *, source_available=False):
 
 def validate_continuation_declarations(profile, *, enabled):
     """Validate explicit native continuation adapters before constructing resources."""
+
+    def requires_continuation(declaration):
+        while declaration["adapter"] == "streamed":
+            from .streamed_provider import streamed_provider_config
+
+            declaration, _ = streamed_provider_config(declaration)
+        return declaration["adapter"] in {
+            "gemini-functions",
+            "deepseek-thinking",
+            "openai-responses-reasoning",
+        }
+
     if not enabled and any(
-        declaration["adapter"]
-        in {"gemini-functions", "deepseek-thinking", "openai-responses-reasoning"}
+        requires_continuation(declaration)
         for declaration in [
             *profile.providers.values(),
             *(
@@ -300,6 +343,7 @@ class ComponentRegistry:
             ("deepseek-chat", DeepSeekChatProvider, "DEEPSEEK_API_KEY"),
             ("deepseek-thinking", DeepSeekThinkingProvider, "DEEPSEEK_API_KEY"),
             ("anthropic-messages", AnthropicProvider, "ANTHROPIC_API_KEY"),
+            ("anthropic-thinking", AnthropicThinkingProvider, "ANTHROPIC_API_KEY"),
             ("gemini-content", GeminiProvider, "GEMINI_API_KEY"),
             ("gemini-functions", GeminiFunctionProvider, "GEMINI_API_KEY"),
         ]:
@@ -337,6 +381,46 @@ class ComponentRegistry:
         )
         self.register(
             "harness", "native", lambda c, ctx: NativeHarness(), validator=lambda c: _fields(c, {})
+        )
+        from .tool_selection import (
+            FollowUpToolSelectionHarness,
+            LexicalToolSelectionHarness,
+            TaskToolSelectionHarness,
+        )
+
+        def lexical_tools(config):
+            _fields(config, {"max_tools", "always_include"})
+            return LexicalToolSelectionHarness(**config)
+
+        self.register(
+            "harness",
+            "lexical-tools",
+            lambda c, ctx: lexical_tools(c),
+            validator=lambda c: lexical_tools(c) and None,
+        )
+
+        def task_tools(config):
+            _fields(config, {"max_tools", "always_include"})
+            return TaskToolSelectionHarness(**config)
+
+        self.register(
+            "harness",
+            "task-tools",
+            lambda c, ctx: task_tools(c),
+            validator=lambda c: task_tools(c) and None,
+        )
+
+        def followup_tools(config):
+            _fields(config, {"max_tools", "always_include", "followups"})
+            if "followups" not in config:
+                raise ValidationError("followup-tools requires followups")
+            return FollowUpToolSelectionHarness(**config)
+
+        self.register(
+            "harness",
+            "followup-tools",
+            lambda c, ctx: followup_tools(c),
+            validator=lambda c: followup_tools(c) and None,
         )
         self.register(
             "model_continuation",
@@ -454,6 +538,7 @@ class ComponentRegistry:
             lambda c, ctx: {"identity": IdentityTransform()},
             validator=lambda c: _fields(c, {}),
         )
+        from .agent_tool_team import AgentToolTeam
         from .dag_planning import ModelDAGPlanner, RuleDAGPlanner
         from .planning import CompleteVerifier, ModelPlanner, RulePlanner
         from .remote_factories import (
@@ -463,7 +548,9 @@ class ComponentRegistry:
             postgres_memory,
             redis_memory,
         )
-        from .teams import RouterTeam, SequentialTeam, SupervisorTeam
+        from .team_handoff import HandoffTeam
+        from .team_model_selector import ModelSelectorTeam
+        from .teams import ReducerTeam, RoundRobinTeam, RouterTeam, SequentialTeam, SupervisorTeam
 
         self.register(
             "planners",
@@ -511,7 +598,26 @@ class ComponentRegistry:
             "dag-model",
             lambda c, ctx: {"dag-model": ModelDAGPlanner(**c)},
             validator=lambda c: (
-                (_fields(c, {"provider", "instructions", "version"}) or ModelDAGPlanner(**c))
+                (
+                    _fields(
+                        c,
+                        {
+                            "provider",
+                            "instructions",
+                            "version",
+                            "state_updates",
+                            "success_quorum",
+                            "failure_routes",
+                            "compensation",
+                            "array_bindings",
+                            "node_input_schemas",
+                            "compound_conditions",
+                            "comparison_conditions",
+                            "membership_conditions",
+                        },
+                    )
+                    or ModelDAGPlanner(**c)
+                )
                 and None
             ),
         )
@@ -523,6 +629,36 @@ class ComponentRegistry:
                 "router": RouterTeam(),
                 "supervisor": SupervisorTeam(),
             },
+            validator=lambda c: _fields(c, {}),
+        )
+        self.register(
+            "team_strategies",
+            "handoff",
+            lambda c, ctx: {"handoff": HandoffTeam()},
+            validator=lambda c: _fields(c, {}),
+        )
+        self.register(
+            "team_strategies",
+            "state-reducer",
+            lambda c, ctx: {"state-reducer": ReducerTeam()},
+            validator=lambda c: _fields(c, {}),
+        )
+        self.register(
+            "team_strategies",
+            "round-robin",
+            lambda c, ctx: {"round-robin": RoundRobinTeam()},
+            validator=lambda c: _fields(c, {}),
+        )
+        self.register(
+            "team_strategies",
+            "model-selector",
+            lambda c, ctx: {"model-selector": ModelSelectorTeam()},
+            validator=lambda c: _fields(c, {}),
+        )
+        self.register(
+            "team_strategies",
+            "agent-tools",
+            lambda c, ctx: {"agent-tools": AgentToolTeam()},
             validator=lambda c: _fields(c, {}),
         )
         for kind in ("session_store", "memory_store"):
@@ -546,6 +682,7 @@ class ComponentRegistry:
 
         from .knowledge_factories import (
             hybrid_config,
+            postgres_pgvector_hybrid,
             postgres_qdrant_hybrid,
             sqlite_hybrid,
             sqlite_hybrid_http,
@@ -569,6 +706,12 @@ class ComponentRegistry:
             "postgres-qdrant-hybrid",
             postgres_qdrant_hybrid,
             validator=lambda c: hybrid_config(c, remote=True),
+        )
+        self.register_async(
+            "knowledge",
+            "postgres-pgvector-hybrid",
+            postgres_pgvector_hybrid,
+            validator=lambda c: hybrid_config(c, remote=True, pgvector=True),
         )
 
         from .middleware_factories import register_middleware_factories
@@ -615,9 +758,18 @@ class ComponentRegistry:
         from .http_tool_factories import register_http_tools
 
         register_http_tools(self)
+        from .openapi_tools import register_openapi_http_tools
+
+        register_openapi_http_tools(self)
         from .mcp_http_factories import register_mcp_http
 
         register_mcp_http(self)
+        from .mcp_stdio_factories import register_mcp_stdio
+
+        register_mcp_stdio(self)
+        from .a2a_tool_factories import register_a2a_tools
+
+        register_a2a_tools(self)
         from .workspace_factories import register_workspace_tools
 
         register_workspace_tools(self)
@@ -637,6 +789,21 @@ class ComponentRegistry:
 
         register_user_input_factories(self)
 
+        from .specialist_approval import SpecialistApproval
+
+        self.register(
+            "provider",
+            "specialist-approval",
+            lambda c, ctx: SpecialistApproval(),
+            validator=lambda c: _fields(c, {}),
+        )
+        self.register(
+            "tools",
+            "specialist-approval",
+            lambda c, ctx: SpecialistApproval.tools(),
+            validator=lambda c: _fields(c, {}),
+        )
+
         from .artifact_binding_factories import register_artifact_bindings
 
         register_artifact_bindings(self)
@@ -654,6 +821,9 @@ class ComponentRegistry:
         from .bounded_loop_factories import register_bounded_loop_factories
 
         register_bounded_loop_factories(self)
+        from .record_stream_factories import register_record_stream_factories
+
+        register_record_stream_factories(self)
 
     def register(self, kind, name, factory, *, validator=None):
         self._register(kind, name, factory, validator, asynchronous=False)
@@ -694,11 +864,64 @@ class ComponentRegistry:
             )
         if validator is not None and not _synchronous(validator):
             raise ValidationError("Adapter validators must be synchronous")
-        if (kind, name) in self._factories:
+        if (
+            (
+                kind == "provider"
+                and name
+                in {
+                    "ordered-fallback",
+                    "model-router",
+                    "model-retry",
+                    "tool-structured",
+                    "agent-tools",
+                    "streamed",
+                }
+            )
+            or (kind, name) == ("tools", "bundle")
+            or (kind, name) == ("workflow_executors", "knowledge-retrieval")
+            or (kind, name) == ("workflow_executors", "bundle")
+            or (kind, name) in self._factories
+        ):
             raise ValidationError("An adapter name is already registered")
         self._factories[kind, name] = (factory, validator)
 
     def prepare(self, kind, declaration):
+        if (kind, declaration["adapter"]) == ("workflow_executors", "bundle"):
+            from .workflow_node_factories import prepare_node_bundle
+
+            return prepare_node_bundle(self, declaration)
+        if (kind, declaration["adapter"]) == ("workflow_executors", "knowledge-retrieval"):
+            from .workflow_node_factories import prepare_retrieval_nodes
+
+            return prepare_retrieval_nodes(self, declaration)
+        if (kind, declaration["adapter"]) == ("tools", "bundle"):
+            from .tool_bundle import prepare_tool_bundle
+
+            return prepare_tool_bundle(self, declaration)
+        if (kind, declaration["adapter"]) == ("provider", "ordered-fallback"):
+            from .model_fallback import prepare_model_fallback
+
+            return prepare_model_fallback(self, declaration)
+        if (kind, declaration["adapter"]) == ("provider", "model-retry"):
+            from .model_retry import prepare_model_retry
+
+            return prepare_model_retry(self, declaration)
+        if (kind, declaration["adapter"]) == ("provider", "model-router"):
+            from .model_router import prepare_model_router
+
+            return prepare_model_router(self, declaration)
+        if (kind, declaration["adapter"]) == ("provider", "tool-structured"):
+            from .tool_structured_provider import prepare_tool_structured_provider
+
+            return prepare_tool_structured_provider(self, declaration)
+        if (kind, declaration["adapter"]) == ("provider", "agent-tools"):
+            from .agent_tool_team import prepare_agent_tool_provider
+
+            return prepare_agent_tool_provider(self, declaration)
+        if (kind, declaration["adapter"]) == ("provider", "streamed"):
+            from .streamed_provider import prepare_streamed_provider
+
+            return prepare_streamed_provider(self, declaration)
         if (kind, declaration["adapter"]) == ("artifacts", "scoped-store"):
             from .artifact_binding_factories import prepare_artifact_binding
 
@@ -788,7 +1011,7 @@ class RuntimeBuilder:
                 "RuntimeBuilder requires an explicit registry and synchronous factories"
             )
 
-    def _prepare(self, profile, db_path, scope):
+    def _prepare_profile(self, profile):
         if not isinstance(profile, RuntimeProfile):
             raise ValidationError("Build a RuntimeProfile")
         tools = profile.components.get("tools")
@@ -820,9 +1043,6 @@ class RuntimeBuilder:
         validate_continuation_declarations(
             profile, enabled="model_continuation" in profile.components
         )
-        scope = Scope() if scope is None else scope
-        if not isinstance(scope, Scope):
-            raise ValidationError("Runtime scope must be supplied by a trusted host")
         providers = {
             name: self.registry.prepare("provider", value)
             for name, value in profile.providers.items()
@@ -830,7 +1050,6 @@ class RuntimeBuilder:
         components = {
             kind: self.registry.prepare(kind, value) for kind, value in profile.components.items()
         }
-        path = str(Path(db_path).resolve())
         bindings = [
             (
                 declaration,
@@ -840,6 +1059,19 @@ class RuntimeBuilder:
             )
             for declaration in profile.binding_components or []
         ]
+        return providers, components, bindings
+
+    def validate_profile(self, profile):
+        """Check declarations through the registered validators without constructing resources."""
+        self._prepare_profile(profile)
+        return profile.identity
+
+    def _prepare(self, profile, db_path, scope):
+        scope = Scope() if scope is None else scope
+        if not isinstance(scope, Scope):
+            raise ValidationError("Runtime scope must be supplied by a trusted host")
+        providers, components, bindings = self._prepare_profile(profile)
+        path = str(Path(db_path).resolve())
         return scope, path, providers, components, bindings
 
     def _store(self, path):
@@ -850,9 +1082,15 @@ class RuntimeBuilder:
         except Exception as exc:
             raise ValidationError("Execution authority could not be constructed") from exc
 
-    def build(self, profile, db_path, *, scope=None, admission_policy=None):
+    def build(
+        self, profile, db_path, *, scope=None, admission_policy=None, telemetry=None, metrics=None
+    ):
         from .admission_factories import host_options
+        from .runtime_metrics import metrics_option
+        from .telemetry import tracing_option
 
+        tracing_option(telemetry)
+        metrics_option(metrics)
         host_admission = host_options(profile, admission_policy)
         scope, path, providers, components, bindings = self._prepare(profile, db_path, scope)
         if any(
@@ -887,6 +1125,10 @@ class RuntimeBuilder:
 
             validate_admission_result(options)
             options.update(host_admission)
+            if telemetry is not None:
+                options["telemetry"] = telemetry
+            if metrics is not None:
+                options["metrics"] = metrics
             if profile.binding_components is not None:
                 from .binding_catalog import BindingCatalog
 
@@ -933,9 +1175,15 @@ class RuntimeBuilder:
                 raise
             raise RuntimeBuildError(cleanup) from exc
 
-    async def abuild(self, profile, db_path, *, scope=None, admission_policy=None):
+    async def abuild(
+        self, profile, db_path, *, scope=None, admission_policy=None, telemetry=None, metrics=None
+    ):
         from .admission_factories import host_options
+        from .runtime_metrics import metrics_option
+        from .telemetry import tracing_option
 
+        tracing_option(telemetry)
+        metrics_option(metrics)
         host_admission = host_options(profile, admission_policy)
         scope, path, providers, components, bindings = self._prepare(profile, db_path, scope)
         store = self._store(path)
@@ -971,6 +1219,10 @@ class RuntimeBuilder:
 
             validate_admission_result(options)
             options.update(host_admission)
+            if telemetry is not None:
+                options["telemetry"] = telemetry
+            if metrics is not None:
+                options["metrics"] = metrics
             if profile.binding_components is not None:
                 from .binding_catalog import BindingCatalog
 

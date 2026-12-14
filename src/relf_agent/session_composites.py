@@ -112,7 +112,7 @@ def save_composite_turn_result(engine, run, result):
     if not engine.store.conn.in_transaction:
         raise ValidationError("Composite conversation save requires the success transaction")
     from .local_sessions import LocalSessionAuthority
-    from .session_conversations import check_conversation_run
+    from .session_conversations import check_conversation_run, turn_manifest
 
     check_conversation_run(engine, run)
     if "remote_session_binding" in run:
@@ -146,7 +146,11 @@ def save_composite_turn_result(engine, run, result):
     key, current = authority._pin(
         harness, turn.session.key.session_id, namespace=turn.session.key.namespace
     )
-    if key != turn.session.key or current != binding or current["manifest"] != run["manifest"]:
+    if (
+        key != turn.session.key
+        or current != binding
+        or turn_manifest(engine, current, run, turn) != run["manifest"]
+    ):
         raise DefinitionMismatch(
             "Composite conversation differs from its original Turn publication"
         )

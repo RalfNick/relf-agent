@@ -494,3 +494,32 @@ def test_native_final_requires_content_even_when_null_is_valid():
     del value["history"][-1]["content"]
     with pytest.raises(ValidationError):
         api().validate_native_history_envelope(value)
+
+
+def test_temporal_inherited_frame_checks_boundaries_and_original_envelopes():
+    original = frame()
+    original["turns"][0]["stream"] = "d" * 64
+    original["snapshot"] = {
+        "kind": "temporal-session-history",
+        "inherited_streams": [
+            {"stream": "d" * 64, "count": 1, "digest": digest(original["turns"][:1])}
+        ],
+    }
+    api().validate_model_history_frame(original, assembled(original))
+    changed = copy.deepcopy(original)
+    changed["turns"][0]["history"][-1]["model_continuation"] = {"opaque": "replaced"}
+    with pytest.raises(ValidationError, match="changed original publication"):
+        api().validate_model_history_frame(changed, assembled(changed))
+    reordered = copy.deepcopy(original)
+    reordered["turns"].reverse()
+    with pytest.raises(ValidationError, match="changed original publication"):
+        api().validate_model_history_frame(reordered, assembled(reordered))
+    wrong_stream = copy.deepcopy(original)
+    wrong_stream["snapshot"]["inherited_streams"][0]["stream"] = STREAM
+    with pytest.raises(ValidationError, match="lost its original Turn boundary"):
+        api().validate_model_history_frame(wrong_stream, assembled(wrong_stream))
+    for wrong_kind in ("temporal-run-history", []):
+        stateless = copy.deepcopy(original)
+        stateless["snapshot"]["kind"] = wrong_kind
+        with pytest.raises(ValidationError, match="requires original Session streams"):
+            api().validate_model_history_frame(stateless, assembled(stateless))

@@ -1,6 +1,8 @@
 """Original parent History freezes owned child receipts and adopts pure proposals."""
 
 from .errors import DefinitionMismatch, ValidationError
+from .parent_completion_sources import check_rejected, rejected_calls
+from .tool_output_policy import tool_result_for_parent
 from .types import canonical, digest
 
 ACTIVITY = "ralf.temporal.parent_completion.v1"
@@ -26,33 +28,66 @@ def validate_protocol(manifest):
     ):
         raise DefinitionMismatch("Unsupported original parent completion protocol")
     for name, value in registry.items():
+        keys = {
+            "identity",
+            "implementation_digest",
+            "gate_registration",
+            "stage_registration",
+            "effective_agent_release",
+        }
         if (
             type(name) is not str
             or not name.strip()
             or type(value) is not dict
-            or set(value)
-            != {
-                "identity",
-                "implementation_digest",
-                "gate_registration",
-                "stage_registration",
-                "effective_agent_release",
-            }
+            or set(value) not in (keys, keys | {"effective_executor_release"})
             or type(value["identity"]) is not dict
             or not value["identity"]
             or type(value["implementation_digest"]) is not str
             or len(value["implementation_digest"]) != 64
             or any(c not in "0123456789abcdef" for c in value["implementation_digest"])
             or type(value["gate_registration"]) is not dict
-            or (value["stage_registration"] is None) != (value["effective_agent_release"] is None)
-            or value["stage_registration"] is not None
-            and (
-                type(value["stage_registration"]) is not dict
-                or type(value["effective_agent_release"]) is not dict
-            )
             or len(canonical(value).encode("utf-8")) > 1_048_576
         ):
             raise DefinitionMismatch("Invalid original parent completion registration")
+        stage, agent = value["stage_registration"], value["effective_agent_release"]
+        if "effective_executor_release" in value:
+            executor = value["effective_executor_release"]
+            from .parent_verification_stage import original_executor_node
+            from .workflow import GraphWorkflowSpec
+            from .workflow_executors import alias_name
+
+            if (
+                agent is not None
+                or type(executor) is not dict
+                or set(executor) != {"definition", "executor_registration"}
+                or type(stage) is not dict
+                or executor["definition"] != stage.get("workflow")
+                or value["identity"].get("executor_stage") != stage.get("identity")
+            ):
+                raise DefinitionMismatch("Invalid original executor verifier registration")
+            try:
+                node = original_executor_node(GraphWorkflowSpec.from_dict(executor["definition"]))
+                registration = manifest.get("workflow_nodes", {}).get("registrations", {})[
+                    alias_name(node.executor)
+                ]
+                spec = registration["spec"]
+            except (KeyError, TypeError, ValidationError) as error:
+                raise DefinitionMismatch("Invalid original executor verifier node") from error
+            if (
+                executor["executor_registration"] != registration
+                or type(spec) is not dict
+                or spec.get("effect") != "read_only"
+                or type(spec.get("cost")) is not int
+                or type(value["identity"].get("verifier_budget")) is not int
+                or spec["cost"] > value["identity"]["verifier_budget"]
+            ):
+                raise DefinitionMismatch("Executor verifier differs from the original node release")
+        elif (
+            "executor_stage" in value["identity"]
+            or (stage is None) != (agent is None)
+            or (stage is not None and (type(stage) is not dict or type(agent) is not dict))
+        ):
+            raise DefinitionMismatch("Invalid original model verifier registration")
 
 
 def initialize(state):
@@ -104,7 +139,9 @@ def _current_messages(action):
     return [messages[0], *messages[offset:]]
 
 
-def _worker_path(definition, call):
+def _worker_path(definition, call, *, qualify_visits):
+    from .parent_completion import business_member_path
+
     member = call["member"]
     if definition["kind"] == "graph":
         if not any(n["id"] == member for n in definition["nodes"]):
@@ -112,7 +149,7 @@ def _worker_path(definition, call):
         return [member]
     if member not in definition["members"]:
         raise DefinitionMismatch("Receipt names no originally declared business member")
-    return [member]
+    return business_member_path(definition, member, call["call_id"], qualify_visits=qualify_visits)
 
 
 def _source_children(state):
@@ -139,9 +176,19 @@ def source(state, candidate):
     children, receipts, seen, input_replies = [], [], set(), []
     fixed_results = orchestration_enabled(state.manifest)
     policy = state.manifest["parent_completion_policies"][state.definition["completion_policy"]]
+    qualify_visits = state.team_max_steps is not None
+    select_recovered = getattr(state, "recovered_parent_evidence", False)
 
     def visit(
-        call, definition, parent_id, prefix, depth=0, root_revision=None, owner_revision=None
+        call,
+        definition,
+        parent_id,
+        prefix,
+        depth=0,
+        root_revision=None,
+        owner_revision=None,
+        owner_release=None,
+        rejected=None,
     ):
         if (
             depth >= state.policy.max_depth
@@ -171,7 +218,11 @@ def source(state, candidate):
         snapshot, flow = call.get("snapshot", {}), call.get("observed_flow", {})
         if not (
             call.get("settled")
-            and snapshot.get("state") == "succeeded"
+            and (
+                snapshot.get("state") == "succeeded"
+                or rejected is not None
+                and snapshot.get("state") == "failed"
+            )
             and flow.get("quiescent")
             and flow.get("remote_stop_confirmed")
             and not snapshot.get("pending")
@@ -185,10 +236,15 @@ def source(state, candidate):
             )
         ):
             raise ValidationError("Parent source requires succeeded quiescent children")
-        path = prefix + _worker_path(definition, call)
+        path = prefix + _worker_path(definition, call, qualify_visits=qualify_visits)
         run_id, release = call["run_id"], request_release_digest(call["request"], state.manifest)
         if call.get("observed_release_digest") != release:
             raise DefinitionMismatch("Parent source changed original observed child release")
+        if rejected is not None:
+            check_rejected(
+                rejected, snapshot["state"], snapshot.get("result"), snapshot.get("error")
+            )
+            return
         if state.manifest.get("user_input_protocol") == 1:
             from .temporal_user_input import observed_journal
 
@@ -209,6 +265,58 @@ def source(state, candidate):
             )
         actions = snapshot["actions"]
         kind = call["request"]["definition"]["kind"]
+        if kind == "executor":
+            from .temporal_node_protocol import (
+                MARKER,
+                action_id,
+                validate_node_identity,
+                validate_node_request,
+                validate_prepared_arguments,
+            )
+            from .workflow_executors import alias_name, is_alias
+
+            request = validate_node_request(call["request"], state.manifest)
+            validate_node_identity(request, state.scope, run_id, expected_command)
+            origin = request[MARKER]
+            if definition["kind"] != "graph":
+                raise DefinitionMismatch("Executor receipt requires an original graph owner")
+            declared = next(n for n in definition["nodes"] if n["id"] == call["member"])
+            alias = request["definition"]["steps"][0]["tool"]
+            expected_action = action_id(request)
+            expected_tool = (
+                alias_name(declared["executor"])
+                if declared.get("executor") is not None
+                else declared.get("tool")
+            )
+            if (
+                origin["node_id"] != call["member"]
+                or origin["parent_run_id"] != parent_id
+                or origin["parent_release_digest"] != owner_release
+                or origin["planning_revision"] != internal_revision
+                or alias != expected_tool
+                or len(actions) != 1
+            ):
+                raise DefinitionMismatch("Parent source changed original executor declaration")
+            (action,) = actions
+            if (
+                action.get("kind") != "tool"
+                or action.get("id") != expected_action
+                or action.get("tool") != alias
+                or action.get("status") != "completed"
+                or action.get("effect_key")
+                != "ralf-temporal:" + digest([state.scope, run_id, expected_action])
+                or is_alias(alias)
+                and digest(action.get("arguments")) != digest(request["input"])
+                or "result" not in action
+                or digest(tool_result_for_parent(action)) != digest(snapshot["result"])
+                or type(action.get("receipt")) is not dict
+                or not action["receipt"]
+            ):
+                raise DefinitionMismatch(
+                    "Parent source lacks the original stopped executor receipt"
+                )
+            if not is_alias(alias):
+                validate_prepared_arguments(request, state.manifest, action.get("arguments"))
         finals = [
             a
             for a in actions
@@ -269,6 +377,7 @@ def source(state, candidate):
                 continue
             if action["tool"] in state.manifest.get("user_input_tools", {}):
                 continue
+            result = tool_result_for_parent(action)
             consumed = []
             for model in final_models:
                 target = next(a for a in actions if a["id"] == model["action_id"])
@@ -276,7 +385,7 @@ def source(state, candidate):
                 if actions.index(target) > index and any(
                     m.get("role") == "tool"
                     and m.get("tool_call_id") == action["call_id"]
-                    and m.get("content") == canonical(action["result"])
+                    and m.get("content") == canonical(result)
                     for m in messages or []
                 ):
                     consumed.append("model:" + digest([run_id, model["action_id"]]))
@@ -285,12 +394,12 @@ def source(state, candidate):
                     "id": "tool:" + digest([run_id, action["id"]]),
                     "run_id": run_id,
                     "member_path": path
-                    if kind == "agent"
+                    if kind in {"agent", "executor"}
                     else path + ["steps", str(action["node"])],
                     "action_id": action["id"],
                     "tool": action["tool"],
                     "arguments": detached(action["arguments"]),
-                    "result": detached(action["result"]),
+                    "result": detached(result),
                     "receipt": detached(action["receipt"]),
                     "effect_key": action["effect_key"],
                     "consumed_by": consumed,
@@ -310,6 +419,7 @@ def source(state, candidate):
                 else:
                     keys = {n.get("call_id") for n in flow["dag"]["nodes"].values()}
                     nested = [c for c in nested if c["id"] in keys]
+            rejected = rejected_calls(flow.get("dag"), nested) if select_recovered else {}
             for child in nested:
                 visit(
                     child,
@@ -319,10 +429,14 @@ def source(state, candidate):
                     depth + 1,
                     root_revision,
                     flow.get("planning_revision", 0),
+                    release,
+                    rejected.get(child["id"]),
                 )
 
-    for call in _source_children(state):
-        visit(call, state.definition, state.run_id, [])
+    original_calls = _source_children(state)
+    rejected = rejected_calls(state.dag, original_calls) if select_recovered else {}
+    for call in original_calls:
+        visit(call, state.definition, state.run_id, [], rejected=rejected.get(call["id"]))
     from .temporal_user_input import clarifications
 
     input_replies = [*clarifications(state), *input_replies]
@@ -342,10 +456,7 @@ def source(state, candidate):
         children=children,
         receipts=receipts,
         constraints={
-            "remaining_steps": min(
-                state.policy.max_children, state.definition.get("max_steps", 256)
-            )
-            - len(state.children),
+            "remaining_steps": state.child_limit - len(state.children),
             "remaining_revisions": max(
                 0, state.definition.get("max_revisions", 1) - state.planning_revision - 1
             )
@@ -470,6 +581,11 @@ def check_source(state, stage, candidate, *, publication=False):
     from .temporal_bindings import request_release_digest
 
     frozen = stage["source"]
+    settled_nodes = {"completed", "skipped"}
+    if getattr(state, "recovered_parent_evidence", False):
+        # Rebuilding the source below verifies any failed alternative against
+        # the original settled child before excluding its business evidence.
+        settled_nodes.add("failed")
     recorded = next(
         e["data"]
         for e in state.event_log
@@ -487,7 +603,7 @@ def check_source(state, stage, candidate, *, publication=False):
         or not state.children_quiescent
         or state.remote_uncertain
         or state.dag is not None
-        and any(n["state"] not in {"completed", "skipped"} for n in state.dag["nodes"].values())
+        and any(n["state"] not in settled_nodes for n in state.dag["nodes"].values())
     ):
         raise DefinitionMismatch("Parent completion original plan or quiescence changed")
     expected_ids = [*stage["original_child_ids"]]
@@ -674,6 +790,9 @@ def adopt(state, stage, value):
         state.state, state.error = "failed", {"code": "plan_revision_limit"}
         state._emit("run_failed", state.error)
     else:
+        from .workflow_checkpoint import archive_temporal
+
+        archive_temporal(state, "replan")
         state.verification_feedback = {
             "revision": state.planning_revision,
             "feedback": verdict.feedback,

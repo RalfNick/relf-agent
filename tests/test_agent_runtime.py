@@ -25,6 +25,80 @@ def engine(path, provider, **options):
     )
 
 
+@pytest.mark.parametrize("nested", [False, True])
+def test_close_parks_composite_on_original_child_reconciliation(tmp_path, nested):
+    async def exercise():
+        visible, effects = False, []
+
+        async def change(arguments, context):
+            effects.append(context.effect_key)
+            raise TimeoutError("The business write committed before its response")
+
+        async def reconcile(arguments, context):
+            assert effects == [context.effect_key]
+            return {"applied": True} if visible else None
+
+        tools = r.ToolRegistry()
+        tools.register(
+            r.ToolSpec("change", "Change", {"type": "object"}, effect="queryable_write"),
+            change,
+            reconciler=reconcile,
+        )
+        provider = ScriptedProvider(
+            [r.ModelResponse(tool_calls=[r.ToolCall("change", {})]), r.ModelResponse("done")]
+        )
+        graph = r.TeamSpec("team", {"worker": r.AgentSpec("worker", "Do it", ("change",))})
+        if nested:
+            graph = r.TeamSpec("outer", {"team": graph})
+        path = tmp_path / "resume.sqlite"
+        runtime = r.Runtime(engine(path, provider, tools=tools), owned=True)
+        async with runtime:
+            root = await runtime.create_agent(graph).submit("task", command_id="original")
+            (control,) = (await root.wait_for_control(wait_timeout=5)).controls
+            assert control["kind"] == "reconciliation" and control["ref"] != root.ref.to_dict()
+            ref = root.ref
+        assert runtime.close_report.parked == (ref,)
+        assert len(effects) == 1
+
+        visible = True
+        async with r.Runtime(engine(path, provider, tools=tools), owned=True) as runtime:
+            root = await runtime.aattach(ref)
+            assert (await root.status()).state == "outcome_unknown"
+            assert await root.pending() == [control]
+            await root.resume()
+            done = (await root.wait(wait_timeout=5, terminal_only=True)).snapshot
+            assert (done.state, done.result) == ("succeeded", "done"), await root.failure_trace()
+            assert (await root.diagnostics()).budget["held"] == 0
+        assert len(effects) == 1
+
+    asyncio.run(exercise())
+
+
+def test_close_does_not_park_composite_without_a_reconciliation_control(tmp_path):
+    async def exercise():
+        class Provider:
+            identity = {"kind": "unknown-model-only", "version": "1"}
+
+            async def complete(self, messages, tools):
+                raise r.ProviderError("Model response was lost")
+
+        runtime = r.Runtime(engine(tmp_path / "model.sqlite", Provider()), owned=True)
+        root = await runtime.create_agent(
+            r.TeamSpec("team", {"worker": r.AgentSpec("worker", "Answer")})
+        ).submit("task", command_id="original")
+        try:
+            assert (await root.wait(wait_timeout=5)).snapshot.state == "outcome_unknown"
+            assert await root.pending() == []
+            with pytest.raises(r.CloseIncomplete) as failed:
+                await runtime.aclose()
+            assert isinstance(failed.value.__cause__, r.ExecutionHostFailed)
+        finally:
+            await root.cancel(command_id="stop")
+            await runtime.aclose()
+
+    asyncio.run(exercise())
+
+
 @pytest.mark.parametrize("cancel", [False, True])
 def test_wait_timeout_or_cancellation_preserves_hosted_run(cancel, tmp_path):
     async def scenario():
@@ -331,6 +405,166 @@ def test_nested_approval_control_wakes_root_and_exposes_original_action_owner(tm
                 await root.wait(wait_timeout=1, terminal_only=True)
             ).snapshot.state == "succeeded"
             assert len(writes) == 1
+
+    asyncio.run(scenario())
+
+
+def test_control_wait_ignores_parent_pause_after_child_approval(tmp_path):
+    async def scenario():
+        effects = []
+        tools = r.ToolRegistry()
+        tools.register(
+            r.ToolSpec("change", "Change", {"type": "object"}, requires_approval=True),
+            lambda a, c: effects.append(c.effect_key) or {"applied": True},
+        )
+        provider = ScriptedProvider(
+            [
+                r.ModelResponse(tool_calls=[r.ToolCall("change", {}, "first")]),
+                r.ModelResponse(tool_calls=[r.ToolCall("change", {}, "second")]),
+                r.ModelResponse(output="ok"),
+            ]
+        )
+        path = tmp_path / "control.sqlite"
+        definition = r.TeamSpec("team", {"child": r.AgentSpec("a", "A", ("change",))})
+
+        async with r.Runtime(engine(path, provider, tools=tools), owned=True) as runtime:
+            root = await runtime.create_agent(definition).submit("q", command_id="submit")
+            paused = await root.wait(wait_timeout=1)
+            assert paused.snapshot.state == "waiting_approval"
+            ref = root.ref
+            (old,) = await root.pending()
+
+        raw = engine(path, provider, tools=tools)
+        async with r.Runtime(raw, owned=True) as runtime:
+            root = runtime.attach(ref)
+            available = await root.wait_for_control(wait_timeout=0)
+            assert available.wait_reason == "control_available"
+            assert available.controls == (old,)
+            available.controls[0]["ref"]["run_id"] = "modified"
+            assert (await root.wait_for_control(wait_timeout=0)).controls == (old,)
+            with pytest.raises(ValidationError, match="finite non-negative"):
+                await root.wait_for_control(wait_timeout=True)
+
+            # Record the child command directly, without scheduling the parked parent.
+            child = runtime.attach(r.RunRef.from_dict(old["ref"]))
+            decision = raw.approve(
+                child.ref.run_id, old["action_id"], old["digest"], command_id="first"
+            )
+            legacy = await root.wait(wait_timeout=0)
+            assert legacy.snapshot.state == "waiting_approval"
+            assert await root.pending() == []
+            stale = await root.wait_for_control(wait_timeout=0)
+            assert stale.wait_reason == "observation_timeout"
+            assert stale.controls == () and stale.snapshot == legacy.snapshot
+
+            watcher = asyncio.create_task(root.wait_for_control())
+            await asyncio.sleep(0.03)
+            assert not watcher.done()
+            watcher.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await watcher
+            assert effects == [] and (await root.status()).state == "waiting_approval"
+            assert (
+                raw.approve(child.ref.run_id, old["action_id"], old["digest"], command_id="first")
+                == decision
+            )
+
+            await root.resume()
+            ready = await root.wait_for_control(wait_timeout=1)
+            (next_item,) = ready.controls
+            assert ready.wait_reason == "control_available"
+            assert next_item["ref"] == old["ref"]
+            assert next_item["action_id"] != old["action_id"] and len(effects) == 1
+            await child.approve(next_item["action_id"], next_item["digest"], command_id="second")
+            done = await root.wait_for_control(wait_timeout=1)
+            assert done.wait_reason == "state_reached" and done.controls == ()
+            assert done.snapshot.state == "succeeded" and len(effects) == 2
+
+    asyncio.run(scenario())
+
+
+def test_cancelled_child_keeps_action_evidence_without_advertising_approval(tmp_path):
+    async def scenario():
+        effects = []
+        tools = r.ToolRegistry()
+        tools.register(
+            r.ToolSpec("change", "Change", {"type": "object"}, requires_approval=True),
+            lambda a, c: effects.append(c.effect_key) or {"applied": True},
+        )
+        provider = ScriptedProvider(
+            [r.ModelResponse(tool_calls=[r.ToolCall("change", {}, "first")])]
+        )
+        path = tmp_path / "cancel-control.sqlite"
+        definition = r.TeamSpec("team", {"child": r.AgentSpec("a", "A", ("change",))})
+        async with r.Runtime(engine(path, provider, tools=tools), owned=True) as runtime:
+            root = await runtime.create_agent(definition).submit("q", command_id="submit")
+            (target,) = (await root.wait_for_control(wait_timeout=1)).controls
+            root_ref = root.ref
+            child_ref = r.RunRef.from_dict(target["ref"])
+
+        raw = engine(path, provider, tools=tools)
+        async with r.Runtime(raw, owned=True) as runtime:
+            root, child = runtime.attach(root_ref), runtime.attach(child_ref)
+            raw.cancel(child_ref.run_id, command_id="cancel-child")
+            assert (await root.status()).state == "waiting_approval"
+            snapshot = await child.status()
+            assert snapshot.state == "cancelled"
+            assert any(a["id"] == target["action_id"] for a in snapshot.actions)
+            assert snapshot.pending == ()
+            assert await root.pending() == []
+            watched = await root.wait_for_control(wait_timeout=0)
+            assert watched.wait_reason == "observation_timeout" and watched.controls == ()
+            late = raw.approve(
+                child_ref.run_id, target["action_id"], target["digest"], command_id="late"
+            )
+            assert late.outcome["reason"] == "target_closed"
+            assert (
+                raw.approve(
+                    child_ref.run_id, target["action_id"], target["digest"], command_id="late"
+                )
+                == late
+            )
+            assert effects == []
+            await root.resume()
+            done = await root.wait_for_control(wait_timeout=1)
+            assert done.snapshot.state == "failed" and done.controls == ()
+
+    asyncio.run(scenario())
+
+
+def test_cancelled_local_tree_retains_original_unknown_effect_for_reconciliation(tmp_path):
+    async def scenario():
+        effects = []
+        tools = r.ToolRegistry()
+
+        def change(args, context):
+            effects.append(context.effect_key)
+            raise ConnectionError("Original write reply was lost")
+
+        tools.register(
+            r.ToolSpec("change", "Change", {"type": "object"}, effect="unqueryable_write"),
+            change,
+        )
+        provider = ScriptedProvider([r.ModelResponse(tool_calls=[r.ToolCall("change", {})])])
+        path = tmp_path / "cancel-unknown.sqlite"
+        definition = r.TeamSpec("team", {"child": r.AgentSpec("a", "A", ("change",))})
+        async with r.Runtime(engine(path, provider, tools=tools), owned=True) as runtime:
+            root = await runtime.create_agent(definition).submit("q", command_id="submit")
+            (target,) = (await root.wait_for_control(wait_timeout=1)).controls
+            assert target["kind"] == "reconciliation" and len(effects) == 1
+            await root.cancel(command_id="cancel")
+            terminal = await root.wait(wait_timeout=1, terminal_only=True)
+            assert terminal.snapshot.state == "cancelled"
+            stopped = await root.wait_for_control(wait_timeout=0)
+            assert stopped.snapshot.state == "cancelled" and stopped.controls == ()
+            assert await root.pending() == [target]
+            child = runtime.attach(r.RunRef.from_dict(target["ref"]))
+            receipt = await child.reconcile(target["action_id"], True, command_id="evidence")
+            assert receipt == await child.reconcile(
+                target["action_id"], True, command_id="evidence"
+            )
+            assert await root.pending() == [] and len(effects) == 1
+            assert (await root.status()).state == "cancelled"
 
     asyncio.run(scenario())
 

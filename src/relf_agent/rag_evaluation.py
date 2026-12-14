@@ -18,6 +18,7 @@ from .errors import BudgetExceeded, DefinitionMismatch, ValidationError
 from .evaluation_summary import summarize_evaluation
 from .ingestion import IngestionCoordinator
 from .ingestion_types import SourceDocument
+from .knowledge_factories import hybrid_options
 from .planning_evaluation import (
     EvaluationLimits,
     _cost,
@@ -282,12 +283,15 @@ def _model_usage(attempts):
     }
 
 
-def _assembly(directory, case_id, repeat, provider, embedding, *, model_continuation=False):
+def _assembly(
+    directory, case_id, repeat, provider, embedding, *, model_continuation=False, fusion=None
+):
     resources = {}
     registry = ComponentRegistry()
     registry.register("provider", "evaluation-borrowed", lambda config, context: provider)
 
     def knowledge(config, context):
+        rank_fusion = hybrid_options(config)["fusion"] if "fusion" in config else None
         store = context.own(
             SQLiteKnowledgeStore(directory / f"{case_id}-{repeat}-knowledge.sqlite")
         )
@@ -299,7 +303,9 @@ def _assembly(directory, case_id, repeat, provider, embedding, *, model_continua
         vector = VectorRetriever(store, index, embedding)
         resources.update(store=store, vector=vector)
         return KnowledgeContext(
-            HybridRetriever(store, {"lexical": LexicalRetriever(store), "vector": vector}),
+            HybridRetriever(
+                store, {"lexical": LexicalRetriever(store), "vector": vector}, fusion=rank_fusion
+            ),
             namespace="manuals",
             limit=8,
         )
@@ -310,7 +316,10 @@ def _assembly(directory, case_id, repeat, provider, embedding, *, model_continua
         version="2",
         provider={"adapter": "evaluation-borrowed"},
         components={
-            "knowledge": {"adapter": "evaluation-knowledge"},
+            "knowledge": {
+                "adapter": "evaluation-knowledge",
+                **({"config": {"fusion": fusion}} if fusion is not None else {}),
+            },
             **({"model_continuation": {"adapter": "native"}} if model_continuation else {}),
         },
     )
@@ -368,12 +377,14 @@ async def evaluate_rag(
     max_embedding_calls=128,
     model_continuation=False,
     typed_answers=False,
+    fusion=None,
 ):
     """Run frozen RAG cases; default absence of a Provider never triggers I/O.
 
     Hash embedding is the explicit offline default. Live semantic evaluation
     requires a supplied embedding adapter. Limits cap adapter invocations, not
     arbitrary third-party clients' internal HTTP retries or monetary charges.
+    An explicit fusion declaration uses the same RRF parameters as a semantic Profile.
     Failed and unattempted cases stay in the denominator. Recovery only observes
     the original authority and never repeats ingestion, indexing or generation.
     """
@@ -420,6 +431,9 @@ async def evaluate_rag(
     }
     if typed_answers:
         report["typed_answers"] = True
+    if fusion is not None:
+        report["fusion"] = hybrid_options({"fusion": fusion})["fusion"].identity
+        fusion = {key: report["fusion"][key] for key in ("rank_constant", "weights")}
     if provider is None:
         report["reason"] = "provider_not_configured"
         return report
@@ -509,6 +523,7 @@ async def evaluate_rag(
                     audited,
                     audited_embedding,
                     model_continuation=model_continuation,
+                    fusion=fusion,
                 )
                 spec = AgentSpec(
                     "rag-evaluation",

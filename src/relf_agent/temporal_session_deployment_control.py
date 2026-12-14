@@ -8,6 +8,7 @@ from .temporal_session_deployment_verification import (
     _reject,
     registry_epoch,
     source_bindings,
+    uses_grouped_reads,
     verify_registry_request,
 )
 from .temporal_session_state import SESSION_ACTIVITY
@@ -516,17 +517,25 @@ async def _root_record(validation, handle, policy):
 
 
 async def _business_identity(validation, epoch, *, reservation):
+    from .temporal_absolute_deadlines import public_start_request_field, public_workflow
     from .temporal_parent_state import PARENT_WORKFLOW_NAME
+    from .temporal_session_checkpoint_fork import CHILD_WORKFLOW, MARKER
     from .temporal_state import WORKFLOW_NAME
 
     i, client = validation.intent, validation.client
     await validation.validate()
     description = await client.get_workflow_handle(i["run_id"]).describe()
     await validation.validate()
+    request = i["submission"]["request"]
     kind = (
-        PARENT_WORKFLOW_NAME
-        if i["submission"]["request"]["definition"]["kind"] in {"graph", "team", "dynamic"}
-        else WORKFLOW_NAME
+        CHILD_WORKFLOW
+        if MARKER in request
+        else public_workflow(request, i["submission"]["manifest"])
+        or (
+            PARENT_WORKFLOW_NAME
+            if request["definition"]["kind"] in {"graph", "team", "dynamic"}
+            else WORKFLOW_NAME
+        )
     )
     if (
         description.id != i["run_id"]
@@ -573,12 +582,15 @@ async def _business_identity(validation, epoch, *, reservation):
     }
     if accepted.get("deployment_admission") != metadata:
         _reject()
+    request_field = public_start_request_field(request, i["submission"]["manifest"])
+    if request_field != "request" and "request" in accepted:
+        _reject()
     if any(
         accepted.get(k) != expected
         for k, expected in {
             "scope": i["scope"],
             "command_id": i["run_command_id"],
-            "request": i["submission"]["request"],
+            request_field: request,
             "manifest": i["submission"]["manifest"],
             "activity_timeout": i["submission"]["activity_timeout"],
         }.items()
@@ -599,6 +611,7 @@ async def _business_identity(validation, epoch, *, reservation):
 async def _observe(validation):
     from . import temporal_deployment_execution as execution
     from . import temporal_deployment_release as release
+    from .temporal_node_protocol import SESSION_PROTOCOL
     from .temporal_session_deployment_dto import validate_start_view
 
     i = validation.intent
@@ -643,17 +656,7 @@ async def _observe(validation):
     # These existing SDK proof readers validate the original Run/Parent and its
     # descendants. The observer itself has no business call-ledger entry.
     manifest = i["submission"]["manifest"]
-    protocol = manifest.get("deployment_admission_protocol", {})
-    readonly = _CheckedClient(
-        validation,
-        _aggregate=(
-            type(protocol) is dict
-            and type(protocol.get("version")) is int
-            and protocol["version"] == 4
-            and manifest.get("binding_protocol") in (22, 23)
-            and "coding_execution_protocol" in manifest
-        ),
-    )
+    readonly = _CheckedClient(validation, _aggregate=uses_grouped_reads(manifest))
     proof = await execution._proof(
         validation.runtime, readonly, policy, i["scope"], i["run_id"], epoch, required=True
     )
@@ -668,7 +671,12 @@ async def _observe(validation):
         _reject()
     closure = await release._closure(validation.runtime, readonly, policy, proof)
     await validation.validate()
-    if readonly._aggregate:
+    node_publication = manifest.get(SESSION_PROTOCOL) == 1
+    if node_publication:
+        # A missing retirement cannot advance, so defer the tree read until
+        # its original Registry has recorded the matching seal.
+        certificate = closure["seal"]
+    elif readonly._aggregate:
         from .temporal_session_deployment_verification import _read_session_tree
 
         certificate = await _read_session_tree(validation, readonly, policy, proof)
@@ -688,7 +696,15 @@ async def _observe(validation):
         _reject()
     run_proof = await handle.query("view", {"kind": "session_proof", "scope": i["scope"]})
     await validation.validate()
-    if readonly._aggregate:
+    if node_publication:
+        from .temporal_session_deployment_verification import _read_session_publication
+
+        verified_seal, descendants = await _read_session_publication(
+            validation, readonly, policy, proof
+        )
+        if verified_seal != certificate:
+            _reject()
+    elif readonly._aggregate:
         from .temporal_session_deployment_verification import _read_session_descendants
 
         descendants = await _read_session_descendants(validation, readonly, policy, proof)
@@ -758,17 +774,8 @@ class _CheckedClient:
     def __init__(self, validation, *, _aggregate=False):
         if type(_aggregate) is not bool:
             _reject()
-        if _aggregate:
-            manifest = validation.intent["submission"]["manifest"]
-            protocol = manifest.get("deployment_admission_protocol", {})
-            if not (
-                type(protocol) is dict
-                and type(protocol.get("version")) is int
-                and protocol["version"] == 4
-                and manifest.get("binding_protocol") in (22, 23)
-                and "coding_execution_protocol" in manifest
-            ):
-                _reject()
+        if _aggregate and not uses_grouped_reads(validation.intent["submission"]["manifest"]):
+            _reject()
         self.validation = validation
         self._aggregate = _aggregate
         self._read_binding = validation, _aggregate

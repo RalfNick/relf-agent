@@ -37,7 +37,7 @@ class Provider:
 
 
 @contextmanager
-def hosted(tmp_path, *, uncertain=False, audit=None):
+def hosted(tmp_path, *, uncertain=False, audit=None, enable_task_streaming=False, **options):
     business = tmp_path / "business.sqlite"
     authority = tmp_path / "runs.sqlite"
     with sqlite3.connect(business) as db:
@@ -98,8 +98,10 @@ def hosted(tmp_path, *, uncertain=False, audit=None):
             url="http://test/rpc",
             enable_run_events=True,
             enable_run_controls=True,
+            enable_task_streaming=enable_task_streaming,
             recovery_wakeup=recover,
             audit=audit,
+            **options,
         )
         yield app, engine_for_scope
     finally:
@@ -131,7 +133,8 @@ def persisted(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "operation", ["get", "events", "cursor", "cancel", "approve", "reconcile", "resume"]
+    "operation",
+    ["get", "events", "cursor", "pendingControls", "cancel", "approve", "reconcile", "resume"],
 )
 def test_valid_bob_cannot_read_or_control_alices_original_task(tmp_path, operation):
     async def run():
@@ -192,6 +195,12 @@ def test_valid_bob_cannot_read_or_control_alices_original_task(tmp_path, operati
                     assert result["recoveryHint"] == {"accepted": True, "durable": False}
                     assert result["state"] == "waiting_reconciliation"
                     assert len(persisted(tmp_path)[1]) == 1
+                elif operation == "pendingControls":
+                    (control,) = accepted.json()["result"]["controls"]
+                    assert (
+                        control["kind"] == "approval" and control["ownerTaskId"] == original["id"]
+                    )
+                    assert persisted(tmp_path) == before
                 await alice.aclose()
                 await bob.aclose()
 

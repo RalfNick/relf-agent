@@ -23,6 +23,53 @@ def raw_at(path, backend, namespace=None, **opts):
     )
 
 
+@pytest.mark.parametrize("concurrency", [1, 2])
+def test_remote_save_intent_keeps_static_skip_checkpoints_across_reopen(tmp_path, concurrency):
+    async def scenario():
+        path, data = tmp_path / "run.sqlite", tmp_path / "data.sqlite"
+        graph = r.GraphWorkflowSpec(
+            "remote-skips",
+            [
+                r.GraphNode(
+                    name,
+                    transform="identity",
+                    when=r.BranchCondition(r.ValueRef(), "take"),
+                )
+                for name in ("first", "second")
+            ],
+            max_concurrency=concurrency,
+        )
+        backend = RemoteMemory(data)
+        backend.fail_after_append = 1
+        try:
+            async with r.Runtime(raw_at(path, backend), owned=True) as runtime:
+                session = await runtime.create_agent(graph).open_session("s", command_id="open")
+                run = await session.submit("skip", command_id="submit")
+                assert (await run.wait(wait_timeout=2)).snapshot.state == "waiting_reconciliation"
+                await settled(runtime)
+                point = await run.node_checkpoint("first")
+                assert point == await run.node_checkpoint("second")
+                assert {row.node_id for row in point.transitions} == {"first", "second"}
+                assert all(row.state == "skipped" for row in point.transitions)
+                assert point.result_digests == {}
+                ref = run.ref
+        finally:
+            backend.close()
+        backend = RemoteMemory(data)
+        try:
+            async with r.Runtime(raw_at(path, backend), owned=True) as runtime:
+                run = await runtime.resume(ref)
+                assert (
+                    await run.wait(wait_timeout=2, terminal_only=True)
+                ).snapshot.state == "succeeded"
+                assert await run.node_checkpoint("first") == point
+                assert backend.append_calls == 0
+        finally:
+            backend.close()
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize(
     "kind", ["graph", "parallel", "team", "plan", "dag", "nested", "transform"]
 )

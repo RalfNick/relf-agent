@@ -19,7 +19,7 @@ from tests.test_a2a_run_controls import wait_state, writes
 
 
 @contextmanager
-def http_process(tmp_path, uncertain):
+def http_process(tmp_path, uncertain, *, composite=False, image_input=False):
     pytest.importorskip("uvicorn")
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
@@ -32,6 +32,7 @@ def http_process(tmp_path, uncertain):
         + os.pathsep
         + str(Path(__file__).resolve().parents[1]),
     }
+    mode = ("nested-" if composite else "") + ("uncertain" if uncertain else "approval")
     log_path = tmp_path / f"service-{port}.log"
     with log_path.open("w+") as log:
         process = subprocess.Popen(
@@ -40,7 +41,7 @@ def http_process(tmp_path, uncertain):
                 str(Path(__file__).with_name("a2a_controls_http_fixture.py")),
                 str(tmp_path),
                 str(listener.fileno()),
-                "uncertain" if uncertain else "approval",
+                "image-team" if image_input else mode,
             ],
             pass_fds=(listener.fileno(),),
             env=env,
@@ -128,6 +129,64 @@ def test_actual_http_controls_restart_replay_and_single_business_write(tmp_path,
             finally:
                 await client.aclose()
         assert_closed(tmp_path, replacement)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("uncertain", "image_input"),
+    [(False, False), (True, False), (False, True)],
+    ids=["approval", "uncertain", "image-team"],
+)
+def test_actual_nested_http_target_survives_cold_restart(tmp_path, uncertain, image_input):
+    from .test_vision_inputs import vision
+
+    task_input = vision() if image_input else "change"
+
+    async def run():
+        with http_process(tmp_path, uncertain, composite=True, image_input=image_input) as (
+            client,
+            first,
+        ):
+            try:
+                task = await client.send_message("submit", task_input)
+                task_id = task["id"]
+                await wait_state(
+                    client, task_id, "outcome_unknown" if uncertain else "waiting_approval"
+                )
+                targets = await client.get_pending_controls(task_id)
+                (target,) = targets["controls"]
+                assert target["ownerTaskId"] != task_id
+            finally:
+                await client.aclose()
+        assert_closed(tmp_path, first)
+        with http_process(tmp_path, uncertain, composite=True, image_input=image_input) as (
+            client,
+            second,
+        ):
+            try:
+                assert (await client.send_message("submit", task_input))["id"] == task_id
+                assert (await client.get_by_message("submit"))["id"] == task_id
+                assert await client.get_pending_controls(task_id) == targets
+                owner = target["ownerTaskId"]
+
+                async def apply():
+                    if uncertain:
+                        return await client.reconcile_task(
+                            owner, target["actionId"], {"changed": True}, command_id="control"
+                        )
+                    return await client.approve_task(
+                        owner, target["actionId"], target["targetDigest"], command_id="control"
+                    )
+
+                original = await apply()
+                await wait_state(client, task_id, "succeeded")
+                assert await apply() == original
+                assert (await client.get_pending_controls(task_id))["controls"] == []
+                assert writes(tmp_path) == 1
+            finally:
+                await client.aclose()
+        assert_closed(tmp_path, second)
 
     asyncio.run(run())
 

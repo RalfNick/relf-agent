@@ -91,6 +91,7 @@ def test_selected_worker_wraps_all_registered_activity_categories(monkeypatch):
 
     from relf_agent.temporal import build_temporal_worker
     from relf_agent.temporal_deployment_execution import ACTIVITY
+    from relf_agent.temporal_graph_fork import ACTIVITY as FORK_SOURCE_ACTIVITY
 
     recorded = {}
 
@@ -105,10 +106,11 @@ def test_selected_worker_wraps_all_registered_activity_categories(monkeypatch):
     )
     functions = recorded["activities"]
     names = {activity._Definition.must_from_callable(f).name for f in functions}
-    assert ACTIVITY in names
+    assert {ACTIVITY, FORK_SOURCE_ACTIVITY} <= names
     for function in functions:
         name = activity._Definition.must_from_callable(function).name
-        if name != ACTIVITY:
+        # The fork bootstrap reads its guarded source before original business admission.
+        if name not in {ACTIVITY, FORK_SOURCE_ACTIVITY}:
             assert hasattr(function, "__wrapped__"), name
     assert any("reconcile" in n for n in names)
     assert any("evidence" in n for n in names)

@@ -6,7 +6,12 @@ import time
 from .errors import DefinitionMismatch, ValidationError
 from .memory import memory_call
 from .memory_extraction import MemoryAdmissionPolicy
-from .model_evidence import snapshot_model_response
+from .model_evidence import (
+    ModelOutputSchemaMismatch,
+    snapshot_model_rejection,
+    snapshot_model_response,
+    validate_managed_model_response,
+)
 from .recall import _fact_records
 from .temporal_state import detached
 from .types import ModelResponse, Scope, canonical, digest
@@ -96,16 +101,21 @@ async def execute(runtime, request, *, dispatch_guard=None):
             await admit_dispatch(request, dispatch_guard)
             check()
             dispatched = True
-            response = await asyncio.wait_for(
-                provider.complete(detached(request["selection_request"]["messages"]), []),
-                policy.timeout,
-            )
-            if not isinstance(response, ModelResponse):
-                raise ValidationError("Memory selector must return ModelResponse")
-            received = snapshot_model_response(response)
+            try:
+                response = await asyncio.wait_for(
+                    provider.complete(detached(request["selection_request"]["messages"]), []),
+                    policy.timeout,
+                )
+            except ModelOutputSchemaMismatch as error:
+                received = snapshot_model_rejection(error)
+            else:
+                if not isinstance(response, ModelResponse):
+                    raise ValidationError("Memory selector must return ModelResponse")
+                received = snapshot_model_response(response)
             check()
             return {"ok": True, "received_response": received}
         if phase == "adopt":
+            validate_managed_model_response(request["received_response"])
             facts = _facts(
                 policy,
                 source,

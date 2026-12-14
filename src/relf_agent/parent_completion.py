@@ -143,6 +143,12 @@ def _path(value):
     return list(value)
 
 
+def business_member_path(definition, member, call_id, *, qualify_visits):
+    if qualify_visits and definition["kind"] == "team" and "max_steps" in definition:
+        return [member, "@call", call_id]
+    return [member]
+
+
 def _child(value, revision):
     if type(value) is not dict or set(value) != _CHILD_FIELDS:
         raise ValidationError("Child evidence fields are incomplete or undeclared")
@@ -284,10 +290,18 @@ class ParentCompletionRequest(_JsonValue):
                 raise ValidationError("Tool evidence requires its original owned Action identity")
             matching = [item for item in owner["final_models"] if item["member_path"] == path]
             container_path = owner["member_path"]
+            executor_action = owner["run_id"] + ":tool:0:executor"
+            executor_receipt = (
+                not owner["final_models"]
+                and path == container_path
+                and value["action_id"] == executor_action
+                and value["effect_key"]
+                == "ralf-temporal:" + digest([scope, owner["run_id"], executor_action])
+            )
             direct_tool = (
                 owner["final_action_id"] is None
-                and len(path) > len(container_path)
                 and path[: len(container_path)] == container_path
+                and (len(path) > len(container_path) or executor_receipt)
                 and value["consumed_by"] == []
             )
             if not matching and not direct_tool:
@@ -380,6 +394,7 @@ class ParentCompletionPolicy:
         gate,
         *,
         model_stage=None,
+        executor_stage=None,
         verifier_budget=1,
         max_source_bytes=262144,
         max_receipts=256,
@@ -391,7 +406,9 @@ class ParentCompletionPolicy:
         _integer(max_source_bytes, "Parent source bytes", 1, 1_048_576)
         _integer(max_receipts, "Parent receipts", 1, 256)
         _integer(max_evidence_children, "Parent evidence children", 1, 256)
-        self.gate, self.model_stage = gate, model_stage
+        if model_stage is not None and executor_stage is not None:
+            raise ValidationError("Choose one managed parent verification stage")
+        self.gate, self.model_stage, self.executor_stage = gate, model_stage, executor_stage
         self.verifier_budget, self.max_source_bytes = verifier_budget, max_source_bytes
         self.max_receipts, self.max_evidence_children = max_receipts, max_evidence_children
         _initialize_policy(self)
@@ -399,3 +416,7 @@ class ParentCompletionPolicy:
     @property
     def identity(self):
         return json.loads(self._identity_json)
+
+    @property
+    def managed_stage(self):
+        return self.executor_stage if self.executor_stage is not None else self.model_stage

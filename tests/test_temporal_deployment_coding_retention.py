@@ -572,8 +572,6 @@ def test_cleanup_deletion_gate_is_separate_from_assembly_close_and_keeps_private
     tmp_path, monkeypatch, request, mode
 ):
     import socket
-    import uuid
-    from pathlib import Path
 
     from relf_agent import Scope
     from relf_agent.errors import CloseIncomplete
@@ -586,7 +584,7 @@ def test_cleanup_deletion_gate_is_separate_from_assembly_close_and_keeps_private
     events = []
     secret = "postgresql://private:user-password@127.0.0.1/private sk-fixture-secret"
     close_error = CloseIncomplete({"original_native_owner": "not_stopped"})
-    socket_path = Path("/private/tmp") / ("ralf-dcoding-unit-" + uuid.uuid4().hex[:12] + ".sock")
+    socket_path = service._coding_socket_path("ralf-dcoding-unit")
     (tmp_path / "application.json").write_text('{"dsn_env":"TEST_ONLY_DSN"}')
 
     class Assembly:

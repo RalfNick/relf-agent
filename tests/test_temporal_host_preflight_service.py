@@ -75,7 +75,8 @@ def test_actual_sdk_validated_options_retry_restart_and_original_receipt(tmp_pat
                 else:
                     assert (run.ref, run.receipt) == original
                     await replay_temporal_history(
-                        await client.get_workflow_handle(run.ref.run_id).fetch_history()
+                        await client.get_workflow_handle(run.ref.run_id).fetch_history(),
+                        namespace=client.namespace,
                     )
             finally:
                 await host.aclose(wait_timeout=30)

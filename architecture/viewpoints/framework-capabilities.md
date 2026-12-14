@@ -1,5 +1,22 @@
 # RALF 通用框架能力与扩展验收
 
+2026-12-03 补齐 R08／R10 多节点循环体的反馈绑定。首轮可从原任务初始化，
+后续轮次从已采纳结果选择反馈字段。Local 和 Temporal 继续使用原 DAG 修订、
+子 Run 和审批。
+[验收记录](../reviews/2026-12-03-loop-feedback.md)
+
+2026-12-03 补齐 R11 团队的受管理 Python 归并子集。宿主版本化归并函数和
+字段权限，策略声明已采纳的成员调用 ID 与归并顺序。Local 与 Temporal
+继续使用原 Action 审批及子 Run 结果。
+[验收记录](../reviews/2026-12-03-team-state-reducer.md)
+
+2026-12-03 已补齐 R25 ToolSource 的 Temporal 回执子集。安装 SDK 可为自定义
+ToolSource 提供独立验证 fixture，检查 Worker 替换、原审批回执和单次
+效果提交。使用同一批原 History 对照验证 Temporal SDK 1.35.0 与 1.37.0。
+跨宿主与真实业务采用继续独立验收。
+[验收记录](../reviews/2026-12-03-temporal-tool-source-adapter-contract.md)
+
+
 **Local 通用受管理异步节点（2026-11-04）：** 本地源码新增 `GraphNode(executor=...)`、版本化 `NodeExecutorRegistry` 与结构化异步端口，组件无需继承内置类。R04 的可选 `workflow_executors` 组件沿原 Profile／JSON／TOML、同步／异步工厂和资源台账装配；R08 将公开声明纯 lower 到原串行 v2／有界并行 v3 Tool 计划，覆盖 Local 图及原 Team／Dynamic 嵌套图。原 Run 继续拥有 Action、审批、额度、核验、回执采纳与恢复，不增加状态机或执行权威。Temporal 继续拒绝 executor 节点（含嵌套）与该 Local 装配组件；完整 R04／R08、专用节点族、循环和流式 Workflow 保持开放。使用及边界见[节点指南](../../docs/managed-async-nodes.md)，最终验证与制品范围见[本批记录](../reviews/2026-11-04-managed-async-nodes.md)。下方旧矩阵和日期记录保留各自历史语义。
 
 **本地基础增量（2026-11-03）：** 固定GET／查询映射和原增量策略的JSON／TOML声明复用ToolSource／组件工厂，源码／安装各440项有限验收。默认POST与缺省Manifest保持，Local／Temporal执行权威不变；推荐原包不含新能力，本批源码、测试与文档仅本地提交，详见[本批记录](../reviews/2026-11-03-foundation-gaps.md)。完整R04／R12／R22及其余长期目标保持独立。
@@ -243,6 +260,10 @@ AgentCaller 负责创建及观察子 Run，携带稳定调用 ID、父子关系�
 
 并行成员使用独立 Session 和不可变上下文；共享知识为有范围的只读检索，共享写状态使用版本／CAS 与明确 reducer。父任务取消按声明传播到子任务，仍活跃的子任务／效果继续占有资源并可观察。成员失败、部分结果、合并策略、最大层级／成员数及总预算均可配置。MessageBus 负责投递，可靠 Inbox／Outbox 负责交接；保持唯一的 Run 执行权威。
 
+轮转团队以已保存的 `member_order` 和各子 Run 的原回执计算下一位成员。显式启用后，策略可读取有界结果窗口，其中只包含已采纳的业务结果和调用身份。成员结束指令由宿主规则限制，派发、审批、取消与恢复仍由原父子 Run 推进。结果窗口按团队定义构建，普通 Team 的恢复请求保持原有形状。[轮转审阅](../../docs/orchestration.md#按顺序轮转审阅)
+
+模型选人复用已注册的无工具 Agent 子 Run。纯 Team 策略提供候选范围并检查模型回执，每次实际模型调用绑定既有预算和恢复身份。选人回执进入执行记录，成员之间的结果窗口保留已采纳的业务输出。[模型选人](../../docs/orchestration.md#用模型选择下一位成员)
+
 ## 6. 数据、工具与上下文的完整链路
 
 ### 6.1 存储角色与远程适配
@@ -254,7 +275,7 @@ AgentCaller 负责创建及观察子 Run，携带稳定调用 ID、父子关系�
 | 长期 Facts | SQLite／内存已交付 | PostgreSQL、Redis | 版本冲突、TTL、删除、召回／有效性、明确数据保留策略 |
 | 原始文档与 Chunk | SQLite／内存已交付 | PostgreSQL／外部知识源 | 原始来源权威、版本、删除与授权；分块策略独立 |
 | 派生向量索引 | SQLite／内存已交付 | pgvector、Qdrant | 维度、模型／分块身份、过滤、删除、来源回读、索引延迟 |
-| 产物／检索缓存／投递 | 本地文件／可选缓存／进程内 Bus 待补 | S3／Redis／Redis Streams、RabbitMQ | 引用提交、孤儿清理、TTL、Inbox／Outbox、背压 |
+| 产物／检索缓存／投递 | 本地文件、可选内存或 SQLite 查询向量缓存、进程内 Bus | S3／Redis 缓存／Redis Streams、RabbitMQ | 引用提交、孤儿清理、TTL、Inbox／Outbox、背压 |
 
 Redis 的会话、缓存和消息适配器分别声明持久性／保留设置；不因服务名相同就默认具有执行日志的可靠性。PostgreSQL 适配器使用其原子事务／CAS 能力；远程数据库不自动带来多 Coordinator。Temporal 后端拥有独立 Workflow／History 执行权威，PG Run 投影仅用于查询。现有同步 ExecutionStore v1 要求事务方法；未来异步数据接口按版本设计桥接，不能偷偷用阻塞客户端包装异步名义。
 
@@ -265,6 +286,10 @@ Redis 的会话、缓存和消息适配器分别声明持久性／保留设置�
 摄入链路为 Connector → Parser → Chunker → 原始知识提交 → Embedding → 派生索引；查询链路为 QueryTransform → Retriever → Fusion／Reranker → 来源回读与授权／版本检查 → Context。各个策略有可替换入口和简单默认：文本解析、字符分块、原查询、词法检索、确定性融合及保序重排。高级组件启用后记录自身版本和成本，不把保序重排当作语义相关性模型。
 
 Embedding 的维度、模型版本、归一化和 Chunker 身份进入索引身份；变更触发显式重建／迁移，不能混用向量。知识删除和撤权立即影响来源有效性，索引及缓存的延迟不允许绕过执行前检查。连接器游标、摄入去重、错误记录、后台任务、重建和删除传播构成完整生命周期。默认词法链路可无模型运行；向量链路提供可配置 API 和独立可选本地模型实现。
+
+精确查询 Embedding 缓存可在向量分支显式开启。默认内存和 SQLite 后端可通过 `EmbeddingCacheStore` 替换。键按 Scope、知识 namespace、Embedding 身份、缓存配置和查询文本隔离。启用时沿用原索引 namespace，检索和来源校验持续读取权威数据，Temporal 继续以原 History 作为可恢复上下文的依据。[装配与边界](../../docs/hybrid-retrieval.md#缓存重复查询的向量)
+
+`PostgresVectorIndex` 通过原 `VectorIndex` 端口提供限定集合与 Scope 的精确余弦检索。PostgreSQL 混合检索 Profile 共用知识库连接，正文和派生向量分别提交，检索仍以知识正文的版本、删除和有效期为准。部署方配置 pgvector 扩展并以独立装配初始化集合，Temporal Worker 沿原 Release 解析数据组件。[部署与替换](../../docs/remote-data.md#在-postgresql-中使用-pgvector-混合检索)
 
 短期记忆保存会话，长期记忆保存确认事实，RAG 保存外部知识。自动提炼单独产生带来源、可信度和冲突状态的候选事实；经过 MemoryPolicy 接受后写入长期存储。摘要、提炼、语义召回有自己的受管理模型／检索步骤与用量，不能藏在同步读取方法中。
 
@@ -396,7 +421,9 @@ TemporalProfile／Catalog 与 TemporalRuntimeBuilder 复用现有组件端口、
 
 Dev73沿R12增加[固定目标HTTP JSON工具](../../docs/http-tools.md)和CLI完整起步；共享有限JSON采纳与原Policy/实际线程，保留执行权威；[最终验收](../reviews/2026-10-11-fixed-business-tools.md)通过，完整目标仍开放。
 
-Dev74沿原MCPTransport提供[HTTP JSON／POST SSE](../../docs/mcp-http.md)，保持原Action、效果核验和真实线程归属。[子集验收](../reviews/2026-10-11-mcp-http.md)通过；持久Session/OAuth/GET恢复仍开放。
+Dev74 沿原 MCPTransport 提供 [HTTP JSON／POST SSE](../../docs/mcp-http.md)，保持原 Action、效果核验和实际线程归属。[原子集验收](../reviews/2026-10-11-mcp-http.md)通过。后续开发源码支持显式[单条响应续接](../../docs/mcp-http.md#续接中断的-post-响应流)及[同实例、同 Scope 的跨调用会话复用](../../docs/mcp-http.md#在发现和多次调用之间复用会话)。服务账号可用[固定端点 OAuth Client Credentials](../../docs/mcp-http.md#服务间-oauth-鉴权)。跨进程会话续接、交互式授权及授权服务自动发现仍开放。
+
+开发源码支持 [ToolRegistry 与 Profile 工具组合](../../docs/managed-tools.md#在一个-profile-组合多个工具来源)，原 ToolSpec、执行登记、审批、效果回执和资源所有权随各来源保留。 Agent 可启用[有界词法工具筛选](../../docs/managed-tools.md#按请求减少发送给模型的工具)，Local 与 Temporal 使用原准备请求验证模型提议。
 
 ## dev75 只读Workspace（子集验收通过）
 

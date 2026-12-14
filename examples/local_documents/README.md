@@ -4,66 +4,32 @@
 
 程序、会话、执行记录和报告保存在本地。模型推理使用你显式配置的 API，服务会收到当前问题、必要的会话历史、工具说明和选中的资料摘录。资料目录应只放允许发送给该 API 的内容。搜索在本地执行；首版使用有界词法检索，不需要向量数据库。
 
-应用发行名为 `relf-local-documents-example`，版本 `0.1.0`；Python 模块为 `local_documents`，命令为 `relf-docs`。本示例与 SDK 分别安装，应用逻辑不加入 SDK。
+应用发行名为 `relf-local-documents-example`，Python 模块为 `local_documents`，命令为
+`relf-docs`。应用包元数据固定本批 SDK 的精确版本。
 
 ## 1. 从空目录安装
 
-本轮选择的运行环境是 POSIX／Python 3.12。代码要求 Python 3.11 以上，但其他 Python 版本、Windows 和其他平台不因本说明取得验收资格。
+按[安装指南](../../docs/installation.md)创建独立虚拟环境，从正式 PyPI 安装 SDK，再从 GitHub Release 安装同版本资料助手 wheel。命令中的 SHA-256 核对资料助手原包。安装后运行 `pip check` 和 `relf-docs --help`。
 
-准备同一份 SDK wheel 与完整的本示例目录。将下面两个绝对路径替换为收到的实际路径；也可以先将完整源码压缩副本解压，再把 `APP_SOURCE` 指向其中的 `examples/local_documents`。不要只复制 `src`，还需要本目录的配置、演示资料和包元数据。
+再从同一 [GitHub Release](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a21) 下载 `relf_local_documents_example-0.1.0a21.tar.gz`。将 `APP_SDIST` 改为实际路径，核对摘要后提取配置和示例资料。
 
-```sh
-SDK_WHEEL="/ABS/relf-agent/dist/public-preflight-fixes-20261030/private-artifacts/relf_agent-0.1.0a8+maintenance.a97223496646bac0-py3-none-any.whl"
-APP_SOURCE="/ABS/relf-agent/examples/local_documents"
-SDK_SHA256="从当前交付页复制对应 SDK wheel 的 SHA256"
-
-mkdir relf-docs-demo
-cd relf-docs-demo
-python3.12 -m venv .venv
-. .venv/bin/activate
-```
-
-从[当前交付入口](../../docs/current-delivery.md)复制该 wheel 的 SHA256 填入 `SDK_SHA256`，不要沿用历史包哈希。核对 SDK 文件。这个命令在 macOS／Linux 均不依赖额外的 SHA 工具：
-
-```sh
-python - "$SDK_WHEEL" "$SDK_SHA256" <<'PY'
+```bash
+APP_SDIST="/实际路径/relf_local_documents_example-0.1.0a21.tar.gz"
+python - "$APP_SDIST" <<'PY' || exit 1
 import hashlib
 import sys
 from pathlib import Path
-expected = sys.argv[2]
-actual = hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest()
-assert actual == expected, (actual, expected)
-print("SDK SHA256 OK:", actual)
+
+with Path(sys.argv[1]).open('rb') as stream:
+    actual = hashlib.file_digest(stream, 'sha256').hexdigest()
+expected = 'e07c16e741fe5f1b5d07c60ff80d64d790a3821f4f9c9613548ab934c867dab6'
+if actual != expected:
+    raise SystemExit('资料助手 sdist 的 SHA-256 不匹配')
 PY
-```
-
-先安装这份精确 SDK，再进行普通安装；不使用 editable 安装，不设置指向仓库的 `PYTHONPATH`。
-
-```sh
-python -m pip install "$SDK_WHEEL"
-python -m pip install "$APP_SOURCE"
-python -m pip check
-python - <<'PY'
-import importlib.metadata as m
-import local_documents
-import relf_agent
-print("SDK:", m.version("relf-agent"), relf_agent.__file__)
-print("App:", m.version("relf-local-documents-example"), local_documents.__file__)
-assert m.version("relf-agent") == "0.1.0a8+maintenance.a97223496646bac0"
-assert m.version("relf-local-documents-example").split("+", 1)[0] == "0.1.0"
-assert m.version("relf-local-documents-example") == local_documents.__version__
-assert "site-packages" in local_documents.__file__
-assert "site-packages" in relf_agent.__file__
-PY
-```
-
-源码目录普通安装会构建应用包，并可能获取 Python 构建依赖。冻结交付时也可将第二条安装命令替换为收到的精确应用 wheel 路径，先按交付记录核对它的 SHA。SDK 仍使用上面原 wheel，不从索引寻找同名替代品，也不重建原 SDK。
-
-复制本地运行材料，后续命令都在这个新目录执行：
-
-```sh
-cp "$APP_SOURCE/assistant.example.toml" assistant.toml
-cp -R "$APP_SOURCE/demo-documents" demo-documents
+mkdir app-source
+tar -xzf "$APP_SDIST" -C app-source --strip-components=1
+cp app-source/assistant.example.toml assistant.toml
+cp -R app-source/demo-documents demo-documents
 ```
 
 ## 2. 配置资料、输出和模型

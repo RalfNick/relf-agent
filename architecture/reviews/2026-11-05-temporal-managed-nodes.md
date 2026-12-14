@@ -42,7 +42,7 @@ Temporal 显式注册 `workflow_executors` 后，支持无会话的 `GraphNode(e
 
 ## 准确本地验证制品
 
-不是新的公开 Alpha，不替换[原推荐 SDK／资料助手组合](../../docs/current-delivery.md#原推荐组合与来源)。基础源码版本仍为0.1.0a8，构建副本使用唯一私有版本；应用没有改动或重建。
+不是新的公开 Alpha，不替换[原推荐 SDK／资料助手组合](https://github.com/RalfNick/relf-agent/blob/3ead6ec67c279162ced61928411e4d87c5d0f1c2/docs/current-delivery.md#原推荐组合与来源)。基础源码版本仍为0.1.0a8，构建副本使用唯一私有版本；应用没有改动或重建。
 
 | 制品 | 准确值 |
 | --- | --- |

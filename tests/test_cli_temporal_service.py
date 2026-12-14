@@ -82,7 +82,8 @@ def test_actual_cli_activity_approval_restart_original_receipt_and_history(tmp_p
                     result = await engine.drive(handle.run_id, wait_seconds=20)
                     assert result.state == "succeeded" and result.result == "done"
                     await replay_temporal_history(
-                        await client.get_workflow_handle(handle.run_id).fetch_history()
+                        await client.get_workflow_handle(handle.run_id).fetch_history(),
+                        namespace=client.namespace,
                     )
                     assert (tmp_path / "started").exists()
             finally:
@@ -199,7 +200,8 @@ def test_actual_cli_write_uses_durable_journal_and_once_business_effect(tmp_path
                     result = await engine.drive(handle.run_id, wait_seconds=20)
                     assert result.state == "succeeded" and result.result == "written"
                     await replay_temporal_history(
-                        await client.get_workflow_handle(handle.run_id).fetch_history()
+                        await client.get_workflow_handle(handle.run_id).fetch_history(),
+                        namespace=client.namespace,
                     )
             finally:
                 await assembly.aclose(wait_timeout=30)

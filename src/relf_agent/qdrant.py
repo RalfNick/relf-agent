@@ -17,7 +17,7 @@ import httpx
 from .errors import MemoryBackendError, ValidationError
 from .retrieval import _integer, _scope, _text
 from .types import canonical
-from .vector import VectorHit, _entries, _unit
+from .vector import VectorHit, VectorSource, _entries, _prune_version, _source_page, _unit
 
 _MAX_RESPONSE_BYTES = 4_000_000
 _MISSING = object()
@@ -74,13 +74,15 @@ def _prefix(scope, namespace):
     return prefix
 
 
-def _filter(prefix, document_id=None):
+def _filter(prefix, document_id=None, through_version=None):
     conditions = [
         {"key": key, "match": {"value": value}}
         for key, value in zip(("workspace", "principal", "namespace"), prefix, strict=True)
     ]
     if document_id is not None:
         conditions.append({"key": "document_id", "match": {"value": document_id}})
+    if through_version is not None:
+        conditions.append({"key": "version", "range": {"lte": through_version}})
     return {"must": conditions}
 
 
@@ -252,6 +254,48 @@ class QdrantVectorIndex:
         ]
         self._completed(await self._request("PUT", "/points", body={"points": points}, wait=True))
 
+    async def contains_sources(self, scope, namespace, sources):
+        prefix = _prefix(scope, namespace)
+        sources = _source_page(sources)
+        self._assert_open()
+        if not sources:
+            return True
+        expected = {_point_id(prefix, source.chunk_id): source for source in sources}
+        result = await self._request(
+            "POST",
+            "/points",
+            body={"ids": list(expected), "with_payload": True, "with_vector": False},
+        )
+        try:
+            if not isinstance(result, list) or len(result) > len(expected):
+                raise ValueError
+            actual = {}
+            for point in result:
+                key, payload = point["id"], point["payload"]
+                if (
+                    key not in expected
+                    or key in actual
+                    or any(
+                        payload[name] != field
+                        for name, field in zip(
+                            ("workspace", "principal", "namespace"), prefix, strict=True
+                        )
+                    )
+                ):
+                    raise ValueError
+                source = VectorSource(
+                    payload["chunk_id"],
+                    payload["document_id"],
+                    payload["version"],
+                    payload["text_digest"],
+                )
+                if key != _point_id(prefix, source.chunk_id):
+                    raise ValueError
+                actual[key] = source
+        except (KeyError, TypeError, ValueError, ValidationError):
+            raise MemoryBackendError("Qdrant returned invalid or foreign source evidence") from None
+        return actual == expected
+
     async def search(self, scope, namespace, vector, *, limit=5):
         prefix = _prefix(scope, namespace)
         query = _unit(vector, self.dimensions)
@@ -298,12 +342,23 @@ class QdrantVectorIndex:
         return sorted(hits, key=lambda hit: (-hit.score, hit.document_id, hit.chunk_id))
 
     async def delete_document(self, scope, namespace, document_id):
+        await self._delete_document(scope, namespace, document_id)
+
+    async def prune_document(self, scope, namespace, document_id, *, through_version):
+        # A floating-point range must never round up to the next version.
+        _prune_version(through_version, maximum=2**53 - 1)
+        await self._delete_document(scope, namespace, document_id, through_version)
+
+    async def _delete_document(self, scope, namespace, document_id, through_version=None):
         prefix = _prefix(scope, namespace)
         _text(document_id, "Document identity")
         self._assert_open()
         self._completed(
             await self._request(
-                "POST", "/points/delete", body={"filter": _filter(prefix, document_id)}, wait=True
+                "POST",
+                "/points/delete",
+                body={"filter": _filter(prefix, document_id, through_version)},
+                wait=True,
             )
         )
 

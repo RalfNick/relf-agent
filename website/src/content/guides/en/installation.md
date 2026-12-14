@@ -1,64 +1,55 @@
 ---
 title: Installation
-description: Prepare a small Python environment and run Relf-Agent locally from source.
+description: Install the SDK from PyPI and the document assistant from GitHub Releases.
 locale: en
 slug: installation
-sources: [docs/installation.md, docs/getting-started.md, docs/project-naming.md]
+sources: [docs/installation.md, docs/getting-started.md, docs/current-delivery.md, docs/releases/0.1.0a21.md, docs/document-ingestion.md]
 ---
 
 ## Requirements
 
-Use **Python 3.11 or newer** in a virtual environment. The local introduction uses SQLite and an offline provider. It needs no model key, Redis, Temporal or Docker. Linux and macOS are the local development environments described by the project.
+Use **Python 3.11–3.13** and a virtual environment. The commands use Python 3.12. You can substitute `python3.11` or `python3.13`. The local SDK uses SQLite by default. The offline demo needs no model key, Redis, Temporal, or Docker.
 
-Relf-Agent is in Alpha. APIs and deployment combinations continue to evolve. See the repository's [implementation status (Chinese)](repo:docs/implementation-status.md) for the actual verification scope of each combination.
+## Install the SDK from PyPI
 
-This guide pins the **0.1.0a8** source of Relf-Agent at `RalfNick/relf-agent`. Its distribution, Python import and CLI names are `relf-agent`, `relf_agent`, and `relf` / `relf-*`.
-
-## Install from source
+Create a virtual environment in an empty directory and install the SDK from [PyPI](https://pypi.org/project/relf-agent/0.1.0a21/).
 
 ```bash
-git clone https://github.com/RalfNick/relf-agent.git
-cd relf-agent
-git checkout 300c62ce8dd417df6b471ce1c10a1b7a562d2c46
-git rev-parse HEAD
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e .
-relf --version
+python -m pip install relf-agent==0.1.0a21
 python -m pip check
+relf --version
 ```
 
-This documentation baseline is SDK **0.1.0a8**, commit `300c62ce8dd417df6b471ce1c10a1b7a562d2c46`, verified on 2026-10-31. The checkout command pins it; `relf --version` should show `0.1.0a8`. The base dependencies include `httpx` and `jsonschema`. Newer source may differ; keep the original SDK and configuration for old runs.
+Confirm that the CLI prints `Relf-Agent 0.1.0a21`. Import the SDK as `relf_agent` and use `relf` on the command line. Continue to the [quickstart](/en/docs/quickstart/) to run the offline ticket example.
 
-> This site verifies the fixed **maintenance source with base version a8**, not the original `0.1.0a8` archives or the privately frozen `0.1.0a8+maintenance.0608576182db502f` candidate. Maintenance retains the base version: also check `git rev-parse HEAD`; `relf --version` alone cannot identify this source. Exact private files, hashes and separate acceptance are in the [current delivery record on main (Chinese; follows the branch)](current-delivery:docs/current-delivery.md). This page provides a publicly retrievable source installation, without claiming a new PyPI/GitHub package, platform qualification or independent adoption. The [historical a2 archive](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a2) keeps its own entrypoints and evidence. Keep environments separate; old Runs, History and function identities are not automatically migrated.
+## Install the document assistant from GitHub Releases
 
-If you have a local wheel, install it in a virtual environment with `python -m pip install /actual/path/package.whl`. Verify its source and version.
+Install the SDK above, then install the matching document assistant wheel from the [GitHub Release](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a21) in the same virtual environment. The link includes the original wheel's SHA-256 digest.
 
-## Complete a local task first
+```bash
+python -m pip install 'https://github.com/RalfNick/relf-agent/releases/download/v0.1.0a21/relf_local_documents_example-0.1.0a21-py3-none-any.whl#sha256=1e1217800eaa1e412cf6ec0ba971945f04c9a5a95732e38e80684391ed691b85'
+python -m pip check
+relf-docs --help
+```
 
-Continue to the [complete offline quickstart](/en/docs/quickstart/). Create a project, approve, resume and inspect the result on one page. This flow needs no optional dependencies or model credentials.
+Follow the [document assistant tutorial (Chinese)](repo:examples/local_documents/README.md) to set up the document directory and model.
 
 ## Add optional dependencies
 
-Run these commands from the source checkout with the virtual environment active. Installing clients does not provision external services.
+Install extras in the active virtual environment as needed. For example, `python -m pip install 'relf-agent[pdf]==0.1.0a21'` enables PDF ingestion. Redis, PostgreSQL, and Temporal services need separate deployment or configuration.
 
-| Purpose | Command |
+| Purpose | Extra |
 | --- | --- |
-| Development and tests | `python -m pip install -e '.[dev]'` |
-| Skill document parsing | `python -m pip install -e '.[skills]'` |
-| Tokenizer protocol accounting | `python -m pip install -e '.[tokenizer]'` |
-| Text PDF ingestion | `python -m pip install -e '.[pdf]'` |
-| Redis client | `python -m pip install -e '.[redis]'` |
-| PostgreSQL client | `python -m pip install -e '.[postgres]'` |
-| Temporal client and related dependencies | `python -m pip install -e '.[temporal]'` |
+| Text PDF ingestion | `pdf` |
+| Excel workbook ingestion | `xlsx` |
+| Skill document parsing | `skills` |
+| Tokenizer protocol accounting | `tokenizer` |
+| Redis client | `redis` |
+| PostgreSQL client | `postgres` |
+| Temporal client | `temporal` |
 
-The complete extras are declared in [pyproject.toml](repo:pyproject.toml). Supply model credentials through the process environment, outside source control.
+See [pyproject.toml](repo:pyproject.toml) for the full list of extras and the [contributing guide](repo:CONTRIBUTING.md) for source development.
 
-## Verify the installation
-
-```bash
-relf --help
-relf --version
-```
-
-If `relf` cannot be found, activate the virtual environment and inspect `python -m pip show relf-agent`. Continue to the [quickstart](/en/docs/quickstart/) for local approval and cross-process recovery.
+If `relf` cannot be found, activate the virtual environment where you installed the SDK, then run `python -m pip show relf-agent` to check its location.

@@ -2,7 +2,6 @@
 
 import inspect
 import json
-from dataclasses import asdict
 
 from .binding_artifacts import _method_binding, _method_matches
 from .binding_definitions import AgentDefinition
@@ -60,7 +59,7 @@ def _stage_agent(stage):
     if type(agent) is AgentDefinition:
         spec, encoded = agent.spec, agent.to_dict()
     elif type(agent) is AgentSpec:
-        spec, encoded = agent, {"kind": "agent", **asdict(agent)}
+        spec, encoded = agent, {"kind": "agent", **agent.to_dict()}
     else:
         raise ValidationError(
             "Parent verification stage requires an original AgentSpec or AgentDefinition"
@@ -120,16 +119,25 @@ def _current_registration(policy):
         if policy.verifier_budget < spec.model_credits:
             raise ValidationError("Verifier budget cannot cover declared model credits")
         stage["agent"] = encoded
+    elif policy.executor_stage is not None:
+        from .parent_verification_stage import ExecutorParentVerificationStage
+
+        if type(policy.executor_stage) is not ExecutorParentVerificationStage:
+            raise ValidationError("Executor stage requires ExecutorParentVerificationStage")
+        stage = _component_registration(policy.executor_stage, ("prepare", "interpret"))
+        stage["workflow"] = policy.executor_stage.workflow.to_dict()
     identity = {
         "kind": "parent-completion-policy",
         "version": "1",
         "gate": gate["identity"],
-        "model_stage": None if stage is None else stage["identity"],
+        "model_stage": None if policy.model_stage is None else stage["identity"],
         "verifier_budget": policy.verifier_budget,
         "max_source_bytes": policy.max_source_bytes,
         "max_receipts": policy.max_receipts,
         "max_evidence_children": policy.max_evidence_children,
     }
+    if policy.executor_stage is not None:
+        identity["executor_stage"] = stage["identity"]
     return {
         "identity": identity,
         "implementation_digest": digest(
@@ -147,11 +155,12 @@ def _initialize_policy(policy):
     registration = _current_registration(policy)
     policy._registration_json = canonical(registration)
     policy._identity_json = canonical(registration["identity"])
-    policy._original_components = (policy.gate, policy.model_stage)
+    policy._original_components = (policy.gate, policy.model_stage, policy.executor_stage)
     policy._method_pins = [(policy.gate, "verify", _method_binding(policy.gate.verify))]
-    if policy.model_stage is not None:
+    stage = policy.managed_stage
+    if stage is not None:
         policy._method_pins.extend(
-            (policy.model_stage, name, _method_binding(getattr(policy.model_stage, name)))
+            (stage, name, _method_binding(getattr(stage, name)))
             for name in ("prepare", "interpret")
         )
 
@@ -169,6 +178,7 @@ def validate_policy(policy, parent_kind=None):
     if (
         policy.gate is not policy._original_components[0]
         or policy.model_stage is not policy._original_components[1]
+        or policy.executor_stage is not policy._original_components[2]
         or any(
             not _method_matches(getattr(component, name, None), pin)
             for component, name, pin in policy._method_pins
@@ -243,23 +253,46 @@ def gate_verdict(policy, request):
 
 def prepare_stage_input(policy, request):
     validate_request_bounds(policy, request)
-    if policy.model_stage is None:
+    stage = policy.managed_stage
+    if stage is None:
         raise ValidationError("Parent policy has no managed verification stage")
-    result = _json(_invoke(policy, request, policy.model_stage.prepare))
+    result = _json(_invoke(policy, request, stage.prepare))
     if len(canonical(result).encode("utf-8")) > policy.max_source_bytes:
         raise ValidationError("Prepared verification source exceeds declared byte bounds")
-    spec, _ = _stage_agent(policy.model_stage)
-    if len(canonical(result)) > spec.max_context_chars:
-        raise ValidationError("Prepared verification source exceeds Agent context bounds")
+    if policy.model_stage is not None:
+        spec, _ = _stage_agent(stage)
+        if len(canonical(result)) > spec.max_context_chars:
+            raise ValidationError("Prepared verification source exceeds Agent context bounds")
     return result
 
 
 def interpret_stage_output(policy, request, output):
     validate_request_bounds(policy, request)
-    if policy.model_stage is None:
+    stage = policy.managed_stage
+    if stage is None:
         raise ValidationError("Parent policy has no managed verification stage")
     output = _json(_completed(output))
-    spec, _ = _stage_agent(policy.model_stage)
-    if not _matches(spec.output_schema, output):
+    schema = (
+        _stage_agent(stage)[0].output_schema
+        if policy.model_stage is not None
+        else stage.workflow.to_dict()["output_schema"]
+    )
+    if not _matches(schema, output):
         raise ValidationError("Managed verification output violates its original Verdict Schema")
-    return validate_verdict(request, _invoke(policy, request, policy.model_stage.interpret, output))
+    return validate_verdict(request, _invoke(policy, request, stage.interpret, output))
+
+
+def executor_release(policy, registration):
+    from .parent_verification_stage import original_executor_node
+    from .schema_validation import is_valid
+
+    workflow = policy.executor_stage.workflow
+    node = original_executor_node(workflow)
+    spec = registration["spec"]
+    if spec["name"] != node.executor or spec["effect"] != "read_only":
+        raise ValidationError("Parent verification requires a read-only executor")
+    if spec["cost"] > policy.verifier_budget:
+        raise ValidationError("Verifier budget cannot cover the registered executor cost")
+    if not is_valid(node.config, spec["config_schema"]):
+        raise ValidationError("Verifier config differs from the registered executor Schema")
+    return _json({"definition": workflow.to_dict(), "executor_registration": registration})

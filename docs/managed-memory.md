@@ -84,8 +84,8 @@ cannot confer permissions. Choose paths that your host permits to become memory.
 
 The default namespace is `auto-memory`. Set `namespace=spec.name` to let the
 ordinary LocalEngine recall these observations for that Agent, preferably with a
-bounded MemoryRecallPolicy. Temporal shared memory recall remains a separate,
-unimplemented feature; consolidation can use explicit external memory adapters.
+bounded MemoryRecallPolicy. For Temporal, configure the same Facts backend on
+each Worker that serves the Agent's release.
 
 Inject `memory=` to use existing InMemoryMemory, SQLiteMemory, RedisMemory or
 PostgresMemory, or your CAS/recall/validate_facts implementation. Initialize and
@@ -102,8 +102,8 @@ Model failures are retained as extraction Run failures. `run()` preserves the
 successful business result and reports `memory.status=failed`; it does not undo
 business effects. `consolidate()` raises a typed error so a service can arrange
 recovery explicitly. A successful Run with an empty model selection is valid.
-Automatic semantic deduplication, belief revision, retraction and atomic multi-fact
-transactions are not implemented.
+Automatic semantic deduplication, belief revision, and atomic multi-fact admission
+remain open.
 
 For model summaries, prepare one managed proposal explicitly:
 
@@ -140,6 +140,41 @@ summaries remain the offline option.
 Both managed summary and model extraction work with synchronous LocalEngine
 controls or asynchronous TemporalEngine controls. Temporal custom context is
 registered separately; see [Temporal custom context](temporal-custom-context.md).
+
+## Retract a versioned fact
+
+Call `retract_fact` from your host application after it has authorized the change.
+Pass the Facts port, the trusted Scope, the namespace and key, and the version
+you intend to withdraw.
+
+```python
+from relf_agent import Scope, retract_fact
+
+version = await retract_fact(
+    memory,
+    Scope("workspace", "customer"),
+    "preferences",
+    "language",
+    expected_version=3,
+)
+assert version == 4
+```
+
+The original Facts port replaces the value with an expired record and returns
+the next version. In-memory, SQLite, Redis and PostgreSQL adapters use their
+existing compare-and-set implementation. Custom synchronous or asynchronous
+adapters can use the same helper when they honor `put_fact` version and expiry
+semantics. A missing key or conflicting version raises `ValidationError`.
+Use the returned version when intentionally writing a replacement.
+
+Subsequent fact reads omit the withdrawn value. Context assembled from an older
+fact version fails current-fact validation before a fresh model dispatch.
+An indexed store detects the source snapshot change and requires a rebuild.
+Rebuild from the updated source to exclude the withdrawn value.
+
+Retraction applies to a single key and scope. Prior Run evidence, Session
+messages, summaries, backups, and separate fact keys follow their own retention
+rules. Removing data from those resources requires a separate operation.
 
 ## In-Run rule stage
 

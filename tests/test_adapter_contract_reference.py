@@ -5,6 +5,7 @@ import importlib
 import inspect
 import os
 import sqlite3
+from contextlib import closing
 from dataclasses import asdict, replace
 
 import pytest
@@ -109,7 +110,7 @@ def test_reference_rejects_a_different_real_database_at_the_original_path(
     if replacement == "delete-and-recreate":
         path.unlink()
     os.replace(alternate.path, path)
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         replacement_audit = list(connection.execute("SELECT kind,count FROM audit"))
     assert adapter.identity == identity
     try:
@@ -126,7 +127,7 @@ def test_reference_rejects_a_different_real_database_at_the_original_path(
         os.fstat(descriptor)
     with pytest.raises(DefinitionMismatch):
         source.audit()
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         assert list(connection.execute("SELECT kind,count FROM audit")) == replacement_audit
         assert connection.execute("SELECT text,source_uri FROM sources").fetchone() == (
             "cache replacement",

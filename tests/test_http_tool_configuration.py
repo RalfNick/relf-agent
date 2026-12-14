@@ -4,6 +4,7 @@ import asyncio
 import copy
 import json
 import sqlite3
+from contextlib import closing
 
 import pytest
 
@@ -172,7 +173,7 @@ def test_committed_write_with_lost_response_retains_original_effect_protocol(tmp
                     assert status.state == "waiting_reconciliation" and len(calls) == 1
 
         asyncio.run(run())
-        with sqlite3.connect(tmp_path / "business.sqlite") as connection:
+        with closing(sqlite3.connect(tmp_path / "business.sqlite")) as connection, connection:
             assert connection.execute("SELECT count(*) FROM effects").fetchone()[0] == 1
 
 

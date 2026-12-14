@@ -8,7 +8,7 @@ import pytest
 
 from relf_agent.embedding_response import EmbeddingResponse
 from relf_agent.embeddings import HashEmbeddingProvider
-from relf_agent.errors import ProviderError, ValidationError
+from relf_agent.errors import DefinitionMismatch, ProviderError, ValidationError
 from relf_agent.planning_evaluation import EvaluationLimits
 from relf_agent.rag_evaluation_cases import load_rag_cases
 from relf_agent.storage import SQLiteStore
@@ -498,3 +498,80 @@ def test_each_adapter_timeout_is_not_a_whole_run_wait_timeout(tmp_path):
         original = store.run(row["run_id"])
         assert original["state"] == "succeeded"
     assert row["state"] == original["state"] and row["passed"]
+
+
+def test_explicit_fusion_is_reported_and_pinned_through_recovery(tmp_path):
+    evaluate, fixture = api()
+    case = load_rag_cases()[0]
+    declared = {"rank_constant": 1, "weights": {"vector": 2}}
+
+    async def run():
+        default = await evaluate(fixture(), cases=[case], evidence_dir=tmp_path / "default")
+        tuned = await evaluate(
+            fixture(), cases=[case], evidence_dir=tmp_path / "tuned", fusion=declared
+        )
+        return default, tuned
+
+    default, tuned = asyncio.run(run())
+    assert "fusion" not in default
+    assert tuned["fusion"] == {"kind": "rrf", "version": "1", **declared}
+    assert default["passed"] == tuned["passed"] == 1
+    default_row, tuned_row = default["cases"][0], tuned["cases"][0]
+    assert default_row["runtime_profile_sha256"] != tuned_row["runtime_profile_sha256"]
+    assert tuned_row["replay_same_receipt"]
+    assert tuned_row["recovery"] == {"additional_model_calls": 0, "additional_embedding_calls": 0}
+    with SQLiteStore(tmp_path / "tuned" / f"{case['id']}-0.sqlite", readonly=True) as store:
+        actual = store.run(tuned_row["run_id"])["manifest"]["knowledge"]["retriever"]["fusion"]
+    assert all(actual[key] == value for key, value in tuned["fusion"].items())
+
+
+def test_fusion_must_be_valid_before_any_evaluation_resources_are_created(tmp_path):
+    evaluate, _ = api()
+    with pytest.raises(ValidationError, match="unregistered branch"):
+        asyncio.run(evaluate(fusion={"weights": {"unknown": 2}}, evidence_dir=tmp_path))
+    assert not list(tmp_path.iterdir())
+
+
+def test_pending_run_can_resume_only_with_original_fusion(tmp_path):
+    from relf_agent.agent_runtime import Runtime
+    from relf_agent.rag_evaluation import (
+        RAG_OUTPUT_SCHEMA,
+        OfflineRAGProvider,
+        _assembly,
+        _AuditedEmbedding,
+        _prepare,
+    )
+    from relf_agent.task_evaluation_provider import PinnedEvaluationProvider
+    from relf_agent.types import AgentSpec
+
+    case = load_rag_cases()[0]
+    limits = EvaluationLimits()
+    provider = PinnedEvaluationProvider(OfflineRAGProvider(), limits)
+    embedding = _AuditedEmbedding(HashEmbeddingProvider(), 128, limits.timeout_seconds)
+    path = tmp_path / "run.sqlite"
+    spec = AgentSpec("rag-evaluation", "Answer from manuals.", output_schema=RAG_OUTPUT_SCHEMA)
+    builder, profile, resources = _assembly(
+        tmp_path, case["id"], 0, provider, embedding, fusion={"rank_constant": 1}
+    )
+    other_builder, other_profile, _ = _assembly(
+        tmp_path, case["id"], 0, provider, embedding, fusion={"rank_constant": 60}
+    )
+
+    async def run():
+        async with Runtime(await builder.abuild(profile, path), owned=True) as runtime:
+            await _prepare(resources, runtime.scope, case)
+            receipt = runtime.engine.submit(spec, case["question"], command_id="original")
+
+        indexed = len(embedding.attempts)
+        async with Runtime(await other_builder.abuild(other_profile, path), owned=True) as runtime:
+            with pytest.raises(DefinitionMismatch, match="differs from this Run"):
+                await runtime.engine.drive(receipt.run_id)
+            assert runtime.engine.status(receipt.run_id).state == "queued"
+            assert len(embedding.attempts) == indexed and not provider.attempts
+
+        async with Runtime(await builder.abuild(profile, path), owned=True) as runtime:
+            assert runtime.engine.submit(spec, case["question"], command_id="original") == receipt
+            assert (await runtime.engine.drive(receipt.run_id)).state == "succeeded"
+            assert len(embedding.attempts) == indexed + 1 and len(provider.attempts) == 1
+
+    asyncio.run(run())

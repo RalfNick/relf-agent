@@ -17,6 +17,7 @@ from typing import Protocol
 
 from .adapter_contract_catalog import catalog_for
 from .adapter_contract_types import AdapterContractCaseResult, AdapterContractCleanupPending
+from .adapter_contracts import _wait_for_original as _finish
 from .errors import DefinitionMismatch, ValidationError
 from .ports import is_async_callable
 from .runtime_lifecycle import BuildContext
@@ -452,18 +453,6 @@ def _confirmed(engine, run_id, output):
     _check(len(action["attempts"]) == 1 and action["attempts"][0]["status"] == "completed")
     _settled(engine, run_id)
     return action
-
-
-async def _finish(task):
-    interrupted = False
-    while not task.done():
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            interrupted = True
-        except Exception:
-            break
-    return interrupted
 
 
 class _PausedCallPending(Exception):

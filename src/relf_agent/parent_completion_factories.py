@@ -45,6 +45,17 @@ def _stage(declaration):
     return ModelParentVerificationStage(**config)
 
 
+def _executor_stage(declaration):
+    from .parent_verification_stage import ExecutorParentVerificationStage
+
+    value = component_declaration(declaration)
+    if value["adapter"] != "executor":
+        raise ValidationError("Unknown parent executor verification adapter")
+    config = value["config"]
+    _fields(config, {"executor", "config"}, {"executor"})
+    return ExecutorParentVerificationStage(**config)
+
+
 def configured_parent_completion(config, context=None):
     from .parent_completion import ParentCompletionPolicy
     from .parent_completion_protocol import validate_policy
@@ -60,6 +71,7 @@ def configured_parent_completion(config, context=None):
             {
                 "gate",
                 "model_stage",
+                "executor_stage",
                 "verifier_budget",
                 "max_source_bytes",
                 "max_receipts",
@@ -67,10 +79,14 @@ def configured_parent_completion(config, context=None):
             },
             {"gate"},
         )
-        options = {k: v for k, v in value.items() if k not in {"gate", "model_stage"}}
+        options = {
+            k: v for k, v in value.items() if k not in {"gate", "model_stage", "executor_stage"}
+        }
         options["model_stage"] = (
             None if value.get("model_stage") is None else _stage(value["model_stage"])
         )
+        if value.get("executor_stage") is not None:
+            options["executor_stage"] = _executor_stage(value["executor_stage"])
         try:
             policy = ParentCompletionPolicy(_gate(value["gate"]), **options)
             validate_policy(policy)
@@ -100,6 +116,11 @@ def preflight_parent_completion_providers(profile):
     for value in config["policies"].values():
         if type(value) is not dict:
             raise ValidationError("Invalid parent completion policy configuration")
+        if (
+            value.get("executor_stage") is not None
+            and "workflow_executors" not in profile.components
+        ):
+            raise ValidationError("Parent verification requires a workflow_executors declaration")
         declaration = value.get("model_stage")
         if declaration is None:
             continue

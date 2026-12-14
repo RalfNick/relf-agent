@@ -237,13 +237,15 @@ def test_html_changed_extraction_behavior_cannot_keep_registered_pipeline(
     asyncio.run(run())
 
 
-def test_html_malformed_marked_declaration_has_typed_error():
+@pytest.mark.parametrize("tag", [b"<![foo]>", b"<![foo>"], ids=["marked-section", "bogus-comment"])
+def test_html_malformed_marked_declaration_has_typed_error(tag):
     with pytest.raises(ValidationError):
-        parser().parse(SourceDocument("a", b"<![foo]><p>text</p>", "text/html"))
+        parser().parse(SourceDocument("a", tag + b"<p>text</p>", "text/html"))
 
 
 @pytest.mark.parametrize("tag", ["<![if]>", "<![CDATA[]]>"], ids=["conditional", "cdata"])
 def test_html_unknown_declarations_count_toward_parser_budget(tag):
+    assert parser().parse(SourceDocument("a", tag.encode(), "text/html")).document.text == ""
     with pytest.raises(ValidationError):
         parser().parse(SourceDocument("a", (tag * 65537).encode(), "text/html"))
 

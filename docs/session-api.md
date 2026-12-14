@@ -43,14 +43,46 @@ the saved RunRef as described in [reconnect](agent-api.md#wait-controls-and-reco
 `run` returns WaitResult; use submit for AgentRun with `.turn` (TurnAdmission).
 Each accepted Turn has a stable turn_id, increasing turn_seq, original binding
 revision, input digest and RunRef. Coordination also fixes the Runtime authority_locator; reconnect with the original locator, not an unregistered alias. Duplicate command_id returns the exact original
-Turn/receipt. Reusing it with changed input/budget/ref conflicts. History is read
+Turn/receipt. Reusing it with changed input, budget, ref or deadline conflicts. History is read
 through the existing Session/context ports; this does not claim real recall quality.
+
+Native Agent Sessions also accept bounded [image Turns](vision-inputs.md#在-session-提交图片).
+The image is pinned for that Turn and its recovery. Later Turns receive the
+previous prompt text and accepted result through the usual history.
 
 Shared Runtime uses `await agent.open_session(...)` or
 `await runtime.open_session(AgentHarness(definition), session_id, command_id=...)`.
 `runtime.attach_session(SessionRef.from_dict(ref))` observes the existing route.
 Attach/status/turns do not resume work. Use the original RunRef and explicit
 resume/approve/cancel/reconcile; human control is not a new Turn.
+
+## Set a business deadline for a Turn
+
+`session.submit()` and `session.run()` accept `deadline_at` on Local when the
+execution Store supports [persistent deadlines](local-execution-policy.md#存储与-schema).
+Pass an absolute UTC timestamp in seconds. Save that value with the command ID
+so retries after a disconnect recover the original Turn and receipt.
+
+```python
+from time import time
+
+cutoff = time() + 300
+turn = await session.submit("Prepare the order update", command_id="turn-3", deadline_at=cutoff)
+observed = await turn.wait(wait_timeout=2)
+```
+
+The Run uses the earlier of `cutoff` and the host's configured Run deadline.
+Approvals are bounded by the original Run deadline. `wait_timeout` only limits
+this observation. A deadline can stop new dispatch and drive the Run into
+cancellation. The Session remains busy while a handler or an unresolved effect
+still holds the original Turn. A deadline that has already passed can produce a
+Turn receipt, but that Turn cannot dispatch work.
+
+The same input applies to Local Agent, sequence, graph, Team and dynamic DAG
+Sessions and to Local Sessions backed by an external conversation store.
+Scoped Temporal and non-Coding public deployment Sessions accept the same input
+for Agent, sequence, graph, Team and dynamic DAG Turns. [Temporal deadline setup](temporal-sessions.md#为-turn-设置绝对业务期限)
+See the [Local acceptance record](../architecture/reviews/2026-12-03-local-session-deadlines.md).
 
 ## Busy, binding and rebind
 
@@ -195,6 +227,45 @@ itself fails, the Store preserves the original error and refuses further use;
 close/reopen and restore original references for recovery. Uncommitted state cannot
 be used as successful completion evidence.
 
+## 从 Local Session Turn 的检查点建立分支
+
+在同一个 SQLite 执行库中，静态图或动态 DAG 的 Session Turn 结算后，可从保留的节点检查点启动新 Session。传入一个尚未使用的 `session_id`。动态 DAG 还需传入原节点的 `plan_revision`。
+
+```python
+source = await runtime.aattach(source_turn_ref)
+branch = await source.fork_from_checkpoint(
+    "review", session_id="review-alternative", command_id="fork-review"
+)
+branch_session = runtime.attach_session(branch.turn.session)
+waiting = await branch.wait_for_control(wait_timeout=30)
+```
+
+分支沿用源 Turn 的 Scope、namespace 和固定组件版本。新 Session 从 Turn 1 开始，继承源 Turn 之前已确认的会话回复，并复用所选检查点的已采纳节点。后续节点使用新 Run、额度、Action 和审批。源 Turn 的最终回复、之后的 Turn、成员执行历史以及原效果回执均留在源会话。分支成功后可以继续在 `branch_session` 提交新 Turn。
+
+会话、继承的回复、分支 Run 和原提交回执在同一事务中保存。以同一命令重提会返回原分支。会话前缀按最多 100 个先前 Turn、100 条已确认回复和编码后 1 MiB 校验。当前覆盖同库 SQLite 的组合会话。
+
+[静态图](static-workflows.md#在-local-和-temporal-从检查点启动独立-run) · [动态 DAG](dynamic-dag.md#从历史计划启动独立分支) · [验收记录](../architecture/reviews/2026-12-03-local-session-checkpoint-forks.md)
+
+启用 `model_continuation=True` 和 `CompleteModelHistory(scope="session")` 后，同库 SQLite 分支还会继承源 Turn 入场前、同一绑定修订已确认发布的原生模型往返。匹配沿用原成员路径和 Provider 身份。分支的新往返进入目标自己的流，分支首轮与后续 Turn 共用该流。再次创建分支时，按原顺序继承上游前缀及自己已发布的往返。原生继承证据另有 1 MiB 上限，与普通回复分别计量。
+
+首次成功接受原生历史分支时，SQLite 在同一事务激活 Schema 17。参数校验失败会回滚升级和目标会话。已激活的数据库需使用支持 Schema 17 的 Reader 和 Runtime；回到旧版本时使用激活前的数据库备份。 [验收记录](../architecture/reviews/2026-12-03-local-native-session-checkpoint-forks.md)
+
+## 从 scoped Temporal Session Turn 建立分支
+
+History 托管的 scoped Temporal 会话使用同一个 `fork_from_checkpoint(..., session_id=...)` 入口。源静态图或动态 DAG Turn 必须结算，并由原 Coordinator 采纳终态。动态 DAG 可指定原节点所在的退役计划版本。使用 `await runtime.aattach_session(branch.turn.session)` 恢复分支会话，继续提交新 Turn。
+
+分支 Coordinator 核对命令登记、源 SDK 执行实例、原 Turn 和固定绑定，从源 Run History 取得该 Turn 开始时使用的会话快照。它将审核后的节点证据写入 History，随后以新 Session 的首个 Turn 启动分支。Worker 更换后，同一命令返回原回执，分支可从原审批接续。检查点证据包上限为 1 MiB。
+
+用 `relf_agent.build_temporal_worker` 或 Runtime Assembly 启动 Worker，用包级 `replay_temporal_history` 回放。 [验收记录](../architecture/reviews/2026-12-03-scoped-temporal-session-checkpoint-forks.md)
+
+## 从公共 Temporal Session Turn 建立分支
+
+公共部署的 History 会话同样使用 `fork_from_checkpoint(..., session_id=...)`。来源与目标保持同一 Scope、Session namespace、发布配置和 Registry 4。源静态图或动态 DAG Turn 应已完成退役，并由原 Coordinator 采纳终态。新会话 ID 必须未使用。
+
+Registry 先登记分支请求。目标 Coordinator 核对源 Run 的会话快照和节点结果，再登记首个 Turn，由同一 Registry 为该 Turn 分配执行名额。容量不足时，调用抛出 `CapacityExceeded`，异常携带原 `receipt`。容量释放后，用原 `command_id` 和相同参数再次调用即可继续，已接受的分支直接复用原快照和回执。
+
+部署使用含 `deployment_session_checkpoint_fork_protocol` 的新 Worker 发布。当前来源限于普通文本且无补偿节点的非 Coding 静态图或动态 DAG，外置根会话需要相应发布能力。 [外置根会话](#从外置根会话建立-temporal-分支) · [部署容量与退役](deployment-admission.md#从检查点启动公共部署分支) · [验收记录](../architecture/reviews/2026-12-03-public-temporal-session-checkpoint-forks.md)
+
 ## What occupies the Session
 
 Approval, nonterminal intent, actual handlers/threads and unknown tool writes keep
@@ -257,8 +328,9 @@ semantic compatibility fence for original-resource validation; base tables/DTOs
 remain unchanged. Marker2 retains default composite support.
 
 Shared remote routing/admission, durable FIFO,
-input continuation, deadline, handoff, Temporal shared Sessions and full H2b remain separate
-capabilities in the [remaining checklist](remaining-work.md).
+input continuation, handoff, Temporal shared Sessions and full H2b remain separate
+capabilities in the [remaining checklist](remaining-work.md). See the current
+[Turn deadline](#set-a-business-deadline-for-a-turn) for Local execution.
 
 ## 远程持久会话：dev38／H2b4a
 
@@ -323,7 +395,7 @@ revision 和原 message 的 receipt。查询必须是同一原子快照且按消
 成功接受远程 Session 首次原子启用语义 schema5；dev37 及更早代码拒绝
 此数据库。未使用该能力的 schema1/2/3/4 不升级。自定义 admission Store
 需声明 session_admission_version=4，并提供同步、同事务完成的
-prepare_remote_sessions 与 remote_owner 扩展。dev39 接通远程复合根会话；完整 H2b 仍缺跨权威租约、耐久 FIFO、输入续接及业务 deadline。
+prepare_remote_sessions 与 remote_owner 扩展。dev39 接通远程复合根会话；跨权威租约和耐久 FIFO 继续另行验收。[Local 业务期限](#set-a-business-deadline-for-a-turn)沿原执行存储生效。
 
 ## 远程复合根会话：dev39／H2b4b
 
@@ -394,4 +466,33 @@ Session status/turns/pending 只读持久证据。idle native↔composite rebind
 admission Store 声明 session_admission_version=5 并实现同步同事务
 prepare_remote_composites；仍包含原 schema5 native 及 colocated 扩展。
 没有启用的新数据库保留原 schema1–5。跨权威会话租约、Temporal 绑定／
-共享会话、耐久 FIFO、输入续接、业务 deadline 和完整 H2 继续待交付。
+共享会话、耐久 FIFO 和完整 H2 继续待交付。[Local 业务期限](#set-a-business-deadline-for-a-turn)沿原 Run 生效。
+
+
+## 从外置根会话建立 Temporal 分支
+
+使用同一个 `fork_from_checkpoint(..., session_id=...)` 接口。启用外置 Session 树的静态图和动态 DAG 可以继承源 Turn 开始时在 History 中采纳的**有界根页面**。源 Root 读取遵循原 `RecallQuery`，分支不会再次读取源地址。内部 Context 将已固定的源页面和分支后续读取的根页面分别呈现，并校验来源、数据集、Scope 和修订。
+
+在同一数据集和 namespace 下提供未使用的新 Session ID。目标 Session 的根和私有成员地址从新身份派生。每个业务 Turn 只向其自身地址写入，并继续使用原版本校验和回执。继承的页面保存在分支 History，供后续组合 Turn 使用。
+
+分支同时继承源 Turn 中实际子 Run 已采纳的有界私有页面。若本轮同一私有地址被多次读取，采用最低的已确认修订。只向成员自身投影对应路径、定义及数据集的页面，后续 Turn 在同一绑定修订下继续使用这些证据。重新绑定后，成员按新修订使用自己的私有历史。History 根会话也可独立为每个 Agent 绑定外置私有存储。
+
+Scoped Worker 复用既有 Session 树装配。公共 Registry 4 需要含 `deployment_session_external_checkpoint_protocol` 的发布，容量等待和重试与普通公共分支一致。成员页面继承需要 `deployment_session_member_checkpoint_protocol`。 [根会话验收](../architecture/reviews/2026-12-03-external-temporal-session-checkpoint-forks.md) · [成员会话验收](../architecture/reviews/2026-12-03-member-temporal-session-checkpoint-forks.md)
+
+
+## 从模型原生历史创建 Temporal 分支
+
+创建原会话时启用 `model_continuation=True` 和 `CompleteModelHistory(scope="session")`。
+从已结算的静态图或动态 DAG 使用原有的 `fork_from_checkpoint(node_id, session_id=...)`。
+动态 DAG 还需传入检查点对应的 `plan_revision`。目标 Session ID 必须可用。
+公共 Registry 4 需使用带 `deployment_session_native_checkpoint_protocol` 的发布。
+
+分支继承源 Turn 入场时已发布的完整模型往返，包括工具调用、工具回执和模型
+续接内容。匹配由原成员路径、Agent 声明及 Provider 续接身份确定。首次分支
+与后续 Turn 都按原顺序组装这些消息，继续遵守 Context 预算和容量限制。
+原工具动作及其执行状态由源 Run 持有。重连和重复提交通过原命令取回已接受的
+分支回执。
+
+目标 Session 的新发布进入自己的历史流。使用 SQLite 等外置数据时，目标只在
+自身地址追加自己的完整往返，继承前缀保留在分支 History 中。
+换绑后的 Turn 使用新绑定修订。 [开发与验收记录](../architecture/reviews/2026-12-03-native-temporal-session-checkpoint-forks.md)

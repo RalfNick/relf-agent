@@ -726,7 +726,7 @@ def test_legacy_joint_six_does_not_recreate_unadmitted_context_timeout(managed):
         accept_context = state.accept_managed_context if managed else state.accept_context
         accept_context(action["id"], {"ok": False, "code": "activity_outcome_unknown"})
         assert state.manifest["binding_protocol"] == 6 and state.state == "failed"
-        assert not hasattr(state, "unadmitted_context_retries")
+        assert not hasattr(state, "context_read_retries")
         await runtime.close_context_execution(wait_timeout=1)
 
     asyncio.run(run())
@@ -748,6 +748,8 @@ def test_workflow_plain_context_maps_only_new_joint_seven_sdk_timeout_to_unknown
         pass
 
     class State:
+        state = "running"
+        request = {"definition": {"kind": "agent"}}
         manifest = {
             "kernel": "temporal-3",
             "binding_protocol": joint,

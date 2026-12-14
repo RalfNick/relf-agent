@@ -64,6 +64,41 @@ def test_session_role_registers_an_opt_in_fixed_read_protocol():
     assert state.step_manifest["session_data"]["identity"]["kind"] == "session-binding-resource"
 
 
+def test_context_validates_private_session_evidence_with_one_projection(monkeypatch):
+    from copy import deepcopy
+
+    from relf_agent import temporal_session_data_state as read_state
+    from relf_agent.recall import RecallPage, RecallQuery
+
+    expected = {"address": "member", "query": asdict(RecallQuery())}
+    cached = {
+        "session_data": {
+            **expected,
+            "revision": 1,
+            "page": asdict(RecallPage([], None, 2, 0, 0, '{"revision":1}')),
+        },
+        "session_data_references": [],
+    }
+    request = {"session_lineage": {"links": [{}]}, "session_private_snapshot": cached}
+    snapshot = deepcopy(cached)
+    projected = []
+
+    def expected_read(manifest, request, *, proposed_address):
+        projected.append(proposed_address)
+        return expected
+
+    monkeypatch.setattr(read_state, "expected_read", expected_read)
+    read_state.validate_snapshot(snapshot, {}, request)
+    assert projected == ["member"]
+
+    snapshot["session_data"]["revision"] = True
+    with pytest.raises(ValidationError, match="revision"):
+        read_state.validate_snapshot(snapshot, {}, request)
+    snapshot["session_data"]["revision"] = 2
+    with pytest.raises(DefinitionMismatch, match="original private snapshot"):
+        read_state.validate_snapshot(snapshot, {}, request)
+
+
 def test_scoped_read_is_bounded_does_not_call_full_read(monkeypatch):
     from relf_agent.temporal_session_data import private_address
 

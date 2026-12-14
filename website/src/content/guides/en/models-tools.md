@@ -3,7 +3,7 @@ title: Models & tools
 description: Register ordinary Python functions, connect models through Agent or explicit LocalEngine assembly.
 locale: en
 slug: models-tools
-sources: [docs/sdk-model-tools.md, docs/getting-started.md, docs/model-adapters.md, docs/completion-verification.md, README.md, docs/agent-api.md]
+sources: [docs/sdk-model-tools.md, docs/getting-started.md, docs/model-adapters.md, docs/completion-verification.md, README.md, docs/agent-api.md, docs/extending.md, docs/schema-validation.md, docs/managed-async-nodes.md, docs/vision-inputs.md]
 ---
 
 ## Start with the Agent entry
@@ -113,6 +113,10 @@ Here `spec` is an `AgentSpec` declaration. The engine submits and drives it. The
 
 The provider proposes responses and calls. The engine controls authorization and execution. Each compatible endpoint needs its own protocol and tool-call verification. See the [model adapter guide (Chinese)](repo:docs/model-adapters.md) for more adapters.
 
+## Send images to a designated Agent
+
+Enable `ModelCapabilities(images=True)` on the Provider. Create a `VisionInput` from the prompt and `ImagePart.from_bytes(...)`. Each request accepts up to four PNG, JPEG or WebP images, up to 256 KiB total after decoding. Use `GraphNode.include_images` to select who sees the images in a static graph. Image bytes are persisted with the request in the execution store or Temporal History. Apply the store's access and retention policy. To show an image in a later Turn, attach it to the new request or use an authorized Artifact reference. [Examples and adapter requirements (Chinese)](repo:docs/vision-inputs.md)
+
 ## Constrain final output
 
 A tool argument schema constrains inputs. The agent's `output_schema` constrains its final result. Replace the preceding `spec` definition with:
@@ -172,3 +176,9 @@ Keep credentials in the environment or trusted host. Changed identities of tools
 Use [integrations and extensions](/en/docs/integrations/) for existing MCP, HTTP or CLI tools. Read [approval and recovery](/en/docs/recovery/) to handle writes across timeouts and process exits.
 
 Check signatures and return values in [API & CLI reference](/en/docs/api-reference/), verify an endpoint in [testing and evaluation](/en/docs/testing/), or continue one application through models, sessions and knowledge in the [application tutorial](/en/docs/app-tutorial/).
+
+## Callable and schema maintenance boundaries
+
+The fixed source strengthens pinning for functions, methods, partials, classes and identifiable `__call__` entry points. Opaque descriptors and shapes whose identity cannot be established are rejected early. Authors still explicitly version/configure closures, defaults, state, business clients and external dependencies. An entry-point fingerprint does not prove an arbitrary Python execution graph. Supported and rejected shapes are listed in the [extension guide (Chinese)](repo:docs/extending.md).
+
+Ordinary function tools take object arguments; [managed async nodes](/en/docs/workflows/) accept complete JSON with separate config. Local schema wrapping preserves separate reference roots and declared embedded resources without fetching external files or URLs. Temporal retains its `#` reference subset. Reference-root fixes can change wrapper identity; recover original Runs with their original version. See [schema validation (Chinese)](repo:docs/schema-validation.md).

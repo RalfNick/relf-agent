@@ -66,6 +66,12 @@ print(asyncio.run(main()))
 CLI `--cases` 读取 `{version: "1", cases: [...]}`；包内含默认，不依赖 checkout。
 RAG 可审阅副本为 [冻结案例](../evals/rag-cases.json)。
 
+`evaluate_rag` 和 `evaluate_semantic_rag` 接受 `fusion={"rank_constant": 1}`，
+对应 CLI 参数为 `--fusion-json '{"rank_constant":1}'`。两者都复用混合检索
+Profile 的 RRF 配置校验，也可指定 `lexical` 和 `vector` 的正权重。显式配置会
+进入 Profile、Run 及报告。复测时使用新报告和证据目录，省略该参数可复现默认组。
+[本地语义对照命令](hybrid-retrieval.md#对照本地语义检索)
+
 ## 显式真实模型配置
 
 RAG 生成可选 OpenAI 兼容、Anthropic 或 Gemini 文本协议。

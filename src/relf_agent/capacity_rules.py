@@ -1,5 +1,6 @@
 """Pure conservative occupancy rules; execution and stop proofs stay independent."""
 
+MAX_RUN_TREE = 4096
 TERMINAL = {"succeeded", "failed", "cancelled"}
 FINAL = {"completed", "failed", "skipped"}
 

@@ -15,7 +15,7 @@ from dataclasses import asdict
 from .binding_artifacts import _method_binding, _same_binding
 from .errors import AuthorizationDenied, DefinitionMismatch, ValidationError
 from .fact_index import IndexedMemoryStore
-from .fact_index_ports import _FixedPorts
+from .fact_index_ports import _FixedPorts, _read_fact_source
 from .recall import _name
 from .tools import _callable_identity
 from .types import Scope, canonical, digest
@@ -30,7 +30,7 @@ def _pins(target, methods):
         (
             name,
             _method_binding(getattr(target, name)),
-            digest(_callable_identity(getattr(target, name))),
+            digest(_callable_identity(getattr(target, name), read_source=_read_fact_source)),
         )
         for name in methods
     )
@@ -42,7 +42,7 @@ def _check_pins(target, pins):
         if (
             not callable(current)
             or not _same_binding(_method_binding(current), binding)
-            or digest(_callable_identity(current)) != fingerprint
+            or digest(_callable_identity(current, read_source=_read_fact_source)) != fingerprint
         ):
             raise DefinitionMismatch("Generation index operation binding changed")
 

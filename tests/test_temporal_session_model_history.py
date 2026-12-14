@@ -214,6 +214,87 @@ async def execute(host, session, command, task):
     return state
 
 
+@pytest.mark.parametrize("external", [False, True])
+def test_session_observe_records_only_native_publication_evidence(monkeypatch, external):
+    from relf_agent import InMemoryMemory
+    from relf_agent import temporal_session_activities as activities
+    from relf_agent.temporal import TemporalEngine
+
+    async def run():
+        options = {"session_store": InMemoryMemory(), "session_writes": True} if external else {}
+        host, session, _ = setup(**options)
+        try:
+            await execute(host, session, "first", "turn-one")
+            session.command(
+                {
+                    "kind": "submit",
+                    "scope": session.scope,
+                    "command_id": "second",
+                    "session_ref": session.ref.to_dict(),
+                    "input": "turn-two",
+                    "budget": 32,
+                }
+            )
+            accepted = session.start_intent()
+            state = TemporalRunState(
+                accepted["run_id"],
+                session.scope,
+                "second",
+                accepted["request"],
+                accepted["manifest"],
+            )
+
+            async def view(engine, run_id, kind):
+                assert asdict(engine.scope) == session.scope
+                assert (run_id, kind) == (state.run_id, "session_proof")
+                return {"scope": session.scope, "request": state.request, **state.diagnostics()}
+
+            async def namespace_id(client):
+                return session.namespace_id
+
+            monkeypatch.setattr(TemporalEngine, "_view", view)
+            monkeypatch.setattr(activities, "namespace_id", namespace_id)
+            (control,) = activities.registered_session_activities(host, object())
+            request = {
+                "mode": "observe",
+                "scope": session.scope,
+                "namespace_id": session.namespace_id,
+                "intent": accepted,
+            }
+            busy = await control(request)
+            assert busy["ok"], busy
+            assert set(busy["result"]["snapshot"]) == {"run_id", "state", "result"}
+            assert not session.adopt_observation(busy["result"])
+
+            await drive(host, state)
+            full = {"scope": session.scope, "request": state.request, **state.diagnostics()}
+            legacy = copy.deepcopy(session)
+            assert legacy.adopt_observation(full)
+            compact = await control(request)
+            assert compact["ok"], compact
+            models = [a for a in compact["result"]["snapshot"]["actions"] if a["kind"] == "model"]
+            assert len(models) == 2
+            original_models = [a for a in full["snapshot"]["actions"] if a["kind"] == "model"]
+            assert len(original_models[-1]["dispatch_request"]["messages"]) > 2
+            for model, original in zip(models, original_models, strict=True):
+                assert (
+                    model["dispatch_request"]["messages"]
+                    == original["dispatch_request"]["messages"][:2]
+                )
+            damaged = copy.deepcopy(compact["result"])
+            damaged["native_history_episodes"][0]["final_digest"] = "0" * 64
+            with pytest.raises(DefinitionMismatch):
+                session.adopt_observation(damaged)
+            assert session.snapshot()["busy"]
+            assert session.adopt_observation(compact["result"])
+            assert session.native_history == legacy.native_history
+        finally:
+            await host.close_context_execution()
+            await host.close_session_execution()
+
+    asyncio.run(run())
+
+
 def test_native_two_turns_send_exact_signed_tool_episode_and_current_task():
     async def run():
         host, session, provider = setup()
@@ -870,6 +951,7 @@ def test_original_history_rejects_malformed_native_snapshot_without_workflow_cra
 
 def test_mixed_session_publication_is_atomic_when_legacy_pair_cannot_be_adopted():
     from relf_agent import AgentBindingDescriptor, BindingSelection, BoundDefinition, ModelResponse
+    from relf_agent.errors import AuthorizationDenied, IdempotencyConflict
 
     class LargeFinal(SignedTools):
         async def complete(self, messages, tools):
@@ -908,6 +990,15 @@ def test_mixed_session_publication_is_atomic_when_legacy_pair_cannot_be_adopted(
             accepted["request"],
             accepted["manifest"],
         )
+        skip = {
+            "kind": "skip_history",
+            "scope": session.scope,
+            "command_id": "skip",
+            "session_ref": session.ref.to_dict(),
+            "turn_id": accepted["turn"]["turn_id"],
+        }
+        with pytest.raises(ValidationError):
+            session.command(skip)
         await drive(host, state)
         assert state.state == "succeeded" and len(state.native_history_episodes) == 1
         assert not session.adopt_observation(
@@ -915,6 +1006,23 @@ def test_mixed_session_publication_is_atomic_when_legacy_pair_cannot_be_adopted(
         )
         assert session.error["code"] == "session_history_capacity"
         assert not session.native_history and not session.history
+        with pytest.raises(AuthorizationDenied):
+            session.command({**skip, "scope": asdict(Scope("other", "owner"))})
+        with pytest.raises(ValidationError):
+            session.command({**skip, "turn_id": "wrong-turn"})
+        receipt = session.command(skip)
+        assert receipt["apply_state"] == "applied"
+        assert receipt["outcome"] == {
+            "turn_id": accepted["turn"]["turn_id"],
+            "run": accepted["turn"]["run"],
+            "reason": "session_history_capacity",
+        }
+        assert not session.snapshot()["busy"]
+        assert not session.native_history and not session.history
+        assert state.state == "succeeded" and len(state.result) == 300000
+        assert session.command(skip) == receipt
+        with pytest.raises(IdempotencyConflict):
+            session.command({**skip, "turn_id": "wrong-turn"})
 
     asyncio.run(run())
 
@@ -1067,6 +1175,35 @@ def test_pure_publication_filters_failed_members_under_assumed_successful_root_e
         assert (
             proofs[1]["snapshot"]["state"] == "failed" and not proofs[1]["native_history_episodes"]
         )
+
+    asyncio.run(run())
+
+
+def test_native_publication_copies_the_updated_list_and_detaches_new_evidence(monkeypatch):
+    from relf_agent import temporal_state
+
+    async def run():
+        spec = AgentSpec("native", "Answer", tools=("one", "two"))
+        host, session, _ = setup(spec)
+        await execute(host, session, "first", "turn-one")
+        earlier = session.native_history
+        (key,) = earlier
+        original = copy.deepcopy(earlier)
+        detached = temporal_state.detached
+
+        def check_copy(value):
+            if value is earlier:
+                pytest.fail("Publication copied the complete previously published Session")
+            return detached(value)
+
+        monkeypatch.setattr(temporal_state, "detached", check_copy)
+        second = await execute(host, session, "second", "turn-two")
+        assert earlier == original
+        assert session.native_history[key] is not earlier[key]
+        assert session.native_history[key][0] is earlier[key][0]
+        published = copy.deepcopy(session.native_history[key][1])
+        second.native_history_episodes[0]["history"][1]["content"] = "unaccepted change"
+        assert session.native_history[key][1] == published
 
     asyncio.run(run())
 
@@ -1410,3 +1547,56 @@ def test_failed_root_external_candidates_still_block_physical_stream_capacity(mo
         await host.close_session_execution()
 
     asyncio.run(run())
+
+
+def test_candidate_capacity_checks_only_the_stream_changed_by_publication(monkeypatch):
+    from types import SimpleNamespace
+
+    from relf_agent import temporal_session_model_history as history
+
+    original = {"stream": "main", "history": ["original"]}
+    existing = {"main": [original] * 127, "other": [{"history": ["independent"]}]}
+    new = {"stream": "main", "history": ["candidate"]}
+    native = {"published": existing}
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Capacity validation copied already published evidence")
+
+    monkeypatch.setattr(history, "copy", SimpleNamespace(deepcopy=unexpected))
+    history._candidate(native, [new])
+    with pytest.raises(ValidationError, match="stream capacity"):
+        history._candidate(native, [new, new])
+    assert len(existing["main"]) == 127
+    assert existing["other"] == [{"history": ["independent"]}]
+
+
+def test_parent_capacity_checks_successful_child_evidence_without_copying(monkeypatch):
+    from types import SimpleNamespace
+
+    from relf_agent import temporal_session_model_history as history
+
+    episode = {"stream": "main", "history": ["candidate"]}
+    original = [{"stream": "main", "history": ["original"]}] * 127
+    state = SimpleNamespace(
+        manifest={"model_history_protocol": 2},
+        request={"session_native_history": {"published": {"main": original}}},
+        children=[
+            {"settled": True, "state": "succeeded", "native_history_bundle": [episode]},
+            {"settled": True, "state": "failed", "native_history_bundle": [episode]},
+            {"settled": False, "state": "succeeded", "native_history_bundle": [episode]},
+        ],
+    )
+    exported = history.bundle(state)
+    assert exported == [episode]
+    exported[0]["history"].append("edited")
+    assert episode["history"] == ["candidate"]
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Capacity validation copied child evidence")
+
+    monkeypatch.setattr(history, "copy", SimpleNamespace(deepcopy=unexpected))
+    history.parent_capacity(state)
+    state.children[0]["native_history_bundle"].append(episode)
+    with pytest.raises(ValidationError, match="stream capacity"):
+        history.parent_capacity(state)
+    assert len(original) == 127

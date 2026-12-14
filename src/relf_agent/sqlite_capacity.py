@@ -9,6 +9,8 @@ from .errors import AuthorizationDenied, CapacityExceeded, ValidationError
 from .governance import DeploymentAdmissionPolicy
 from .types import Scope, canonical, digest
 
+NATIVE_FORK_CAPACITY = "native_session_fork_capacity"
+
 
 def _writing(store):
     if store.readonly or not store.conn.in_transaction:
@@ -50,6 +52,16 @@ def policy(store):
             if marker is not None or table is not None:
                 raise ValidationError("Original deployment admission activation changed")
             return None
+        if schema >= 17:
+            expected = store.conn.execute(
+                "SELECT value FROM metadata WHERE key=?", (NATIVE_FORK_CAPACITY,)
+            ).fetchone()
+            if expected is not None and expected[0] not in {"0", "1"}:
+                raise ValidationError("Native Session fork lost its original capacity activation")
+            if expected is not None and expected[0] == "0":
+                if marker is not None or table is not None:
+                    raise ValidationError("Original deployment admission activation changed")
+                return None
         if marker is None or table is None:
             raise ValidationError("Original deployment admission activation is unavailable")
         rows = store.conn.execute("SELECT data FROM deployment_admission_policy").fetchall()
@@ -88,6 +100,7 @@ def prepare(store, identity):
     store.conn.execute(
         "INSERT INTO metadata VALUES ('local_admission_active',?)", (digest(identity),)
     )
+    store.conn.execute("UPDATE metadata SET value='1' WHERE key=?", (NATIVE_FORK_CAPACITY,))
     records = {row[0]: json.loads(row[1]) for row in store.conn.execute("SELECT id,data FROM runs")}
     roots, children = {}, {}
     for run in records.values():

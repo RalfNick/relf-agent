@@ -1,7 +1,6 @@
 """Select original accepted profiles without mutating an executing local engine."""
 
 import copy
-import json
 from dataclasses import fields
 from functools import wraps
 from pathlib import Path
@@ -10,7 +9,6 @@ from typing import Protocol
 from .errors import (
     AuthorizationDenied,
     DefinitionMismatch,
-    IdempotencyConflict,
     NotFound,
     ValidationError,
 )
@@ -25,9 +23,9 @@ from .types import (
     RunSnapshot,
     Scope,
     canonical,
-    digest,
     submission_request,
 )
+from .workflow_fork import USE_SOURCE_INPUT, fork_request
 from .workflow_runtime import workflow_details
 
 
@@ -113,6 +111,27 @@ class SQLiteRunReader:
                 workflow_details(run, store),
             )
 
+    def plan_revisions(self, run_id, *revisions):
+        """Read requested revisions together from one authorized SQLite snapshot."""
+        from .workflow_plan_revision import local_revision, validate_revision
+
+        revisions = revisions or (None,)
+        for revision in revisions:
+            validate_revision(revision)
+        with SQLiteStore(self.db_path, readonly=True) as store:
+            store.conn.execute("BEGIN")
+            run = self._run(store, run_id)
+            return tuple(local_revision(run, revision) for revision in revisions)
+
+    def node_checkpoint(self, run_id, node_id, *, plan_revision=None):
+        from .workflow_node_checkpoint import read_local_node_checkpoint, validate_location
+
+        validate_location(node_id, plan_revision)
+        with SQLiteStore(self.db_path, readonly=True) as store:
+            return read_local_node_checkpoint(
+                run_id, self._run(store, run_id), node_id, plan_revision
+            )
+
     def parent_run_id(self, run_id):
         with SQLiteStore(self.db_path, readonly=True) as store:
             store.conn.execute("BEGIN")
@@ -139,17 +158,9 @@ class SQLiteRunReader:
         except NotFound:
             return None
         with store:
-            if kind != "submit":
+            if kind not in {"submit", "fork_graph"}:
                 self._run(store, payload["run_id"])
-            row = store.conn.execute(
-                "SELECT digest,receipt FROM commands WHERE workspace=? AND principal=? AND id=?",
-                (self.scope.workspace, self.scope.principal, command_id),
-            ).fetchone()
-            if row is None:
-                return None
-            if row["digest"] != digest({"kind": kind, "payload": payload}):
-                raise IdempotencyConflict("command_id was already used for a different request")
-            return CommandReceipt(**json.loads(row["receipt"]))
+            return store.command_receipt(self.scope, command_id, kind, payload)
 
 
 class ProfiledEngine:
@@ -228,11 +239,16 @@ class ProfiledEngine:
             return self._activate(None)
         return self._activate(self.catalog.resolve(identity))
 
-    def submit(self, spec, input, *, command_id, budget=32, session_id=None):
+    def task_submission_receipt(self, spec, input, *, command_id, budget, session_id=None):
         self._ensure_open()
         payload = submission_request(spec, input, budget=budget, session_id=session_id)
-        receipt = _reader_receipt(
+        return _reader_receipt(
             self.reader.submit_receipt(command_id, payload), command_id, "submit"
+        )
+
+    def submit(self, spec, input, *, command_id, budget=32, session_id=None):
+        receipt = self.task_submission_receipt(
+            spec, input, command_id=command_id, budget=budget, session_id=session_id
         )
         if receipt is not None:
             return RunHandle(receipt.run_id, receipt)
@@ -240,6 +256,34 @@ class ProfiledEngine:
         return runtime.submit(
             spec, input, command_id=command_id, budget=budget, session_id=session_id
         )
+
+    def fork_from_checkpoint(
+        self,
+        source_run_id,
+        node_id,
+        *,
+        command_id,
+        input=USE_SOURCE_INPUT,
+        budget=32,
+        release_digest=None,
+        plan_revision=None,
+        session_id=None,
+    ):
+        options = {
+            "input": input,
+            "budget": budget,
+            "release_digest": release_digest,
+            "plan_revision": plan_revision,
+            "session_id": session_id,
+        }
+        payload = fork_request(source_run_id, node_id, **options)
+        receipt = self._control_receipt(command_id, "fork_graph", payload)
+        if receipt is not None:
+            return RunHandle(receipt.run_id, receipt)
+        operation = getattr(self._for_run(source_run_id), "fork_from_checkpoint", None)
+        if not _synchronous(operation):
+            raise ValidationError("Original authority does not support checkpoint forks")
+        return operation(source_run_id, node_id, command_id=command_id, **options)
 
     async def drive(self, run_id):
         runtime = self._for_run(run_id)
@@ -254,15 +298,15 @@ class ProfiledEngine:
         return self.reader.events(run_id, after=after, limit=limit)
 
     def __getattr__(self, name):
-        if name in {"diagnostics", "parent_run_id"}:
+        if name in {"diagnostics", "parent_run_id", "node_checkpoint"}:
             method = getattr(self.reader, name, None)
             if _synchronous(method):
                 # The bridge pins wrapper code and this original bound reader
                 # method, rather than each fresh wrapper allocation.
                 @wraps(method)
-                def observe(run_id):
+                def observe(*args, **kwargs):
                     self._ensure_open()
-                    return method(run_id)
+                    return method(*args, **kwargs)
 
                 return observe
         raise AttributeError(name)
@@ -272,7 +316,7 @@ class ProfiledEngine:
         method = getattr(self.reader, "command_receipt", None)
         if _synchronous(method):
             return _reader_receipt(
-                method(command_id, kind, payload), command_id, kind, payload["run_id"]
+                method(command_id, kind, payload), command_id, kind, payload.get("run_id")
             )
         return None
 

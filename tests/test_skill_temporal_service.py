@@ -139,7 +139,8 @@ def test_actual_catalog_members_approval_worker_restart_and_history(tmp_path, ki
                     else:
                         assert done.result == saved
                     await replay_temporal_history(
-                        await client.get_workflow_handle(handle.run_id).fetch_history()
+                        await client.get_workflow_handle(handle.run_id).fetch_history(),
+                        namespace=client.namespace,
                     )
             finally:
                 await assembly.aclose(wait_timeout=30)
@@ -223,7 +224,8 @@ def test_actual_explicit_scope_default_factory_restarts_original_read(tmp_path):
                     assert status.state == "succeeded", status
                     assert status.result["skill"]["instructions"] == "Original explicit Scope"
                     await replay_temporal_history(
-                        await client.get_workflow_handle(handle.run_id).fetch_history()
+                        await client.get_workflow_handle(handle.run_id).fetch_history(),
+                        namespace=client.namespace,
                     )
             finally:
                 await assembly.aclose(wait_timeout=30)

@@ -4,6 +4,7 @@ import json
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 
 import pytest
 
@@ -53,7 +54,7 @@ def test_real_process_verification_boundaries_resume_one_original_call(tmp_path,
     )
     assert recovered.returncode == 0, recovered.stderr
     assert json.loads(recovered.stdout.splitlines()[-1])["state"] == "succeeded"
-    with sqlite3.connect(path.with_suffix(".markers.sqlite")) as conn:
+    with closing(sqlite3.connect(path.with_suffix(".markers.sqlite"))) as conn, conn:
         assert (
             conn.execute("SELECT COUNT(*) FROM calls WHERE kind='worker-model'").fetchone()[0] == 2
         )
@@ -62,7 +63,7 @@ def test_real_process_verification_boundaries_resume_one_original_call(tmp_path,
             == 1
         )
         assert conn.execute("SELECT COUNT(*) FROM calls WHERE kind='effect'").fetchone()[0] == 1
-    with sqlite3.connect(path) as conn:
+    with closing(sqlite3.connect(path)) as conn, conn:
         assert conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == 3
         assert (
             conn.execute(

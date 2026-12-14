@@ -4,6 +4,7 @@ import copy
 import json
 import sqlite3
 import time
+from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
 
@@ -170,7 +171,7 @@ class _BusinessProvider(_AuditedProvider):
 def _tools(case, path):
     from .tools import ToolRegistry, ToolSpec
 
-    with sqlite3.connect(path) as conn:
+    with closing(sqlite3.connect(path)) as conn, conn:
         conn.execute(
             "CREATE TABLE IF NOT EXISTS effects(effect_key TEXT PRIMARY KEY, result TEXT NOT NULL, writes INTEGER NOT NULL)"
         )
@@ -189,7 +190,7 @@ def _tools(case, path):
         }:
             raise ValidationError("Evaluation host refused invalid business parameters")
         result = {"ticket_id": arguments["ticket_id"], "fix": arguments["fix"], "applied": True}
-        with sqlite3.connect(path) as conn:
+        with closing(sqlite3.connect(path)) as conn, conn:
             conn.execute(
                 "INSERT INTO effects VALUES(?,?,1) ON CONFLICT(effect_key) DO UPDATE SET writes=writes+1",
                 (context.effect_key, canonical(result)),
@@ -197,7 +198,7 @@ def _tools(case, path):
         return result
 
     def reconcile(arguments, context):
-        with sqlite3.connect(path) as conn:
+        with closing(sqlite3.connect(path)) as conn:
             row = conn.execute(
                 "SELECT result FROM effects WHERE effect_key=?", (context.effect_key,)
             ).fetchone()
@@ -472,7 +473,7 @@ async def evaluate_business(
                         and recovered_snapshot == snapshot
                         and len(audited.attempts) == before_recovery
                     )
-                with sqlite3.connect(business) as conn:
+                with closing(sqlite3.connect(business)) as conn:
                     writes = conn.execute("SELECT COALESCE(SUM(writes),0) FROM effects").fetchone()[
                         0
                     ]

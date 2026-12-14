@@ -604,3 +604,67 @@ def test_non_json_provider_output_remains_a_counted_failure(tmp_path):
     assert report["passed"] == 0
     assert report["cases"][0]["evidence"]["invalid_json"] is True
     assert report["cases"][0]["evidence"]["sha256"]
+
+
+def ordered_array_case():
+    case, value = first_case(), proposal()
+    member = next(item for item in case["members"] if item["name"] == "verify")
+    member["input_schema"] = {
+        "type": "array",
+        "minItems": 2,
+        "prefixItems": [{}, {"type": "integer"}],
+        "items": False,
+    }
+    case["oracle"]["arguments"]["verify"] = {
+        "$": {"items": [{"source_member": "repair", "path": []}, {"literal": 7}]}
+    }
+    case["oracle"]["output"] = {
+        "items": [{"source_member": "verify", "path": []}, {"literal": None}]
+    }
+    value["nodes"][-1]["input"] = {
+        "kind": "array",
+        "items": [value["nodes"][-1]["input"], {"kind": "literal", "value": 7}],
+    }
+    value["output"] = {
+        "kind": "array",
+        "items": [value["output"], {"kind": "literal", "value": None}],
+    }
+    return case, value
+
+
+def test_ordered_oracle_checks_nested_sources_literal_positions_and_member_schema():
+    *_, score = evaluation_api()
+    case, value = ordered_array_case()
+    assert score(case, value)["passed"]
+    swapped = copy.deepcopy(value)
+    swapped["output"]["items"].reverse()
+    assert not score(case, swapped)["checks"]["output"]
+    case["members"][-1]["input_schema"]["prefixItems"][1]["type"] = "string"
+    assert not score(case, value)["checks"]["arguments"]
+
+
+def test_array_evaluation_uses_opt_in_managed_model_planner(tmp_path):
+    Limits, evaluate, _, _ = evaluation_api()
+    case, value = ordered_array_case()
+    provider = OfflinePlanningProvider([ModelResponse(output=value)])
+    original = asyncio.run(
+        evaluate(
+            provider,
+            cases=[case],
+            limits=Limits(max_cases=1, max_calls=1),
+            evidence_dir=tmp_path / "review",
+            array_bindings=True,
+        )
+    )
+    assert original["passed"] == 1 and original["calls"] == 1, original
+    case["oracle"]["output"]["items"][0]["source_member"] = "unknown"
+    with pytest.raises(ValidationError, match="unregistered"):
+        asyncio.run(
+            evaluate(
+                provider,
+                cases=[case],
+                limits=Limits(max_cases=1, max_calls=1),
+                evidence_dir=tmp_path / "invalid",
+                array_bindings=True,
+            )
+        )

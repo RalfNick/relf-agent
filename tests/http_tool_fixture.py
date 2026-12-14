@@ -4,7 +4,7 @@ import json
 import socket
 import sqlite3
 import threading
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -23,7 +23,7 @@ def endpoint(root=None):
             if self.path in {"/write", "/write-lost"}:
                 assert root is not None
                 arguments = json.loads(body)
-                with sqlite3.connect(root / "business.sqlite") as connection:
+                with closing(sqlite3.connect(root / "business.sqlite")) as connection, connection:
                     connection.execute(
                         "CREATE TABLE IF NOT EXISTS effects (effect_key TEXT PRIMARY KEY, result TEXT NOT NULL)"
                     )

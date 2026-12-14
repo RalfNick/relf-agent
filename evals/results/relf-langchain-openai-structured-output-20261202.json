@@ -1,0 +1,1853 @@
+{
+  "platform": "macOS-15.6.1-arm64-arm-64bit",
+  "python": "3.12.7",
+  "versions": {
+    "relf-agent": "0.1.0a8+unified.20261201.1.toolcorrectiondiag.1",
+    "langchain": "1.5.2",
+    "langchain-core": "1.8.5",
+    "langchain-openai": "1.8.5",
+    "langgraph": "1.2.24",
+    "openai-agents": "0.26.1",
+    "openai": "3.61.0",
+    "pydantic": "2.14.4",
+    "httpx": "0.29.0",
+    "httpx2": "2.17.0"
+  },
+  "inputs": {
+    "evals/structured_output_comparison/__main__.py": "07e9d82dd163808d7797bfbee2f000a7a794ecd7568391bc80b889b848b9d802",
+    "evals/structured_output_comparison/requirements.txt": "a07b09c6ec0264d565dee0239b47ccd4c2b4247634195e423380deeae8003589"
+  },
+  "repetitions": 3,
+  "passed": 54,
+  "known_gap_observations": 6,
+  "total": 54,
+  "rows": [
+    {
+      "repetition": 1,
+      "case": "valid",
+      "framework": "relf",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "persisted_actions": [
+        {
+          "kind": "model",
+          "status": "completed",
+          "attempt_statuses": [
+            "completed"
+          ],
+          "has_received_response": true
+        }
+      ],
+      "budget": {
+        "limit": 32,
+        "held": 0,
+        "spent": 1
+      },
+      "reopened_same_snapshot": true,
+      "requests": [
+        {
+          "tools": [
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 1,
+      "case": "valid",
+      "framework": "langchain",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "model_call_limit": 2,
+      "requests": [
+        {
+          "tools": [
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 1,
+      "case": "valid",
+      "framework": "openai",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "requests": [
+        {
+          "tools": [],
+          "format": "json_schema",
+          "tool_result_ids": []
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 1,
+      "case": "invalid-strict",
+      "framework": "relf",
+      "result": null,
+      "error": "provider_error",
+      "state": "waiting_reconciliation",
+      "persisted_actions": [
+        {
+          "kind": "model",
+          "status": "outcome_unknown",
+          "attempt_statuses": [
+            "unknown"
+          ],
+          "has_received_response": false
+        }
+      ],
+      "budget": {
+        "limit": 32,
+        "held": 1,
+        "spent": 0
+      },
+      "reopened_same_snapshot": true,
+      "requests": [
+        {
+          "tools": [
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        }
+      ],
+      "lookup_calls": 0,
+      "known_gap": "completed_invalid_output_held_as_unknown",
+      "passed": true
+    },
+    {
+      "repetition": 1,
+      "case": "invalid-strict",
+      "framework": "langchain",
+      "result": null,
+      "error": "StructuredOutputValidationError",
+      "state": "failed",
+      "model_call_limit": 2,
+      "requests": [
+        {
+          "tools": [
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 1,
+      "case": "invalid-strict",
+      "framework": "openai",
+      "result": null,
+      "error": "ModelBehaviorError",
+      "state": "failed",
+      "requests": [
+        {
+          "tools": [],
+          "format": "json_schema",
+          "tool_result_ids": []
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 1,
+      "case": "corrected",
+      "framework": "relf",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "persisted_actions": [
+        {
+          "kind": "model",
+          "status": "completed",
+          "attempt_statuses": [
+            "completed"
+          ],
+          "has_received_response": true
+        }
+      ],
+      "budget": {
+        "limit": 32,
+        "held": 0,
+        "spent": 1
+      },
+      "reopened_same_snapshot": true,
+      "requests": [
+        {
+          "tools": [
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "output-1"
+          ]
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 1,
+      "case": "corrected",
+      "framework": "langchain",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "model_call_limit": 2,
+      "requests": [
+        {
+          "tools": [
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "output-1"
+          ]
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 1,
+      "case": "corrected",
+      "framework": "openai",
+      "result": null,
+      "error": "ModelBehaviorError",
+      "state": "failed",
+      "requests": [
+        {
+          "tools": [],
+          "format": "json_schema",
+          "tool_result_ids": []
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 1,
+      "case": "valid-after-lookup",
+      "framework": "relf",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "persisted_actions": [
+        {
+          "kind": "model",
+          "status": "completed",
+          "attempt_statuses": [
+            "completed"
+          ],
+          "has_received_response": true
+        },
+        {
+          "kind": "tool",
+          "status": "completed",
+          "attempt_statuses": [
+            "completed"
+          ],
+          "has_received_response": false
+        },
+        {
+          "kind": "model",
+          "status": "completed",
+          "attempt_statuses": [
+            "completed"
+          ],
+          "has_received_response": true
+        }
+      ],
+      "budget": {
+        "limit": 32,
+        "held": 0,
+        "spent": 3
+      },
+      "reopened_same_snapshot": true,
+      "requests": [
+        {
+          "tools": [
+            "lookup",
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "lookup",
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "lookup-1"
+          ]
+        }
+      ],
+      "lookup_calls": 1,
+      "passed": true
+    },
+    {
+      "repetition": 1,
+      "case": "valid-after-lookup",
+      "framework": "langchain",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "model_call_limit": 3,
+      "requests": [
+        {
+          "tools": [
+            "lookup",
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "lookup",
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "lookup-1"
+          ]
+        }
+      ],
+      "lookup_calls": 1,
+      "passed": true
+    },
+    {
+      "repetition": 1,
+      "case": "valid-after-lookup",
+      "framework": "openai",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "requests": [
+        {
+          "tools": [
+            "lookup"
+          ],
+          "format": "json_schema",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "lookup"
+          ],
+          "format": "json_schema",
+          "tool_result_ids": [
+            "lookup-1"
+          ]
+        }
+      ],
+      "lookup_calls": 1,
+      "passed": true
+    },
+    {
+      "repetition": 1,
+      "case": "corrected-after-lookup",
+      "framework": "relf",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "persisted_actions": [
+        {
+          "kind": "model",
+          "status": "completed",
+          "attempt_statuses": [
+            "completed"
+          ],
+          "has_received_response": true
+        },
+        {
+          "kind": "tool",
+          "status": "completed",
+          "attempt_statuses": [
+            "completed"
+          ],
+          "has_received_response": false
+        },
+        {
+          "kind": "model",
+          "status": "completed",
+          "attempt_statuses": [
+            "completed"
+          ],
+          "has_received_response": true
+        }
+      ],
+      "budget": {
+        "limit": 32,
+        "held": 0,
+        "spent": 3
+      },
+      "reopened_same_snapshot": true,
+      "requests": [
+        {
+          "tools": [
+            "lookup",
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "lookup",
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "lookup-1"
+          ]
+        },
+        {
+          "tools": [
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "lookup-1",
+            "output-1"
+          ]
+        }
+      ],
+      "lookup_calls": 1,
+      "passed": true
+    },
+    {
+      "repetition": 1,
+      "case": "corrected-after-lookup",
+      "framework": "langchain",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "model_call_limit": 3,
+      "requests": [
+        {
+          "tools": [
+            "lookup",
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "lookup",
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "lookup-1"
+          ]
+        },
+        {
+          "tools": [
+            "lookup",
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "lookup-1",
+            "output-1"
+          ]
+        }
+      ],
+      "lookup_calls": 1,
+      "passed": true
+    },
+    {
+      "repetition": 1,
+      "case": "corrected-after-lookup",
+      "framework": "openai",
+      "result": null,
+      "error": "ModelBehaviorError",
+      "state": "failed",
+      "requests": [
+        {
+          "tools": [
+            "lookup"
+          ],
+          "format": "json_schema",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "lookup"
+          ],
+          "format": "json_schema",
+          "tool_result_ids": [
+            "lookup-1"
+          ]
+        }
+      ],
+      "lookup_calls": 1,
+      "passed": true
+    },
+    {
+      "repetition": 1,
+      "case": "correction-exhausted",
+      "framework": "relf",
+      "result": null,
+      "error": "provider_error",
+      "state": "waiting_reconciliation",
+      "persisted_actions": [
+        {
+          "kind": "model",
+          "status": "outcome_unknown",
+          "attempt_statuses": [
+            "unknown"
+          ],
+          "has_received_response": false
+        }
+      ],
+      "budget": {
+        "limit": 32,
+        "held": 1,
+        "spent": 0
+      },
+      "reopened_same_snapshot": true,
+      "requests": [
+        {
+          "tools": [
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "output-1"
+          ]
+        }
+      ],
+      "lookup_calls": 0,
+      "known_gap": "completed_invalid_output_held_as_unknown",
+      "passed": true
+    },
+    {
+      "repetition": 1,
+      "case": "correction-exhausted",
+      "framework": "langchain",
+      "result": null,
+      "error": "ModelCallLimitExceededError",
+      "state": "failed",
+      "model_call_limit": 2,
+      "requests": [
+        {
+          "tools": [
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "output-1"
+          ]
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 1,
+      "case": "correction-exhausted",
+      "framework": "openai",
+      "result": null,
+      "error": "ModelBehaviorError",
+      "state": "failed",
+      "requests": [
+        {
+          "tools": [],
+          "format": "json_schema",
+          "tool_result_ids": []
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 2,
+      "case": "valid",
+      "framework": "relf",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "persisted_actions": [
+        {
+          "kind": "model",
+          "status": "completed",
+          "attempt_statuses": [
+            "completed"
+          ],
+          "has_received_response": true
+        }
+      ],
+      "budget": {
+        "limit": 32,
+        "held": 0,
+        "spent": 1
+      },
+      "reopened_same_snapshot": true,
+      "requests": [
+        {
+          "tools": [
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 2,
+      "case": "valid",
+      "framework": "langchain",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "model_call_limit": 2,
+      "requests": [
+        {
+          "tools": [
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 2,
+      "case": "valid",
+      "framework": "openai",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "requests": [
+        {
+          "tools": [],
+          "format": "json_schema",
+          "tool_result_ids": []
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 2,
+      "case": "invalid-strict",
+      "framework": "relf",
+      "result": null,
+      "error": "provider_error",
+      "state": "waiting_reconciliation",
+      "persisted_actions": [
+        {
+          "kind": "model",
+          "status": "outcome_unknown",
+          "attempt_statuses": [
+            "unknown"
+          ],
+          "has_received_response": false
+        }
+      ],
+      "budget": {
+        "limit": 32,
+        "held": 1,
+        "spent": 0
+      },
+      "reopened_same_snapshot": true,
+      "requests": [
+        {
+          "tools": [
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        }
+      ],
+      "lookup_calls": 0,
+      "known_gap": "completed_invalid_output_held_as_unknown",
+      "passed": true
+    },
+    {
+      "repetition": 2,
+      "case": "invalid-strict",
+      "framework": "langchain",
+      "result": null,
+      "error": "StructuredOutputValidationError",
+      "state": "failed",
+      "model_call_limit": 2,
+      "requests": [
+        {
+          "tools": [
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 2,
+      "case": "invalid-strict",
+      "framework": "openai",
+      "result": null,
+      "error": "ModelBehaviorError",
+      "state": "failed",
+      "requests": [
+        {
+          "tools": [],
+          "format": "json_schema",
+          "tool_result_ids": []
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 2,
+      "case": "corrected",
+      "framework": "relf",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "persisted_actions": [
+        {
+          "kind": "model",
+          "status": "completed",
+          "attempt_statuses": [
+            "completed"
+          ],
+          "has_received_response": true
+        }
+      ],
+      "budget": {
+        "limit": 32,
+        "held": 0,
+        "spent": 1
+      },
+      "reopened_same_snapshot": true,
+      "requests": [
+        {
+          "tools": [
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "output-1"
+          ]
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 2,
+      "case": "corrected",
+      "framework": "langchain",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "model_call_limit": 2,
+      "requests": [
+        {
+          "tools": [
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "output-1"
+          ]
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 2,
+      "case": "corrected",
+      "framework": "openai",
+      "result": null,
+      "error": "ModelBehaviorError",
+      "state": "failed",
+      "requests": [
+        {
+          "tools": [],
+          "format": "json_schema",
+          "tool_result_ids": []
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 2,
+      "case": "valid-after-lookup",
+      "framework": "relf",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "persisted_actions": [
+        {
+          "kind": "model",
+          "status": "completed",
+          "attempt_statuses": [
+            "completed"
+          ],
+          "has_received_response": true
+        },
+        {
+          "kind": "tool",
+          "status": "completed",
+          "attempt_statuses": [
+            "completed"
+          ],
+          "has_received_response": false
+        },
+        {
+          "kind": "model",
+          "status": "completed",
+          "attempt_statuses": [
+            "completed"
+          ],
+          "has_received_response": true
+        }
+      ],
+      "budget": {
+        "limit": 32,
+        "held": 0,
+        "spent": 3
+      },
+      "reopened_same_snapshot": true,
+      "requests": [
+        {
+          "tools": [
+            "lookup",
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "lookup",
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "lookup-1"
+          ]
+        }
+      ],
+      "lookup_calls": 1,
+      "passed": true
+    },
+    {
+      "repetition": 2,
+      "case": "valid-after-lookup",
+      "framework": "langchain",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "model_call_limit": 3,
+      "requests": [
+        {
+          "tools": [
+            "lookup",
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "lookup",
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "lookup-1"
+          ]
+        }
+      ],
+      "lookup_calls": 1,
+      "passed": true
+    },
+    {
+      "repetition": 2,
+      "case": "valid-after-lookup",
+      "framework": "openai",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "requests": [
+        {
+          "tools": [
+            "lookup"
+          ],
+          "format": "json_schema",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "lookup"
+          ],
+          "format": "json_schema",
+          "tool_result_ids": [
+            "lookup-1"
+          ]
+        }
+      ],
+      "lookup_calls": 1,
+      "passed": true
+    },
+    {
+      "repetition": 2,
+      "case": "corrected-after-lookup",
+      "framework": "relf",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "persisted_actions": [
+        {
+          "kind": "model",
+          "status": "completed",
+          "attempt_statuses": [
+            "completed"
+          ],
+          "has_received_response": true
+        },
+        {
+          "kind": "tool",
+          "status": "completed",
+          "attempt_statuses": [
+            "completed"
+          ],
+          "has_received_response": false
+        },
+        {
+          "kind": "model",
+          "status": "completed",
+          "attempt_statuses": [
+            "completed"
+          ],
+          "has_received_response": true
+        }
+      ],
+      "budget": {
+        "limit": 32,
+        "held": 0,
+        "spent": 3
+      },
+      "reopened_same_snapshot": true,
+      "requests": [
+        {
+          "tools": [
+            "lookup",
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "lookup",
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "lookup-1"
+          ]
+        },
+        {
+          "tools": [
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "lookup-1",
+            "output-1"
+          ]
+        }
+      ],
+      "lookup_calls": 1,
+      "passed": true
+    },
+    {
+      "repetition": 2,
+      "case": "corrected-after-lookup",
+      "framework": "langchain",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "model_call_limit": 3,
+      "requests": [
+        {
+          "tools": [
+            "lookup",
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "lookup",
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "lookup-1"
+          ]
+        },
+        {
+          "tools": [
+            "lookup",
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "lookup-1",
+            "output-1"
+          ]
+        }
+      ],
+      "lookup_calls": 1,
+      "passed": true
+    },
+    {
+      "repetition": 2,
+      "case": "corrected-after-lookup",
+      "framework": "openai",
+      "result": null,
+      "error": "ModelBehaviorError",
+      "state": "failed",
+      "requests": [
+        {
+          "tools": [
+            "lookup"
+          ],
+          "format": "json_schema",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "lookup"
+          ],
+          "format": "json_schema",
+          "tool_result_ids": [
+            "lookup-1"
+          ]
+        }
+      ],
+      "lookup_calls": 1,
+      "passed": true
+    },
+    {
+      "repetition": 2,
+      "case": "correction-exhausted",
+      "framework": "relf",
+      "result": null,
+      "error": "provider_error",
+      "state": "waiting_reconciliation",
+      "persisted_actions": [
+        {
+          "kind": "model",
+          "status": "outcome_unknown",
+          "attempt_statuses": [
+            "unknown"
+          ],
+          "has_received_response": false
+        }
+      ],
+      "budget": {
+        "limit": 32,
+        "held": 1,
+        "spent": 0
+      },
+      "reopened_same_snapshot": true,
+      "requests": [
+        {
+          "tools": [
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "output-1"
+          ]
+        }
+      ],
+      "lookup_calls": 0,
+      "known_gap": "completed_invalid_output_held_as_unknown",
+      "passed": true
+    },
+    {
+      "repetition": 2,
+      "case": "correction-exhausted",
+      "framework": "langchain",
+      "result": null,
+      "error": "ModelCallLimitExceededError",
+      "state": "failed",
+      "model_call_limit": 2,
+      "requests": [
+        {
+          "tools": [
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "output-1"
+          ]
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 2,
+      "case": "correction-exhausted",
+      "framework": "openai",
+      "result": null,
+      "error": "ModelBehaviorError",
+      "state": "failed",
+      "requests": [
+        {
+          "tools": [],
+          "format": "json_schema",
+          "tool_result_ids": []
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 3,
+      "case": "valid",
+      "framework": "relf",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "persisted_actions": [
+        {
+          "kind": "model",
+          "status": "completed",
+          "attempt_statuses": [
+            "completed"
+          ],
+          "has_received_response": true
+        }
+      ],
+      "budget": {
+        "limit": 32,
+        "held": 0,
+        "spent": 1
+      },
+      "reopened_same_snapshot": true,
+      "requests": [
+        {
+          "tools": [
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 3,
+      "case": "valid",
+      "framework": "langchain",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "model_call_limit": 2,
+      "requests": [
+        {
+          "tools": [
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 3,
+      "case": "valid",
+      "framework": "openai",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "requests": [
+        {
+          "tools": [],
+          "format": "json_schema",
+          "tool_result_ids": []
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 3,
+      "case": "invalid-strict",
+      "framework": "relf",
+      "result": null,
+      "error": "provider_error",
+      "state": "waiting_reconciliation",
+      "persisted_actions": [
+        {
+          "kind": "model",
+          "status": "outcome_unknown",
+          "attempt_statuses": [
+            "unknown"
+          ],
+          "has_received_response": false
+        }
+      ],
+      "budget": {
+        "limit": 32,
+        "held": 1,
+        "spent": 0
+      },
+      "reopened_same_snapshot": true,
+      "requests": [
+        {
+          "tools": [
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        }
+      ],
+      "lookup_calls": 0,
+      "known_gap": "completed_invalid_output_held_as_unknown",
+      "passed": true
+    },
+    {
+      "repetition": 3,
+      "case": "invalid-strict",
+      "framework": "langchain",
+      "result": null,
+      "error": "StructuredOutputValidationError",
+      "state": "failed",
+      "model_call_limit": 2,
+      "requests": [
+        {
+          "tools": [
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 3,
+      "case": "invalid-strict",
+      "framework": "openai",
+      "result": null,
+      "error": "ModelBehaviorError",
+      "state": "failed",
+      "requests": [
+        {
+          "tools": [],
+          "format": "json_schema",
+          "tool_result_ids": []
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 3,
+      "case": "corrected",
+      "framework": "relf",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "persisted_actions": [
+        {
+          "kind": "model",
+          "status": "completed",
+          "attempt_statuses": [
+            "completed"
+          ],
+          "has_received_response": true
+        }
+      ],
+      "budget": {
+        "limit": 32,
+        "held": 0,
+        "spent": 1
+      },
+      "reopened_same_snapshot": true,
+      "requests": [
+        {
+          "tools": [
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "output-1"
+          ]
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 3,
+      "case": "corrected",
+      "framework": "langchain",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "model_call_limit": 2,
+      "requests": [
+        {
+          "tools": [
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "output-1"
+          ]
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 3,
+      "case": "corrected",
+      "framework": "openai",
+      "result": null,
+      "error": "ModelBehaviorError",
+      "state": "failed",
+      "requests": [
+        {
+          "tools": [],
+          "format": "json_schema",
+          "tool_result_ids": []
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 3,
+      "case": "valid-after-lookup",
+      "framework": "relf",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "persisted_actions": [
+        {
+          "kind": "model",
+          "status": "completed",
+          "attempt_statuses": [
+            "completed"
+          ],
+          "has_received_response": true
+        },
+        {
+          "kind": "tool",
+          "status": "completed",
+          "attempt_statuses": [
+            "completed"
+          ],
+          "has_received_response": false
+        },
+        {
+          "kind": "model",
+          "status": "completed",
+          "attempt_statuses": [
+            "completed"
+          ],
+          "has_received_response": true
+        }
+      ],
+      "budget": {
+        "limit": 32,
+        "held": 0,
+        "spent": 3
+      },
+      "reopened_same_snapshot": true,
+      "requests": [
+        {
+          "tools": [
+            "lookup",
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "lookup",
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "lookup-1"
+          ]
+        }
+      ],
+      "lookup_calls": 1,
+      "passed": true
+    },
+    {
+      "repetition": 3,
+      "case": "valid-after-lookup",
+      "framework": "langchain",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "model_call_limit": 3,
+      "requests": [
+        {
+          "tools": [
+            "lookup",
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "lookup",
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "lookup-1"
+          ]
+        }
+      ],
+      "lookup_calls": 1,
+      "passed": true
+    },
+    {
+      "repetition": 3,
+      "case": "valid-after-lookup",
+      "framework": "openai",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "requests": [
+        {
+          "tools": [
+            "lookup"
+          ],
+          "format": "json_schema",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "lookup"
+          ],
+          "format": "json_schema",
+          "tool_result_ids": [
+            "lookup-1"
+          ]
+        }
+      ],
+      "lookup_calls": 1,
+      "passed": true
+    },
+    {
+      "repetition": 3,
+      "case": "corrected-after-lookup",
+      "framework": "relf",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "persisted_actions": [
+        {
+          "kind": "model",
+          "status": "completed",
+          "attempt_statuses": [
+            "completed"
+          ],
+          "has_received_response": true
+        },
+        {
+          "kind": "tool",
+          "status": "completed",
+          "attempt_statuses": [
+            "completed"
+          ],
+          "has_received_response": false
+        },
+        {
+          "kind": "model",
+          "status": "completed",
+          "attempt_statuses": [
+            "completed"
+          ],
+          "has_received_response": true
+        }
+      ],
+      "budget": {
+        "limit": 32,
+        "held": 0,
+        "spent": 3
+      },
+      "reopened_same_snapshot": true,
+      "requests": [
+        {
+          "tools": [
+            "lookup",
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "lookup",
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "lookup-1"
+          ]
+        },
+        {
+          "tools": [
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "lookup-1",
+            "output-1"
+          ]
+        }
+      ],
+      "lookup_calls": 1,
+      "passed": true
+    },
+    {
+      "repetition": 3,
+      "case": "corrected-after-lookup",
+      "framework": "langchain",
+      "result": {
+        "count": 2
+      },
+      "error": null,
+      "state": "succeeded",
+      "model_call_limit": 3,
+      "requests": [
+        {
+          "tools": [
+            "lookup",
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "lookup",
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "lookup-1"
+          ]
+        },
+        {
+          "tools": [
+            "lookup",
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "lookup-1",
+            "output-1"
+          ]
+        }
+      ],
+      "lookup_calls": 1,
+      "passed": true
+    },
+    {
+      "repetition": 3,
+      "case": "corrected-after-lookup",
+      "framework": "openai",
+      "result": null,
+      "error": "ModelBehaviorError",
+      "state": "failed",
+      "requests": [
+        {
+          "tools": [
+            "lookup"
+          ],
+          "format": "json_schema",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "lookup"
+          ],
+          "format": "json_schema",
+          "tool_result_ids": [
+            "lookup-1"
+          ]
+        }
+      ],
+      "lookup_calls": 1,
+      "passed": true
+    },
+    {
+      "repetition": 3,
+      "case": "correction-exhausted",
+      "framework": "relf",
+      "result": null,
+      "error": "provider_error",
+      "state": "waiting_reconciliation",
+      "persisted_actions": [
+        {
+          "kind": "model",
+          "status": "outcome_unknown",
+          "attempt_statuses": [
+            "unknown"
+          ],
+          "has_received_response": false
+        }
+      ],
+      "budget": {
+        "limit": 32,
+        "held": 1,
+        "spent": 0
+      },
+      "reopened_same_snapshot": true,
+      "requests": [
+        {
+          "tools": [
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "relf_submit_output"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "output-1"
+          ]
+        }
+      ],
+      "lookup_calls": 0,
+      "known_gap": "completed_invalid_output_held_as_unknown",
+      "passed": true
+    },
+    {
+      "repetition": 3,
+      "case": "correction-exhausted",
+      "framework": "langchain",
+      "result": null,
+      "error": "ModelCallLimitExceededError",
+      "state": "failed",
+      "model_call_limit": 2,
+      "requests": [
+        {
+          "tools": [
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": []
+        },
+        {
+          "tools": [
+            "CountResult"
+          ],
+          "format": "tool",
+          "tool_result_ids": [
+            "output-1"
+          ]
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    },
+    {
+      "repetition": 3,
+      "case": "correction-exhausted",
+      "framework": "openai",
+      "result": null,
+      "error": "ModelBehaviorError",
+      "state": "failed",
+      "requests": [
+        {
+          "tools": [],
+          "format": "json_schema",
+          "tool_result_ids": []
+        }
+      ],
+      "lookup_calls": 0,
+      "passed": true
+    }
+  ]
+}

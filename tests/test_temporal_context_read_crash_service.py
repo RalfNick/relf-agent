@@ -134,7 +134,8 @@ def test_actual_worker_exit_preserves_read_snapshot_and_original_end_gate(
             assert counts == {"read": 2, "model": 1, "append": 2}
             for run_id in (reader_id, turn.turn.run.run_id):
                 await replay_temporal_history(
-                    await client.get_workflow_handle(run_id).fetch_history()
+                    await client.get_workflow_handle(run_id).fetch_history(),
+                    namespace=client.namespace,
                 )
         finally:
             for process in processes:

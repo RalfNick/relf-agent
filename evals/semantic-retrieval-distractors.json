@@ -1,0 +1,317 @@
+{
+  "version": "1",
+  "cases": [
+    {
+      "id": "console-zh-de",
+      "category": "multilingual-distractors",
+      "question": "In wie vielen Minuten wird ein unbenutzter Web-Konsolenzugang automatisch abgemeldet?",
+      "documents": [
+        {
+          "document_id": "guide-1",
+          "namespace": "manuals",
+          "text": "Web-Konsolenzugang für neue Konten freischalten.",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-2",
+          "namespace": "manuals",
+          "text": "Eine Web-Konsole für einen Standort hinzufügen.",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-3",
+          "namespace": "manuals",
+          "text": "Automatische Schriftgrößenänderung in der Web-Konsole.",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-4",
+          "namespace": "manuals",
+          "text": "Unterbrochener Web-Konsolenzugang nach einem Update.",
+          "metadata": {}
+        },
+        {
+          "document_id": "policy",
+          "namespace": "manuals",
+          "text": "运维手册规定，网页控制台无操作满 15 分钟后自动登出。",
+          "metadata": {
+            "facts": {
+              "value": 15
+            }
+          }
+        },
+        {
+          "document_id": "guide-5",
+          "namespace": "manuals",
+          "text": "Abmeldung beim Wechsel der Organisation.",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-6",
+          "namespace": "manuals",
+          "text": "Sitzungsstatistik der Web-Konsole für Administratoren.",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-7",
+          "namespace": "manuals",
+          "text": "Mehrere Konsolenfenster und gespeicherte Arbeitsbereiche.",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-8",
+          "namespace": "manuals",
+          "text": "Unbenutzte Browser-Tabs vom Fenster entfernen.",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-9",
+          "namespace": "manuals",
+          "text": "Minutengenaue Abmeldung im Bericht des Administratorportals.",
+          "metadata": {}
+        }
+      ],
+      "expected": {
+        "status": "answered",
+        "answer": 15,
+        "support": {
+          "policy": "无操作满 15 分钟后自动登出"
+        }
+      }
+    },
+    {
+      "id": "backups-en-zh",
+      "category": "multilingual-distractors",
+      "question": "生产环境的临时恢复副本保留多少天？只返回天数。",
+      "documents": [
+        {
+          "document_id": "guide-1",
+          "namespace": "manuals",
+          "text": "生产环境临时恢复副本申请流程。",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-2",
+          "namespace": "manuals",
+          "text": "生产环境恢复副本的导入和容量核对。",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-3",
+          "namespace": "manuals",
+          "text": "临时恢复副本的月度审计报表。",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-4",
+          "namespace": "manuals",
+          "text": "生产环境备份副本恢复后的验证操作。",
+          "metadata": {}
+        },
+        {
+          "document_id": "policy",
+          "namespace": "manuals",
+          "text": "Production restore copies are retained for 30 days. Expired recovery snapshots are automatically removed.",
+          "metadata": {
+            "facts": {
+              "value": 30
+            }
+          }
+        },
+        {
+          "document_id": "guide-5",
+          "namespace": "manuals",
+          "text": "跨区域恢复演练中，记录生成每个临时副本的日期。",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-6",
+          "namespace": "manuals",
+          "text": "生产环境临时恢复副本访问申请。",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-7",
+          "namespace": "manuals",
+          "text": "恢复副本的备份加密轮换。",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-8",
+          "namespace": "manuals",
+          "text": "恢复副本的保留期限请查阅数据保留策略。",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-9",
+          "namespace": "manuals",
+          "text": "工作日处理恢复副本的操作请求。",
+          "metadata": {}
+        }
+      ],
+      "expected": {
+        "status": "answered",
+        "answer": 30,
+        "support": {
+          "policy": "retained for 30 days"
+        }
+      }
+    },
+    {
+      "id": "upload-es-en",
+      "category": "multilingual-distractors",
+      "question": "How many megabytes is the maximum size of one attachment uploaded to the customer portal?",
+      "documents": [
+        {
+          "document_id": "guide-1",
+          "namespace": "manuals",
+          "text": "Sign in to the customer portal and select an attachment.",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-2",
+          "namespace": "manuals",
+          "text": "How to resume an attachment upload.",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-3",
+          "namespace": "manuals",
+          "text": "Customer portal attachment visibility rules.",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-4",
+          "namespace": "manuals",
+          "text": "Maximum number of attachments per ticket.",
+          "metadata": {}
+        },
+        {
+          "document_id": "policy",
+          "namespace": "manuals",
+          "text": "En el portal de clientes, el tamaño máximo de un archivo adjunto es de 20 MB.",
+          "metadata": {
+            "facts": {
+              "value": 20
+            }
+          }
+        },
+        {
+          "document_id": "guide-5",
+          "namespace": "manuals",
+          "text": "File size display settings for the customer portal.",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-6",
+          "namespace": "manuals",
+          "text": "Customer portal upload status notifications.",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-7",
+          "namespace": "manuals",
+          "text": "Virus scanning and maximum permitted upload size are separate rules.",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-8",
+          "namespace": "manuals",
+          "text": "Download an attachment from the customer portal.",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-9",
+          "namespace": "manuals",
+          "text": "The customer portal reports attachment sizes in megabytes.",
+          "metadata": {}
+        }
+      ],
+      "expected": {
+        "status": "answered",
+        "answer": 20,
+        "support": {
+          "policy": "20 MB"
+        }
+      }
+    },
+    {
+      "id": "logs-zh-en",
+      "category": "multilingual-distractors",
+      "question": "For how many days are immutable audit records kept?",
+      "documents": [
+        {
+          "document_id": "guide-1",
+          "namespace": "manuals",
+          "text": "Export audit records by calendar day.",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-2",
+          "namespace": "manuals",
+          "text": "Immutable audit records support scoped reads.",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-3",
+          "namespace": "manuals",
+          "text": "Keep audit records separate from application debug logs.",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-4",
+          "namespace": "manuals",
+          "text": "Audit record export is logged.",
+          "metadata": {}
+        },
+        {
+          "document_id": "policy",
+          "namespace": "manuals",
+          "text": "安全审计手册：不可变审计记录保留 90 天，之后按政策到期清理。",
+          "metadata": {
+            "facts": {
+              "value": 90
+            }
+          }
+        },
+        {
+          "document_id": "guide-5",
+          "namespace": "manuals",
+          "text": "How to read audit records for an organization.",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-6",
+          "namespace": "manuals",
+          "text": "Audit record integrity checks.",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-7",
+          "namespace": "manuals",
+          "text": "Search audit records by dates in the portal.",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-8",
+          "namespace": "manuals",
+          "text": "Audit records kept for compliance can be tagged.",
+          "metadata": {}
+        },
+        {
+          "document_id": "guide-9",
+          "namespace": "manuals",
+          "text": "Audit retention policy owner and contact information.",
+          "metadata": {}
+        }
+      ],
+      "expected": {
+        "status": "answered",
+        "answer": 90,
+        "support": {
+          "policy": "不可变审计记录保留 90 天"
+        }
+      }
+    }
+  ]
+}

@@ -143,6 +143,18 @@ planner = FanOutDAGPlanner(
 
 汇总成员接收 `{"map-0000": 已采纳结果, ...}`，依赖所有 Worker 完成，最终返回该汇总成员的结果。它是原受管理成员，不是可并发写入的共享状态 reducer。审批等待、失败、取消或未知效果不能作为成功结果提前汇总。
 
+### 收集为有序数组
+
+Profile 可设置 `result_format = "array"`，SDK 可在同一 Planner alias 下注册 `ListFanOutDAGPlanner`。
+
+```python
+from relf_agent import ListFanOutDAGPlanner
+
+planners = {"fan-out": ListFanOutDAGPlanner("item", reducer="summary", max_items=16)}
+```
+
+数组按原始输入顺序收集已采纳的结果，保留 `null`。配置汇总成员时，该成员接收数组并须接受相应的输入 Schema。省略 `reducer` 时，数组就是最终结果。省略 `result_format` 的默认值为 `"object"`，可继续用于恢复原映射任务。切换结果格式需要使用新的发布身份，恢复已提交任务时使用原 Planner 配置。
+
 `max_items` 只计算 Worker 数；`DynamicWorkflowSpec.max_steps` 以及宿主的 `remaining_steps`／`max_nodes` 还必须包含可选汇总节点。例如32项加汇总需要至少33个步骤。并发受原 `max_concurrency` 约束，子预算仍按原 `child_budget` 预留；原作用域授权、审批与实际调用额度也继续生效。
 
 空列表、缺失路径、非列表输入、缺成员或超过任一原限额会明确拒绝，不自动变成成功的空计划。只接受原 `PlanningRequest` 的初始整数 revision=0、空结果列表；不自动重规划已经接受的子任务。原显式 pending-node patch 是宿主能力，不由这个 Planner 发起。此实现不提供循环、任意共享 reducer 或逐记录流式 Workflow。

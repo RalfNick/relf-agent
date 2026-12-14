@@ -44,13 +44,18 @@ async def main():
         await engine.drive(run_id, wait_seconds=0)
 
     listener = socket.socket(fileno=fd)
+    origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
     application = A2AApplication(
         engine_for_scope=lambda trusted: engine,
         spec=AgentSpec("writer", "Write once", ("write",)),
         inbox=inbox,
         authenticate=authenticate,
-        url=f"http://127.0.0.1:{listener.getsockname()[1]}/rpc",
+        url=origin + "/rpc",
+        rest_url=origin + "/a2a" if settings.get("rest_a2a") else None,
         enable_run_events=True,
+        enable_task_streaming=settings.get("task_streaming", False),
+        enable_v1_jsonrpc=settings.get("native_a2a", False),
+        enable_task_listing=settings.get("native_a2a", False),
         enable_run_controls=True,
         recovery_wakeup=recovery,
     )

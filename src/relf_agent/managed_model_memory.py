@@ -1,7 +1,6 @@
 """Pure, host-grounded selection policy; the original authority owns model I/O."""
 
 import copy
-from dataclasses import asdict
 
 from .context_budget import _positive
 from .decisions import final_output
@@ -37,7 +36,7 @@ class ManagedModelMemoryPolicy(ManagedMemoryPolicy):
             "selection": {
                 "provider": provider,
                 "max_context_chars": max_context_chars,
-                "agent": asdict(self._selector.agent),
+                "agent": self._selector.agent.to_dict(),
                 "credits": 1,
                 "implementation": {
                     n: digest(_callable_identity(getattr(self, n))) for n in self._hooks
@@ -52,7 +51,7 @@ class ManagedModelMemoryPolicy(ManagedMemoryPolicy):
         if (
             self.provider != selected["provider"]
             or self.max_context_chars != selected["max_context_chars"]
-            or asdict(self._selector.agent) != selected["agent"]
+            or self._selector.agent.to_dict() != selected["agent"]
             or any(_binding(getattr(self, n)) != b for n, b in self._hooks.items())
         ):
             raise DefinitionMismatch("Memory selection configuration or implementation changed")

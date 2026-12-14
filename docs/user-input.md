@@ -95,6 +95,61 @@ obtain the actual question owner. This observation does not declare the root or
 its handlers quiescent. `terminal_only=True` keeps waiting for terminal state;
 owned close continues retaining actual sibling handler responsibility.
 
+## 在静态图中直接等待人工输入
+
+把已注册的 `register_user_input` 工具放进 `GraphNode(tool=...)`。节点的输入绑定生成
+`{"prompt": "..."}`，回答类型由 `UserInputPolicy` 固定。有效答案成为该节点的输出，
+后续节点用 `ValueRef("ask")` 读取。纯工具图可将 `providers` 配置为空对象。
+
+```python
+from relf_agent import (
+    GraphNode,
+    GraphWorkflowSpec,
+    InputMap,
+    ToolRegistry,
+    UserInputPolicy,
+    ValueRef,
+    register_user_input,
+)
+
+tools = ToolRegistry()
+ask = register_user_input(
+    tools, name="choose_warehouse", policy=UserInputPolicy({"enum": ["east", "west"]}),
+    workflow_node=True,
+)
+
+@tools.tool(effect="read_only")
+async def route_shipment(warehouse: str):
+    return {"route": warehouse}
+
+workflow = GraphWorkflowSpec(
+    "warehouse-choice",
+    [
+        GraphNode("ask", tool=ask, input=InputMap({"prompt": ValueRef()})),
+        GraphNode(
+            "route",
+            tool="route_shipment",
+            depends_on=("ask",),
+            input=InputMap({"warehouse": ValueRef("ask")}),
+        ),
+    ],
+    output=ValueRef("route"),
+)
+```
+
+用原 Runtime 提交 `workflow`，输入为问题文本。用 `wait_for_control()` 查看问题，
+再按返回的 `ref` 连接实际 Run 并调用 `send_input`。无效答复保留原问题。取消后，
+观察实际所有者的终态，再确认该问题已关闭。
+
+Local 使用原 SQLite Coordinator。Temporal 设置 `enable_workflow_tools=True`，
+并对选用的问题工具注册 `workflow_node=True`。使用 Profile 时，在
+`user_input_policies.config.tools.<工具名>` 的原 `policy` 旁配置
+`workflow_node = true`。会话模式沿用 `enable_workflow_node_sessions=True`，公共部署
+继续使用匹配的 Registry 4 发布。授权在问题对调用方可见前完成，等候过程不占用
+Tool handler。 [验收记录](../architecture/reviews/2026-12-03-workflow-human-input-node.md)
+
+组合场景可把问题作为动态 DAG 成员。等待期间可以修改未派发的下游节点，再用原问题继续。 [动态 DAG 示例](dynamic-dag.md#在动态-dag-中接收人工回答并修订计划)
+
 ## Configuration and independent replacement
 
 Both Local `RuntimeProfile` and `TemporalProfile` accept the configured policy
@@ -155,6 +210,50 @@ the Engine/TemporalRuntime and select a name in the dynamic definition. Register
 tools independently carry their own fixed policy. You can replace named policies,
 Providers and business tools before a new release is accepted; original Runs
 continue using their original pinned versions.
+
+## 无需模型的人工输入成员
+
+`UserInputProvider` 使用已通过 `register_user_input` 注册的内置输入工具。它可作为
+普通 Agent、Team 成员或 Workflow 节点使用。成员的工具列表只声明这一项。
+
+```python
+from relf_agent import AgentSpec, TeamSpec, ToolRegistry, UserInputPolicy, UserInputProvider
+from relf_agent import register_user_input
+
+tools = ToolRegistry()
+register_user_input(
+    tools,
+    policy=UserInputPolicy({
+        "type": "object",
+        "properties": {"environment": {"enum": ["staging", "production"]}},
+        "required": ["environment"],
+        "additionalProperties": False,
+    }),
+)
+
+providers = {
+    "default": UserInputProvider(prompt="请选择目标环境"),
+}
+question_member = AgentSpec(
+    "environment", "收集目标环境", provider="default", tools=("request_input",),
+)
+team = TeamSpec("choose-environment", {"environment": question_member})
+```
+
+把 `providers` 和 `tools` 交给 LocalEngine 或 TemporalRuntime。固定 `prompt`
+可以直接用于默认 Team 策略。省略 `prompt` 时，派发者应向该成员传入
+`{"prompt": "请选择目标环境"}`。在 Team 策略中读取该成员的 `result["reply"]`。
+静态图和动态 DAG 可用 `ValueRef("environment", ("reply",))` 把原回复绑定到后续节点。
+
+父 Run 的 `wait_for_control()` 会返回输入项。按其中的 `ref` 附加到原问题拥有者，
+然后发送 `pending_id`、`target_digest`、回复和稳定的 `command_id`。
+例如本机静态图的问题可由原 Workflow Run 持有，Team 子 Agent 的问题由子 Run 持有。
+回执语义与 [普通人工输入](#receipts-restart-and-session-occupancy) 一致。
+
+在 Profile 中使用 provider adapter `"user-input"`，
+`config` 可带 `prompt` 和 `tool_name`（默认 `"request_input"`）。
+仍需通过 `user_input_policies` 配置对应的内置输入工具及回复 Schema。
+Provider 只处理一次提问和回复，应用需要再次澄清时可由编排选择下一个成员。
 
 ## Dynamic Plan clarification
 
@@ -249,6 +348,10 @@ pending identity and target digest. Use `ownerTaskId` as the reply's `task_id`;
 a child question keeps its original child target. Team, graph and nested questions
 remain discoverable when another child independently waits for approval or
 reconciliation. Existing root approval entries retain their original shape.
+
+Hosts that also enable Run controls provide [one root Task interaction view](http-run-controls.md#discover-human-controls-across-a-run-tree)
+for questions, approvals, and tool reconciliation. The SDK can wait for that view and
+submit a reply to the original owner with its observed state revision.
 
 Composite extension hosts require original diagnostic discovery before accepting
 business requests. Local discovery also verifies original managed parent links;

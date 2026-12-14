@@ -5,7 +5,7 @@ from .errors import ValidationError
 from .orchestration_types import _identifier, _JsonValue
 from .planning import PlanningRequest
 from .types import _require_text, canonical
-from .workflow import InputMap, ValueRef, _resolve
+from .workflow import InputList, InputMap, ValueRef, _resolve, encode_binding
 
 
 class FanOutDAGPlanner(_JsonValue):
@@ -75,3 +75,21 @@ class FanOutDAGPlanner(_JsonValue):
             )
         )
         return DAGProposal(nodes, output=ValueRef("reduce"))
+
+
+class ListFanOutDAGPlanner(FanOutDAGPlanner):
+    """Collect mapper results in the same order as the original input list."""
+
+    def to_dict(self):
+        return {**super().to_dict(), "result_format": "array"}
+
+    async def plan(self, request, caller):
+        proposal = (await super().plan(request, caller)).to_dict()
+        nodes = proposal["nodes"]
+        mapped = nodes if self.reducer is None else nodes[:-1]
+        results = encode_binding(InputList(tuple(ValueRef(node["id"]) for node in mapped)))
+        if self.reducer is None:
+            proposal["output"] = results
+        else:
+            nodes[-1]["input"] = results
+        return DAGProposal.from_dict(proposal)

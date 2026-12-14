@@ -1,5 +1,49 @@
 # Temporal 受管理异步 Workflow 节点
 
+**工具结果发布。** 受管理节点可随 Registry 固定 `output_policy`。原节点 History 与效果日志采纳完整回执，图绑定和父级验证消费发布值。节点注册 Schema 校验原结果，图节点 Schema 校验发布值。[接入](managed-async-nodes.md#发布给后继节点的结果)
+
+## 直接运行普通工具节点
+
+同一份 `GraphNode(tool="inspect_stock")` 和 `ToolRegistry` 可以交给 Local 或 Temporal。Temporal 宿主用 `enable_workflow_tools=True` 启用普通 Tool 节点。纯工具图可使用空模型注册，混合图中的 Agent 继续配置自己的 Provider。
+
+```python
+from relf_agent import GraphNode, GraphWorkflowSpec, TemporalRuntime, ToolRegistry, ValueRef
+
+tools = ToolRegistry()
+
+@tools.tool(effect="read_only", requires_approval=True)
+async def inspect_stock(count: int = 2):
+    return {"count": count}
+
+flow = GraphWorkflowSpec(
+    "stock",
+    [GraphNode("inspect", tool="inspect_stock")],
+    output=ValueRef("inspect"),
+)
+runtime = TemporalRuntime(providers={}, tools=tools, enable_workflow_tools=True)
+```
+
+Worker 和客户端沿原方式选择 `runtime.orchestration_release`，通过原 `submit(flow, ...)` 提交。Profile 在 `components.tools` 选择原工具工厂，并在 `execution` 中设置 `enable_workflow_tools = true`。启用后的能力查询返回 `workflow_direct_tools`。
+
+Temporal 在原图子 Run 里解析默认参数、校验 Schema、运行入参规则，随后才生成审批。实际执行继续走原宿主授权、ToolExecutor、预算与回执机制。写工具使用原持久 EffectJournal。节点输出沿 `ToolRegistry.project_output()` 发布，子 Run 的原 Action 保存完整回执。纯工具节点的父级完成规则使用 `require_consumed=False`，因为它没有模型消费步骤。
+
+普通静态图和 Team 的嵌套图已在本机验证审批、取消和未知效果核验。[基础验收](../architecture/reviews/2026-12-02-direct-graph-tools.md)
+
+### 在 Session 中运行普通工具
+
+沿用原 `ToolRegistry` 和图定义，宿主开启 `enable_workflow_tools`、`enable_sessions` 和 `enable_workflow_node_sessions`。Profile 对应设置如下。
+
+```toml
+[profiles.execution]
+enable_workflow_tools = true
+enable_sessions = true
+enable_workflow_node_sessions = true
+```
+
+使用 `Runtime.open_session(flow, ...)` 后，提交和审批沿用原 Turn、Action 和命令回执。工具子 Run 只读取图绑定的业务参数。会话发布根 Run 的结果，输出策略隐藏的字段保存在具备权限的原 Action 和效果日志中。切换 Worker 时，可用原 SessionRef 重新连接，重复提交原命令取得同一个 Turn。
+
+需要外置会话存储时，继续使用已有 Session 树和保存配置；工具仍由原工具工厂提供。使用公共部署准入时，会话组合选中 `deployment_sessions=True`，独立 Run 组合选中 `enable_deployment_workflow_nodes=True`，并传入相应的公共准入策略。根额度由原部署 Registry 持有，在终态和所需效果证据结算后退还。[组合验收](../architecture/reviews/2026-12-02-direct-tool-sessions.md)
+
 ## 当前组合澄清：2026-11-10
 
 开发源码 `3965925` 已在原无会话 executor 图／Team／Dynamic 子集中提供[有限列表分发和普通汇总成员](fan-out-workflows.md)，以及原 revision 驱动的[有界执行与检查](bounded-loop-workflows.md)，各自具有所选真实 Service 和恢复证据。它们复用原父子 Run；没有把静态 DAG 改成带环图，也没有引入共享可变状态 reducer。原包、推荐组合与当前源码分别固定，见[当前交付](current-delivery.md)。
@@ -14,16 +58,120 @@
 
 | 组合 | 当前源码范围 |
 | --- | --- |
-| 静态图 | 串行依赖与显式有界并行的 executor 节点 |
+| 静态图 | 串行依赖与显式有界并行的 executor 节点。普通 Tool 节点可按本页选项启用 |
 | 混合图 | 显式 Agent 节点与 executor 节点；Agent 仍需原 Provider |
 | 嵌套 | 原 Team／Dynamic 中的上述图，沿原成员与子 Run 调度 |
+| Session | 显式启用的普通或部署准入 History Session，可运行静态图及 Team／动态 Workflow 内的嵌套图 |
 | 数据 | 有限 JSON；注册的 input/config Schema 与两级结果 Schema |
 | 配置 | SDK Registry 与 `TemporalProfile`／JSON／TOML 的 `workflow_executors` 工厂 |
 | 效果 | 原审批、额度预留、未知效果核验、回执 ACK 与真实执行结束证据 |
 
-首批限于无会话组合：不接入 Session／Turn、成员会话树、外置会话历史或跨 Turn 原生模型历史续接；不支持 Coding composition、部署准入及含 executor 图的 parent completion policy。跨 Turn 历史限制针对 `session_native_history` 等会话请求，不统一禁止混合图中 Agent 的原 per-Run 模型历史配置；executor 节点自身不调用模型。根或嵌套声明在子 Run 接受前检查这些限制。普通 Agent 的原有能力不因本批默认关闭。
+节点组合当前覆盖普通执行、公共部署准入和下文所列 History Session。也可结合显式启用的外置 Session 树。混合图的 Agent 还可显式选择跨轮原生模型历史。Team 和动态 Workflow 可以校验成员图的 executor 回执。Coding composition 仍需独立支持。
 
-普通 Tool／Transform 图节点、循环、reducer 和逐记录流式 Workflow 仍未扩展到 Temporal。模型／工具增量展示与这类数据流不是同一能力。输入、config 和输出的 Schema 保留 Temporal 原有的 `#` 引用子集；不要将 Local 支持的具名嵌入资源引用直接视为 Temporal 可用，见[Schema 指南](schema-validation.md)。
+开发分支使用现有 executor 节点实现了[有界游标记录流](record-streams.md)，支持页内逐记录执行和页间背压。持续推送和跨 Run 消费者协议仍待建设。输入、config 和输出的 Schema 保留 Temporal 原有的 `#` 引用子集。[Schema 指南](schema-validation.md)
+
+## 让父流程验证节点回执
+
+为 Team 或动态 Workflow 的根定义选中 `completion_policy`。成员图继续用
+`GraphNode(executor=...)` 和原节点注册。宿主使用原 `parent_completion_policies`
+注册验证器，规则通过成员路径、节点注册名、原输入与结果绑定查验回执。
+Temporal 保留实际 executor 子 Run、Action ID 和效果键，Local 提供同一逻辑成员
+路径。只使用 executor 的规则显式设置 `require_consumed=False`。
+[SDK 示例](parent-completion.md#校验自定义节点回执)
+
+父流程在原子 Run 结算并确认执行已结束后冻结证据。验证拒绝时，Session 不发布
+该轮结果。恢复仍从原审批与回执继续，验证策略可以审核原数据。
+[本批验收](../architecture/reviews/2026-12-02-node-parent-completion.md)
+
+纯验证规则通过后，还可[调用注册的只读复核执行器](parent-completion.md#用只读执行器复核父级结果)。
+复核节点在原验证子 Run 内接受审批、使用独立预算，并可在 Worker 更换后恢复原 Action。
+
+静态图可以将已注册的人工问题直接声明为 Tool 节点。启用
+`enable_workflow_tools=True` 并为问题工具注册 `workflow_node=True` 后，Worker 只运行原
+参数校验与授权；原子 Run History 保存问题与回答。 [声明和续接](user-input.md#在静态图中直接等待人工输入)
+
+## 在部署准入下运行节点
+
+开发源码的 `enable_deployment_workflow_nodes=True` 可与公共
+`DeploymentAdmissionPolicy` 和 `NodeExecutorRegistry` 一起使用。静态图以及 Team
+或动态 Workflow 中的嵌套图沿用原提交入口。嵌套节点共享原根 Run 的部署额度。
+
+使用 Profile 时，保留原 `workflow_executors` 工厂，并加入以下执行配置。宿主仍须
+传入公共准入策略，或者通过 Profile 配置相应工厂。
+
+```toml
+[profiles.execution]
+enable_deployment_workflow_nodes = true
+```
+
+审批和效果核验通过原子 Run 办理。Worker 重启后使用同一 Release、队列和 Scope
+重连。业务写已发生但效果回执确认延迟时，原根名额继续保留。恢复依赖后，可对
+原子 Run 执行 `drive` 重试回执确认。History Session 使用下节的配置。
+
+[本批验收](../architecture/reviews/2026-12-02-deployment-workflow-nodes.md)
+
+## 在 History Session 中运行节点
+
+保留已声明的 `workflow_executors` 工厂，在 Profile 或 SDK 选择以下选项。配置生效后，
+可用 `Runtime.open_session()` 打开静态图或包含它的 Team／动态 Workflow。部署准入型
+Session 在同一配置加入 `deployment_sessions = true`，并装配
+`DeploymentAdmissionPolicy`，使用原部署 Session 的根额度与退休证据。
+
+```toml
+[profiles.execution]
+enable_sessions = true
+enable_workflow_node_sessions = true
+```
+
+通过 Turn 的 `pending()` 查找原节点审批。Worker 重启后使用原 Release 恢复。节点
+沿原子 Run 执行，只接收图传入的 input 与 config。Session 在原树结算后发布成功的
+输入与输出，并把它们带入后续 Turn。失败或取消轮次继续留有执行记录。
+
+[本批验收](../architecture/reviews/2026-12-02-workflow-node-sessions.md) · [并行复验](../architecture/reviews/2026-12-02-workflow-node-session-concurrency.md)
+
+## 在外置 Session 树中运行节点
+
+在配置了 `session_store` 和 `workflow_executors` 的 Profile 上启用节点 Session、
+根与成员会话树及原保存协议。SDK 装配使用 `session_topology=CompositeSessionTopology()`
+替代 Profile 的 `composite_sessions` 选择，其他三项沿用。
+
+```toml
+[profiles.execution]
+enable_sessions = true
+enable_workflow_node_sessions = true
+composite_sessions = true
+session_writes = true
+```
+
+混合图通过声明的依赖和输入映射把节点结果交给 Agent。原根 Run 保存轮次结果，
+Agent 成员沿各自的私有地址保存对话。executor 只接收声明的 input、config 和
+原调用上下文，通过原子 Run 的证据参与结算。部署准入型 Session 另需选择
+`deployment_sessions = true` 和原准入策略。
+
+[本批验收](../architecture/reviews/2026-12-02-workflow-node-external-sessions.md)
+
+## 在混合图中续接原生模型历史
+
+为节点 Session 选择支持原生续接的模型组件，并配置完整会话历史。SDK 对应
+`model_continuation=True` 和 `model_history=CompleteModelHistory(scope="session")`。
+外置 Session 与部署准入可继续使用各自的原选项。
+
+```toml
+[profiles.execution]
+enable_sessions = true
+enable_workflow_node_sessions = true
+model_continuation = true
+
+[profiles.components.model_history]
+adapter = "complete"
+
+[profiles.components.model_history.config]
+scope = "session"
+```
+
+Agent 按原声明路径读取已发布的模型、签名和工具结果。executor 通过原审批及
+效果回执参与结算，它接收图显式绑定的 input 和 config。取消的根轮次仍保留原
+物理候选及回执，后续轮次按成功发布的记录装配模型输入。[原生历史配置](model-history.md) · [本批验收](../architecture/reviews/2026-12-02-workflow-node-native-sessions.md)
 
 ## 先运行无模型示例
 

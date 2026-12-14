@@ -11,6 +11,7 @@ SESSION_WORKFLOW = "ralf.temporal.sessions.v1"
 SESSION_ACTIVITY = "ralf.temporal.session-control.v1"
 CAPACITY = 4096
 HISTORY_CHARS = 262144
+HISTORY_ADMISSION_BYTES = 40 * 1024 * 1024
 TERMINAL = {"succeeded", "failed", "cancelled"}
 
 
@@ -18,6 +19,14 @@ def detached(value):
     import json
 
     return json.loads(canonical(value))
+
+
+def command_identity(request):
+    identity = detached(request)
+    if identity.get("kind") in {"open", "rebind"}:
+        # The caller's declaration identifies the command independently of release resolution.
+        identity["binding"] = {"request": identity["binding"]["request"]}
+    return identity
 
 
 def resource_id(namespace_id):
@@ -41,12 +50,49 @@ def validate_protocol(manifest):
         or manifest.get("dispatch_admission") != "history-1"
     ):
         raise DefinitionMismatch("Unsupported Temporal Session protocol")
+    from .vision import DEPLOYMENT_SESSION_VISION_PROTOCOL, SESSION_WORKFLOW_VISION_PROTOCOL
+
+    if DEPLOYMENT_SESSION_VISION_PROTOCOL in manifest and (
+        type(manifest[DEPLOYMENT_SESSION_VISION_PROTOCOL]) is not int
+        or manifest[DEPLOYMENT_SESSION_VISION_PROTOCOL] != 1
+        or manifest.get("session_deployment_protocol") != 1
+    ):
+        raise DefinitionMismatch("Unsupported Temporal deployment image Turn protocol")
+
+    if SESSION_WORKFLOW_VISION_PROTOCOL in manifest and (
+        type(manifest[SESSION_WORKFLOW_VISION_PROTOCOL]) is not int
+        or manifest[SESSION_WORKFLOW_VISION_PROTOCOL] != 1
+        or manifest.get("session_protocol") != 1
+    ):
+        raise DefinitionMismatch("Unsupported Temporal Workflow image Turn protocol")
 
 
 def validate_history(request, manifest, scope=None):
     from .temporal_session_model_history import validate_native_request
 
     validate_native_request(request, manifest)
+    from .temporal_native_session_fork import NATIVE_RECALL
+
+    lineage = request.get("session_lineage")
+    if type(lineage) is dict and NATIVE_RECALL in lineage:
+        from .temporal_session_tree import validate_lineage
+
+        if "definition" in request:
+            native = request.get("session_native_history")
+            if native is None:
+                raise DefinitionMismatch("Native checkpoint recall requires its original Turn")
+            declaration = request
+        else:
+            declaration = request.get("session_declaration")
+            if type(declaration) is not dict:
+                raise DefinitionMismatch(
+                    "Native checkpoint recall requires its original declaration"
+                )
+            declaration = {**declaration, "session_lineage": lineage}
+        if scope is None:
+            key = SessionRef.from_dict(lineage["root_turn"]["session_ref"]).key
+            scope = {"workspace": key.workspace, "principal": key.principal}
+        validate_lineage(declaration, manifest, scope)
     if not any(k in request for k in ("session_history", "session_turn", "session_observer")):
         return
     if manifest.get("session_protocol") != 1:
@@ -157,7 +203,10 @@ def context_evidence(request):
         return {}
     if manifest_native(request):
         return {"session_references": []}
+    from .temporal_member_session_fork import references as member_references
+
     history = request["session_history"]
+    private = member_references(request)
     if (
         request.get("session_lineage", {}).get("links")
         and request.get("session_root_snapshot") is not None
@@ -177,18 +226,22 @@ def context_evidence(request):
             lineage["root_binding"]["manifest"],
             {"workspace": ref.key.workspace, "principal": ref.key.principal},
         )
+        from .temporal_external_session_fork import ROOT_RECALL
+        from .temporal_external_session_fork import references as inherited_references
+
         source = request["session_root_snapshot"]["session_data"]
-        return {
-            "session_references": []
-            if not source["page"]["items"]
-            else [
+        references = inherited_references(lineage.get(ROOT_RECALL, []))
+        if source["page"]["items"]:
+            references.append(
                 {
                     "key": "session:root-data:" + digest([source["scope"], source["address"]]),
                     "version": source["revision"],
                     "session": detached(source["page"]["items"]),
                     "source_digest": digest(source),
                 }
-            ],
+            )
+        return {
+            "session_references": [*references, *private],
             "session_projection": {
                 "history_digest": digest(history),
                 "root_snapshot_digest": digest(request["session_root_snapshot"]),
@@ -203,18 +256,19 @@ def context_evidence(request):
                 "binding_digest": digest(request["session_data_binding"]),
             },
         }
-    return {
-        "session_references": []
-        if not history
-        else [
+    conversation = (
+        [
             {
                 "key": "session:history",
                 "version": 1,
                 "session": detached(history),
                 "source_digest": digest(history),
-            }
+            },
         ]
-    }
+        if history
+        else []
+    )
+    return {"session_references": [*conversation, *private]}
 
 
 def validate_context_evidence(snapshot, request):
@@ -223,7 +277,7 @@ def validate_context_evidence(snapshot, request):
         raise DefinitionMismatch("Session context changed original Conversation evidence")
 
 
-def validate_binding(binding, scope):
+def validate_binding(binding, scope, *, fresh_handoffs=False):
     from .temporal_bindings import validate_bindings
     from .temporal_state import validate_manifest, validate_request
 
@@ -237,7 +291,22 @@ def validate_binding(binding, scope):
     manifest = validate_manifest(binding["manifest"])
     if manifest.get("session_protocol") != 1:
         raise DefinitionMismatch("Session binding requires its original protocol")
-    validate_request(binding["request"], manifest)
+    if any(
+        field in binding["request"]
+        for field in (
+            "session_turn",
+            "session_history",
+            "deadline_at",
+            "session_observer",
+            "session_lineage",
+            "session_checkpoint_fork",
+            "vision_images",
+        )
+    ):
+        raise ValidationError("Session binding cannot import another Turn")
+    validate_request(
+        binding["request"], manifest, fresh_handoffs=fresh_handoffs, session_binding=True
+    )
     validate_bindings(binding["request"], manifest, scope)
     from .temporal_bindings import selected_session_data
 
@@ -247,10 +316,6 @@ def validate_binding(binding, scope):
         from .temporal_session_identity import selected_source
 
         selected_source(binding["request"], manifest)
-    if any(
-        k in binding["request"] for k in ("session_turn", "session_history", "session_observer")
-    ):
-        raise ValidationError("Session binding cannot import another Turn")
     if type(binding["task_queue"]) is not str or not binding["task_queue"].strip():
         raise ValidationError("Session requires its fixed worker queue")
     timeout = binding["activity_timeout"]
@@ -302,6 +367,7 @@ class TemporalSessionState:
         self.receipts, self.identities, self.records = {}, {}, []
         self.command_refs = {}
         self.history, self.active, self.error = [], None, None
+        self.history_skip_turn_id = None
         self.native_history = {}
         self.started_runs = set()
         self.command(
@@ -337,21 +403,68 @@ class TemporalSessionState:
             "outcome": detached(outcome),
         }
 
-    def command(self, request):
+    def command(
+        self, request, *, checkpoint=None, composite_deadline=False, deployment_deadline=False
+    ):
+        from .temporal_absolute_deadlines import PUBLIC_MARKER, validate_turn_command
+        from .temporal_absolute_deadlines import TURN_COMMAND as DEADLINE_TURN_COMMAND
+        from .temporal_absolute_deadlines import validate as validate_deadline_run
+        from .vision import VISION_TURN_COMMAND, admit_turn_images, turn_input_digest
+
         request = detached(request)
         if request.get("scope") != self.scope:
             raise AuthorizationDenied("Session command belongs to another trusted Scope")
         command, kind = request.get("command_id"), request.get("kind")
         if type(command) is not str or not command.strip() or len(command) > 1024:
             raise ValidationError("Session command requires a bounded stable ID")
-        if kind not in {"open", "submit", "rebind"}:
+        if kind not in {
+            "open",
+            "submit",
+            "rebind",
+            "skip_history",
+            VISION_TURN_COMMAND,
+            DEADLINE_TURN_COMMAND,
+        }:
             raise ValidationError("Unsupported Session command")
-        identity = detached(request)
-        if kind in {"open", "rebind"}:
-            # The first accepted binding fixes the resolved release. Replays do
-            # not re-identify the caller's declaration using newly resolved defaults.
-            identity["binding"] = {"request": request["binding"]["request"]}
-        fingerprint = digest(identity)
+        deadline_turn = kind == DEADLINE_TURN_COMMAND or deployment_deadline
+        if deadline_turn:
+            if deployment_deadline:
+                if self.deployment_context is None or kind != "submit" or checkpoint is not None:
+                    raise ValidationError(
+                        "Turn deadline requires original public Session admission"
+                    )
+            elif self.deployment_context is not None:
+                raise ValidationError("Absolute Turn deadline requires scoped Session History")
+            validate_turn_command(request)
+        elif "deadline_at" in request:
+            raise ValidationError("Use the dedicated Session deadline Update")
+        image_turn = kind == VISION_TURN_COMMAND or "vision_images" in request
+        if (
+            not deadline_turn
+            and image_turn
+            and (
+                kind != ("submit" if self.deployment_context is not None else VISION_TURN_COMMAND)
+                or set(request)
+                != {
+                    "kind",
+                    "scope",
+                    "command_id",
+                    "session_ref",
+                    "input",
+                    "vision_images",
+                    "budget",
+                }
+            )
+        ):
+            raise ValidationError("Image Turn requires its exact Session command")
+        if kind == "skip_history" and (
+            self.deployment_context is not None
+            or set(request) != {"kind", "scope", "command_id", "session_ref", "turn_id"}
+            or type(request["turn_id"]) is not str
+            or not 1 <= len(request["turn_id"]) <= 1024
+        ):
+            raise ValidationError("History skip requires an original ordinary Session Turn")
+        fingerprint = digest(command_identity(request))
         if command in self.identities:
             if self.identities[command] != fingerprint:
                 raise IdempotencyConflict("Session command ID identifies different content")
@@ -367,6 +480,16 @@ class TemporalSessionState:
             outcome = {}
             if not current:
                 outcome["error"] = "session_binding_mismatch"
+            elif kind == "skip_history":
+                turn_id = request["turn_id"]
+                if self.active is None or self.history_skip_turn_id != turn_id:
+                    raise ValidationError("Turn History has no confirmed capacity refusal")
+                outcome = {
+                    "turn_id": turn_id,
+                    "run": self.active["turn"]["run"],
+                    "reason": "session_history_capacity",
+                }
+                self.active = self.error = self.history_skip_turn_id = None
             elif self.active is not None:
                 outcome.update(error="session_busy", active_run=self.active["turn"]["run"])
             elif kind == "rebind":
@@ -413,6 +536,18 @@ class TemporalSessionState:
                     raise ValidationError("Session input exceeds its conversation allowance")
                 from .temporal_bindings import request_release_digest
 
+                input_fields = {"input": request["input"]}
+                if image_turn:
+                    input_fields = admit_turn_images(
+                        request,
+                        self.binding["request"]["definition"],
+                        manifest=self.binding["manifest"],
+                    )
+                from .schema_validation import validate_workflow_input
+
+                validate_workflow_input(
+                    self.binding["request"]["definition"], input_fields["input"]
+                )
                 seq = len(self.records) + 1
                 turn_id = "ralf-turn-" + digest([self.key.to_dict(), command])
                 run_command = "ralf-session-run:" + digest([self.key.to_dict(), command])
@@ -429,7 +564,7 @@ class TemporalSessionState:
                     )
                 run_request = {
                     **self.binding["request"],
-                    "input": request["input"],
+                    **input_fields,
                     "budget": request["budget"],
                     "session_history": detached(self.history),
                     "session_turn": {
@@ -439,6 +574,8 @@ class TemporalSessionState:
                         "coordinator_id": workflow_id(self.key),
                     },
                 }
+                if checkpoint is not None:
+                    run_request["session_checkpoint_fork"] = detached(checkpoint)
                 if self.binding["manifest"].get("model_history_protocol") == 2:
                     from .temporal_session_model_history import publication
 
@@ -449,7 +586,9 @@ class TemporalSessionState:
                         "turn_seq": seq,
                         "root_run_id": run_id,
                         "path": [],
-                        "published": detached(self.native_history),
+                        # Publication replaces the owned bundle. The start
+                        # intent detaches it before leaving this state.
+                        "published": self.native_history,
                     }
                     native["publication_digest"] = publication(native)
                     run_request["session_native_history"] = native
@@ -459,9 +598,14 @@ class TemporalSessionState:
                         "dataset_id": self.data_source["dataset_id"],
                         "resource_id": self.key.resource_id,
                     }
-                if "session_tree_protocol" in self.binding["manifest"] and run_request[
-                    "definition"
-                ]["kind"] in {
+                native_recall = (
+                    getattr(self, "checkpoint_native_recall", None)
+                    if self.binding_revision == 1
+                    else None
+                )
+                if (
+                    "session_tree_protocol" in self.binding["manifest"] or native_recall
+                ) and run_request["definition"]["kind"] in {
                     "graph",
                     "team",
                     "dynamic",
@@ -469,7 +613,26 @@ class TemporalSessionState:
                     from .temporal_session_tree import root_lineage
 
                     run_request["session_lineage"] = root_lineage(
-                        run_request, run_id, self.namespace_id, self.binding, self.scope
+                        run_request,
+                        run_id,
+                        self.namespace_id,
+                        self.binding,
+                        self.scope,
+                        checkpoint_recall=getattr(self, "checkpoint_root_recall", None),
+                        member_recall=getattr(self, "checkpoint_member_recall", None)
+                        if self.binding_revision == 1
+                        else None,
+                        native_recall=native_recall,
+                    )
+                if deadline_turn:
+                    run_request["deadline_at"] = request["deadline_at"]
+                    if deployment_deadline:
+                        run_request[PUBLIC_MARKER] = 1
+                    validate_deadline_run(
+                        run_request,
+                        self.binding["manifest"],
+                        session_turn=True,
+                        composite_session=composite_deadline or deployment_deadline,
                     )
                 turn = TurnAdmission(
                     turn_id,
@@ -482,7 +645,7 @@ class TemporalSessionState:
                         run_id,
                         request_release_digest(run_request, self.binding["manifest"]),
                     ),
-                    digest(request["input"]),
+                    turn_input_digest(input_fields),
                     command,
                 )
                 candidate = {
@@ -518,7 +681,8 @@ class TemporalSessionState:
                 self.records.append(turn.to_dict())
                 self.error = None
                 outcome["turn"] = turn.to_dict()
-        receipt = self._receipt(command, kind, outcome, rejected="error" in outcome)
+        receipt_kind = "submit" if kind in {VISION_TURN_COMMAND, DEADLINE_TURN_COMMAND} else kind
+        receipt = self._receipt(command, receipt_kind, outcome, rejected="error" in outcome)
         self.identities[command], self.receipts[command] = fingerprint, receipt
         self.command_refs[command] = detached(request.get("session_ref", self.ref.to_dict()))
         return detached(receipt)
@@ -612,6 +776,8 @@ class TemporalSessionState:
             ]
             if len(canonical(pair)) > HISTORY_CHARS:
                 self.error = {"code": "session_history_capacity"}
+                if self.deployment_context is None:
+                    self.history_skip_turn_id = turn["turn"]["turn_id"]
                 return False
             history = [*self.history, *pair]
             while len(history) > 128 or len(canonical(history)) > HISTORY_CHARS:
@@ -620,6 +786,7 @@ class TemporalSessionState:
         if native_candidate is not None:
             self.native_history = native_candidate
         self.active, self.error = None, None
+        self.history_skip_turn_id = None
         return True
 
     def deployment_turn(self, request=None):
@@ -669,6 +836,21 @@ class TemporalSessionState:
         if binding is None or digest(binding) != ref.definition_digest:
             raise DefinitionMismatch("Session binding is not an original accepted revision")
         return detached(binding)
+
+    def observe_command_receipt(self, command, fingerprint):
+        if (
+            type(command) is not str
+            or not 1 <= len(command) <= 1024
+            or type(fingerprint) is not str
+            or len(fingerprint) != 64
+            or any(ch not in "0123456789abcdef" for ch in fingerprint)
+        ):
+            raise ValidationError("Session receipt lookup requires exact original command identity")
+        if command not in self.identities:
+            return None
+        if self.identities[command] != fingerprint:
+            raise IdempotencyConflict("Session command ID identifies different content")
+        return detached(self.receipts[command])
 
     def deployment_receipt(self, request):
         from .temporal_deployment_admission import _exact

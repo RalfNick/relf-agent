@@ -28,7 +28,7 @@ from .tools import _callable_identity
 from .types import digest
 
 
-def _component(component, methods):
+def _component(component, methods, *, read_source=None):
     identity = _component_identity(component)
     bindings = []
     for name in methods:
@@ -39,7 +39,9 @@ def _component(component, methods):
         if mode is None:
             raise ValidationError("Retrieval component requires completed sync/async port")
         bindings.append((name, _binding(method), mode))
-        identity[name + "_implementation"] = digest(_callable_identity(method))
+        identity[name + "_implementation"] = digest(
+            _callable_identity(method, read_source=read_source)
+        )
     return component, identity, bindings
 
 

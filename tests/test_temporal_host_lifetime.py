@@ -17,6 +17,7 @@ from relf_agent import (
 from relf_agent.errors import CloseIncomplete, RuntimeClosed
 from relf_agent.runtime_builder import EchoProvider
 
+from .test_temporal_assembly_review import FaultingWorker
 from .test_temporal_catalog_assembly import catalog
 from .test_temporal_profile_host import sdk as sdk_fixture
 
@@ -130,11 +131,7 @@ def test_cancelled_worker_observer_keeps_actual_thread_and_all_shared_resources(
     asyncio.run(run())
 
 
-def test_actual_sdk_fatal_sibling_closes_all_entry_then_reports_after_cleanup(
-    tmp_path, sdk, monkeypatch
-):
-    Worker = pytest.importorskip("temporalio.worker").Worker
-
+def test_sdk_fatal_sibling_closes_all_entry_then_reports_after_cleanup(tmp_path, sdk, monkeypatch):
     async def run():
         error = RuntimeError("original SDK fatal")
         events, workers = [], []
@@ -149,24 +146,8 @@ def test_actual_sdk_fatal_sibling_closes_all_entry_then_reports_after_cleanup(
             context.own_async(resource)
             return EchoProvider("test")
 
-        class SDKWorker:
-            __aenter__, __aexit__ = Worker.__aenter__, Worker.__aexit__
-
-            def __init__(self):
-                self._async_context_inner_task = None
-                self._async_context_run_task = None
-                self._async_context_run_exception = None
-                self.trigger = asyncio.Event()
-
-            async def run(self):
-                await self.trigger.wait()
-                raise error
-
-            async def shutdown(self):
-                events.append("sdk-stop")
-
         def create(*args, **options):
-            value = SDKWorker()
+            value = FaultingWorker(error, events)
             workers.append(value)
             return value
 
@@ -187,7 +168,8 @@ def test_actual_sdk_fatal_sibling_closes_all_entry_then_reports_after_cleanup(
         with pytest.raises(RuntimeError) as caught:
             await host.aclose()
         assert caught.value is error
-        assert events[-1] == "resource-closed" and events.count("resource-closed") == 1
+        assert events == ["sdk-shutdown", "sdk-shutdown", "resource-closed"]
         await host.aclose()
+        assert events == ["sdk-shutdown", "sdk-shutdown", "resource-closed"]
 
-    asyncio.run(run())
+    asyncio.run(asyncio.wait_for(run(), 10))

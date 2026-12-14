@@ -6,6 +6,22 @@ dev113 新发布为 native version 6／binding 22、组合 version 7／binding 2
 旧20／21使用 immutable dev112 Worker，18／19使用 dev111，16／17使用 dev110。
 旧选定 Run 必须续用匹配的 Worker；不修改原 History 或伪改元数据版本。
 
+## 为 scoped Coding 树设置绝对期限
+
+scoped 组合发布 `binding_protocol=23` 接受
+`runtime.submit(definition, input, command_id=..., deadline_at=cutoff)`。截止时间是
+绝对 UTC 秒，纳入原提交命令。图、Team 和动态 DAG 的后代继承父 Run 的有效时间，
+包括递归成员。宿主在各层配置的更短期限仍生效。
+
+根在等待准入期间过期时，兼容 Worker 先建立原 Registry 和 namespace 准入证据，再
+结束该 Run。已获准的子 Run 使用原身份、预算和 Action。到期将关闭新派发，父 Run
+继续等待实际停止证明。未知效果按原流程核验。重试时使用同一命令 ID 和截止时间。
+
+在原队列使用 `build_temporal_worker()` 或装配对象的 `start_worker()`。新起始载荷
+沿用原父子 Workflow 类型，旧 Worker 无法执行此载荷，升级后可以接续同一 Run。
+公共 Coding 和 Coding Session 仍由宿主策略管理。
+[验收记录](../architecture/reviews/2026-12-03-temporal-coding-tree-deadlines.md)
+
 ## 选择默认组合
 
 沿用[模型连接配置](codex-model-connection.md)中的 Temporal Profile：选择

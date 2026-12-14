@@ -6,6 +6,7 @@ from .binding_sessions import session_storage_key
 from .errors import ValidationError
 from .ports import is_sync_callable
 from .types import canonical
+from .workflow import is_parallel_plan
 
 
 def session_claims(manifest, session_ids, plan=None):
@@ -22,7 +23,7 @@ def session_claims(manifest, session_ids, plan=None):
         for session in session_ids:
             add(manifest.get("session_backend"), session)
     else:
-        parallel = plan is not None and plan["schema_version"] == 3
+        parallel = is_parallel_plan(plan)
         if "node_paths" in bindings:
             # The graph coordinator and direct nodes retain their host Session.
             add(manifest.get("session_backend"), session_ids[0])

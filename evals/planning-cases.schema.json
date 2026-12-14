@@ -224,8 +224,20 @@
     "expectation": {
       "type": "object",
       "additionalProperties": false,
+      "dependentSchemas": {
+        "items": {
+          "maxProperties": 1
+        }
+      },
       "properties": {
         "literal": {},
+        "items": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "$ref": "#/$defs/expectation"
+          }
+        },
         "source_member": {
           "type": "string"
         },
@@ -251,6 +263,11 @@
         {
           "required": [
             "literal"
+          ]
+        },
+        {
+          "required": [
+            "items"
           ]
         },
         {

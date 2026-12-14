@@ -107,6 +107,59 @@ def source(url, **options):
     return HTTPToolSource(descriptor(), url, version="get-v1", method="GET", **options)
 
 
+def test_get_path_mapping_uses_one_segment_and_keeps_query_arguments_separate():
+    with endpoint() as (url, calls, _, _, _):
+
+        async def run():
+            original = {"item": "record"}
+            remote = source(
+                url + "/fixtures/{record}/details",
+                path_parameters=original,
+                query_parameters={"q": "filter"},
+            )
+            original["item"] = "other"
+            try:
+                for unsafe in ("..", "../x", "%2F", "a/b", "a\\b", "a?x", "a#x", "ab\n", ""):
+                    with pytest.raises(ValidationError):
+                        await remote.call_tool(
+                            descriptor(), {"item": unsafe, "q": "text"}, context()
+                        )
+                with pytest.raises(ValidationError):
+                    await remote.call_tool(descriptor(), {"q": "text"}, context())
+                assert not calls and remote.identity["path_parameters"] == {"item": "record"}
+                outputs = await asyncio.gather(
+                    remote.call_tool(descriptor(), {"item": "A-7", "q": "a/b"}, context()),
+                    remote.call_tool(descriptor(), {"item": 42, "q": "x/y"}, context()),
+                )
+                assert outputs == [{"query": [["filter", "a/b"]]}, {"query": [["filter", "x/y"]]}]
+            finally:
+                await remote.aclose()
+
+        asyncio.run(run())
+        requests = [urlsplit(request["path"]) for request in calls]
+        assert {request.path: parse_qsl(request.query) for request in requests} == {
+            "/fixtures/A-7/details": [("filter", "a/b")],
+            "/fixtures/42/details": [("filter", "x/y")],
+        }
+
+
+@pytest.mark.parametrize(
+    "route,path_parameters,query_parameters",
+    [
+        ("https://{host}/read", {"host": "host"}, {}),
+        ("https://local.test/read/{part}.json", {"part": "part"}, {}),
+        ("https://local.test/read/{part}", {"selected": "unknown"}, {}),
+        ("https://local.test/read/{part}", {"selected": "part"}, {"selected": "q"}),
+        ("https://local.test/read", {}, {}),
+    ],
+)
+def test_path_mapping_preflight_refuses_invalid_or_ambiguous_slots(
+    route, path_parameters, query_parameters
+):
+    with pytest.raises(ValidationError):
+        source(route, path_parameters=path_parameters, query_parameters=query_parameters)
+
+
 def test_actual_get_encodes_sorted_mapped_scalar_and_repeated_values_without_body():
     with endpoint() as (url, calls, _, _, _):
 

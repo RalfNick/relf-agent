@@ -27,6 +27,85 @@ def test_temporal_backend_exposes_explicit_async_network_controls():
         assert inspect.iscoroutinefunction(getattr(TemporalEngine, name)), name
 
 
+@pytest.mark.parametrize(
+    ("workflow_type", "expected"),
+    [
+        ("ralf.temporal.run.v1", "TemporalRunWorkflow"),
+        ("ralf.temporal.commands.v1", "TemporalCommandRegistryWorkflow"),
+        ("ralf.temporal.parent.v1", "TemporalParentWorkflow"),
+        ("ralf.temporal.graph-fork.v1", "TemporalGraphForkWorkflow"),
+        ("ralf.temporal.sessions.v1", "TemporalSessionWorkflow"),
+    ],
+)
+def test_replay_prepares_only_the_recorded_workflow_type(monkeypatch, workflow_type, expected):
+    pytest.importorskip("temporalio")
+    from temporalio.api.common.v1 import WorkflowType
+    from temporalio.api.history.v1 import HistoryEvent, WorkflowExecutionStartedEventAttributes
+    from temporalio.api.taskqueue.v1 import TaskQueue
+    from temporalio.client import WorkflowHistory
+
+    from relf_agent import temporal
+
+    history = WorkflowHistory(
+        "original-id",
+        [
+            HistoryEvent(
+                workflow_execution_started_event_attributes=WorkflowExecutionStartedEventAttributes(
+                    workflow_type=WorkflowType(name=workflow_type),
+                    task_queue=TaskQueue(name="original-queue"),
+                ),
+            ),
+        ],
+    )
+    observed = []
+
+    class Replayer:
+        def __init__(self, *, workflows, namespace, workflow_runner):
+            observed.append(([cls.__name__ for cls in workflows], namespace, workflow_runner))
+
+        async def replay_workflow(self, received):
+            assert received is history
+
+    monkeypatch.setattr("temporalio.worker.Replayer", Replayer)
+    monkeypatch.setattr(
+        temporal, "_workflow_runner", lambda *, replay_task_queue: replay_task_queue
+    )
+    asyncio.run(temporal.replay_temporal_history(history, namespace="original-namespace"))
+    assert observed == [([expected], "original-namespace", "original-queue")]
+
+
+def test_detach_copies_native_evidence_without_generic_deepcopy(monkeypatch):
+    pytest.importorskip("temporalio")
+    from relf_agent import temporal_state
+
+    source = {"z": [{"value": True}], "a": None}
+    source["alias"] = source["z"]
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Native Temporal evidence took the generic deepcopy path")
+
+    monkeypatch.setattr(temporal_state.copy, "deepcopy", unexpected)
+    clone = temporal_state.detached(source)
+    assert list(clone) == ["z", "a", "alias"]
+    assert clone == source and clone["alias"] is clone["z"]
+    assert clone["z"] is not source["z"] and clone["z"][0] is not source["z"][0]
+    clone["alias"][0]["value"] = False
+    assert source["z"][0]["value"] is True
+
+
+def test_detach_retains_python_tuple_and_json_validation():
+    pytest.importorskip("temporalio")
+    from relf_agent.temporal_state import detached
+
+    value = {"result": [{"value": 2}]}
+    original = (value, value)
+    clone = detached(original)
+    assert type(clone) is tuple
+    assert clone == original and clone[0] is clone[1] and clone[0] is not value
+    with pytest.raises(ValidationError, match="finite JSON"):
+        detached({"value": float("nan")})
+
+
 class Provider:
     identity = {"kind": "temporal-test-provider", "version": "1"}
 
@@ -64,6 +143,7 @@ def test_history_controls_are_initialized_before_workflow_run(monkeypatch):
     monkeypatch.setattr(
         workflow, "info", lambda: SimpleNamespace(workflow_id="run", run_id="epoch")
     )
+    monkeypatch.setattr(workflow, "time_ns", lambda: 1_000_000_000)
     # Temporal can deliver a Query/Update before scheduling the run coroutine.
     run = TemporalRunWorkflow(
         {

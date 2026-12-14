@@ -4,6 +4,7 @@ import asyncio
 import importlib
 import os
 import sqlite3
+from contextlib import closing
 from dataclasses import asdict, replace
 
 import pytest
@@ -173,7 +174,7 @@ def test_live_physical_file_replacement_is_refused_without_writing_replacement(t
     alternate = api.ReferenceFactsSource(tmp_path / "alternate.sqlite")
     alternate.close()
     os.replace(alternate.path, source.path)
-    with sqlite3.connect(source.path) as connection:
+    with closing(sqlite3.connect(source.path)) as connection, connection:
         before = list(connection.execute("SELECT kind,count FROM audit"))
     try:
         args = {
@@ -189,7 +190,7 @@ def test_live_physical_file_replacement_is_refused_without_writing_replacement(t
             )
     finally:
         source.close()
-    with sqlite3.connect(source.path) as connection:
+    with closing(sqlite3.connect(source.path)) as connection, connection:
         assert list(connection.execute("SELECT kind,count FROM audit")) == before
 
 
@@ -197,7 +198,7 @@ def test_dataset_uuid_edit_on_original_file_is_refused(tmp_path):
     api = reference()
     source = api.ReferenceFactsSource(tmp_path / "facts.sqlite")
     try:
-        with sqlite3.connect(source.path) as connection:
+        with closing(sqlite3.connect(source.path)) as connection, connection:
             connection.execute("UPDATE facts_resource SET dataset_id='replacement'")
         with pytest.raises(DefinitionMismatch):
             source.facts(Scope(), "n")

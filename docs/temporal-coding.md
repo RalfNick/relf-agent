@@ -9,6 +9,25 @@ per-Agent Runner 选择、SDK／JSON／TOML 装配、原 History 阶段准入和
 本页协议 11 拒绝图／并行／Team／Dynamic／嵌套 Coding；完整 R13、G1–G8 与第二阶段未关闭。
 专用原生认证不可用，未执行真实 Coding 模型任务，不声明任务质量通过。
 
+## 为 scoped Coding Run 设置绝对期限
+
+当前 scoped Coding 发布 `binding_protocol=22` 下，独立 Agent 和顺序 Workflow
+可通过 `runtime.submit(..., deadline_at=cutoff)` 或 Agent Facade 指定绝对 UTC 秒。
+使用 `build_temporal_worker()` 或装配对象的 `start_worker()` 在原队列部署兼容
+Worker。重提时使用原命令 ID 和同一截止时间，取回原 Run 及回执。
+
+宿主配置的更短期限优先生效。已到期的 Run 不派发模型或 Coding Action。执行
+中到期会请求停止原 Action，保留 `cancelling` 直至原生停止与实际调用结束证据
+进入 History。未知效果仍按原流程核验，额度不能仅凭到期或 Activity 返回释放。
+原生停止无法确认时，修复原 Runner 后对同一 Run 使用 `drive` 恢复。
+
+期限 Run 保留原 Workflow 类型和回执契约。启动载荷由新版 Worker 读取，旧
+Worker 会将该任务留待重试。升级原队列后，兼容 Worker 可继续处理同一 Run。
+图、Team 和动态 DAG 使用[组合期限入口](temporal-coding-orchestration.md#为-scoped-coding-树设置绝对期限)。
+公共发布协议 3 支持[调用方绝对期限](temporal-deployment-coding.md#为公共-coding-run-设置绝对期限)。
+公共发布协议 4 可为 [Coding Session Turn 设置绝对期限](temporal-sessions.md#为-turn-设置绝对业务期限)。
+[验收记录](../architecture/reviews/2026-12-03-temporal-coding-deadlines.md)
+
 ## dev107 可选组合入口（有限验收通过）
 
 本页保留 dev106／协议 11 的验收范围与示例。另一个显式入口

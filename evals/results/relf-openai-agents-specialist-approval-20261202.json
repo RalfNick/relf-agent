@@ -1,0 +1,1977 @@
+{
+  "platform": "macOS-15.6.1-arm64-arm-64bit",
+  "python": "3.12.7",
+  "versions": {
+    "relf-agent": "0.1.0a8+nodesessiondiag.42",
+    "openai-agents": "0.26.1",
+    "openai": "3.61.0"
+  },
+  "relf_wheel_sha256": "a2f41253ec1f249434f82bebbf9a511003e1455678365ee6ee6ee14456f72d87",
+  "inputs": {
+    "evals/agent_tool_comparison/__main__.py": "d36aa829822f756a5167eb62f02e0992707777c3db89c6f84863eb501d070f61",
+    "evals/agent_tool_comparison/fixture.py": "c0927d919cf409cc599eb5814eba03915eb899f2a8ed8dee585ec41dd422bdca",
+    "evals/agent_tool_comparison/openai_agent_tools.py": "395da5dbe47c2c21777bb198e6b75ce34a5d6f8d72b1b5a9f3cf42009a3ae9ed",
+    "evals/agent_tool_comparison/relf_agent_tools.py": "5a5225e20ddc7a4086a4411cedd03738f8727f91973de29482c511ef438ea3ec",
+    "evals/handoff_comparison/openai_team.py": "95da26af75ae2dc2ed6e3523d2f3ec55ff7159f2fb77023a0485e277a22fdc69",
+    "evals/handoff_comparison/requirements.txt": "404949d32f24ff74e65d545abbf78ddc25cfdfd4f9bae51ae8e6965f94767aeb",
+    "evals/recovery_comparison/fixture.py": "184ce947ac2a9f0d7cd3d2db47d840b629dc6d37decb96ce19e9fc28959ca363",
+    "evals/specialist_approval_comparison/__main__.py": "5944e40d809b00d15b4cd1f4d6006213901580d4242d74ab40bdfc7146f0d512",
+    "evals/specialist_approval_comparison/adapters.py": "3d9a9c24ea30222f10d34ae17ed9d299a6c8e0f046be2ee9785bfaa90f4055f9",
+    "evals/team_comparison/fixture.py": "7e79a490935885b31c594d02c9b0999ab7271dc1b09d52ebd1e74eab3120a6f4"
+  },
+  "repetitions": 3,
+  "passed": 18,
+  "total": 18,
+  "rows": [
+    {
+      "id": "1-relf-approve-both",
+      "framework": "relf",
+      "case": "approve-both",
+      "stages": {
+        "start": {
+          "error": null,
+          "pending": {
+            "arguments": {
+              "arguments": {
+                "order": "O-102"
+              },
+              "specialist": "billing"
+            },
+            "gate": "expert",
+            "id": "1de8228ae15a4a719d0f10bbaa75a160",
+            "tool": "review_specialist"
+          },
+          "progress": [
+            "Checking this order.",
+            "{\"available\": true, \"order\": \"O-102\"}"
+          ],
+          "receipt": null,
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "approve-expert": {
+          "error": null,
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "write",
+            "id": "f2a14d4d51ef4b349b000d0a7943a75b",
+            "tool": "release_order"
+          },
+          "progress": [
+            "Release requires approval."
+          ],
+          "receipt": {
+            "apply_state": "applied",
+            "command_id": "decide-expert",
+            "kind": "approve",
+            "outcome": {
+              "state_revision": 8
+            },
+            "record_state": "durably_recorded",
+            "run_id": "751ab6baa0084909ab704db79e8335bf"
+          },
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "replay-expert": {
+          "error": null,
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "write",
+            "id": "f2a14d4d51ef4b349b000d0a7943a75b",
+            "tool": "release_order"
+          },
+          "progress": [],
+          "receipt": {
+            "apply_state": "applied",
+            "command_id": "decide-expert",
+            "kind": "approve",
+            "outcome": {
+              "state_revision": 8
+            },
+            "record_state": "durably_recorded",
+            "run_id": "751ab6baa0084909ab704db79e8335bf"
+          },
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "approve-write": {
+          "error": null,
+          "pending": null,
+          "progress": [
+            "{\"receipt\": {\"order\": \"O-102\", \"receipt_id\": \"receipt-102\", \"req",
+            "{\"billing\": {\"receipt\": {\"order\": \"O-102\", \"receipt_id\": \"receip"
+          ],
+          "receipt": {
+            "apply_state": "applied",
+            "command_id": "decide-write",
+            "kind": "approve",
+            "outcome": {
+              "state_revision": 24
+            },
+            "record_state": "durably_recorded",
+            "run_id": "751ab6baa0084909ab704db79e8335bf"
+          },
+          "result": {
+            "billing": {
+              "receipt": {
+                "order": "O-102",
+                "receipt_id": "receipt-102",
+                "request_id": "release-102",
+                "status": "released"
+              },
+              "status": "released"
+            },
+            "order": "O-102",
+            "stock": {
+              "available": true,
+              "order": "O-102"
+            }
+          },
+          "state": "succeeded",
+          "models": {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          },
+          "write_attempts": 1,
+          "business_changes": 1
+        },
+        "replay-write": {
+          "error": null,
+          "pending": null,
+          "progress": [
+            "{\"receipt\": {\"order\": \"O-102\", \"receipt_id\": \"receipt-102\", \"req",
+            "{\"billing\": {\"receipt\": {\"order\": \"O-102\", \"receipt_id\": \"receip"
+          ],
+          "receipt": {
+            "apply_state": "applied",
+            "command_id": "decide-write",
+            "kind": "approve",
+            "outcome": {
+              "state_revision": 24
+            },
+            "record_state": "durably_recorded",
+            "run_id": "751ab6baa0084909ab704db79e8335bf"
+          },
+          "result": {
+            "billing": {
+              "receipt": {
+                "order": "O-102",
+                "receipt_id": "receipt-102",
+                "request_id": "release-102",
+                "status": "released"
+              },
+              "status": "released"
+            },
+            "order": "O-102",
+            "stock": {
+              "available": true,
+              "order": "O-102"
+            }
+          },
+          "state": "succeeded",
+          "models": {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          },
+          "write_attempts": 1,
+          "business_changes": 1
+        }
+      },
+      "processes": 5,
+      "checkpoint_sha256": {
+        "expert.json": "d932a85302f5bd78cd072600ce2ceaea627f028a2247fda87e0b6b686e1a8b5d",
+        "write.json": "e4d27546492c2929d3205a34b8b63d68cc72c6157a7249fca702ff36db5a5dc6"
+      },
+      "passed": true
+    },
+    {
+      "id": "1-openai-approve-both",
+      "framework": "openai",
+      "case": "approve-both",
+      "stages": {
+        "start": {
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "expert",
+            "id": "call_billing",
+            "tool": "billing"
+          },
+          "progress": [
+            "Checking this order.",
+            "{\"available\": true, \"order\": \"O-102\"}"
+          ],
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "approve-expert": {
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "write",
+            "id": "call_release_order",
+            "tool": "release_order"
+          },
+          "progress": [
+            "Release requires approval."
+          ],
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "replay-expert": {
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "write",
+            "id": "call_release_order",
+            "tool": "release_order"
+          },
+          "progress": [
+            "Release requires approval."
+          ],
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1,
+            "billing": 2
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "approve-write": {
+          "pending": null,
+          "progress": [
+            "{\"receipt\": {\"order\": \"O-102\", \"receipt_id\": \"receipt-102\", \"request_id\": \"release-102\", \"status\": \"released\"}, \"status\": \"released\"}",
+            "{\"billing\": {\"receipt\": {\"order\": \"O-102\", \"receipt_id\": \"receipt-102\", \"request_id\": \"release-102\", \"status\": \"released\"}, \"status\": \"released\"}, \"order\": \"O-102\", \"stock\": {\"available\": true, \"order\": \"O-102\"}}"
+          ],
+          "result": {
+            "billing": {
+              "receipt": {
+                "order": "O-102",
+                "receipt_id": "receipt-102",
+                "request_id": "release-102",
+                "status": "released"
+              },
+              "status": "released"
+            },
+            "order": "O-102",
+            "stock": {
+              "available": true,
+              "order": "O-102"
+            }
+          },
+          "state": "succeeded",
+          "models": {
+            "manager": 2,
+            "stock": 1,
+            "billing": 3
+          },
+          "write_attempts": 1,
+          "business_changes": 1
+        },
+        "replay-write": {
+          "pending": null,
+          "progress": [
+            "{\"receipt\": {\"order\": \"O-102\", \"receipt_id\": \"receipt-102\", \"request_id\": \"release-102\", \"status\": \"released\"}, \"status\": \"released\"}",
+            "{\"billing\": {\"receipt\": {\"order\": \"O-102\", \"receipt_id\": \"receipt-102\", \"request_id\": \"release-102\", \"status\": \"released\"}, \"status\": \"released\"}, \"order\": \"O-102\", \"stock\": {\"available\": true, \"order\": \"O-102\"}}"
+          ],
+          "result": {
+            "billing": {
+              "receipt": {
+                "order": "O-102",
+                "receipt_id": "receipt-102",
+                "request_id": "release-102",
+                "status": "released"
+              },
+              "status": "released"
+            },
+            "order": "O-102",
+            "stock": {
+              "available": true,
+              "order": "O-102"
+            }
+          },
+          "state": "succeeded",
+          "models": {
+            "manager": 3,
+            "stock": 1,
+            "billing": 4
+          },
+          "write_attempts": 2,
+          "business_changes": 1
+        }
+      },
+      "processes": 5,
+      "checkpoint_sha256": {
+        "expert.json": "d9e1b8dadf833dec993a781e2be4cf2b0258b2cd7a780343c641a8a6a9d9a2d9",
+        "write.json": "119cc8ec9797cf954abbc2f003f4dfcd0f8ba63d5aafe39ca7499529bf3a1071"
+      },
+      "passed": true
+    },
+    {
+      "id": "1-relf-deny-expert",
+      "framework": "relf",
+      "case": "deny-expert",
+      "stages": {
+        "start": {
+          "error": null,
+          "pending": {
+            "arguments": {
+              "arguments": {
+                "order": "O-102"
+              },
+              "specialist": "billing"
+            },
+            "gate": "expert",
+            "id": "f9321267af214f4f9fdf9b9ad88e75c5",
+            "tool": "review_specialist"
+          },
+          "progress": [
+            "Checking this order.",
+            "{\"available\": true, \"order\": \"O-102\"}"
+          ],
+          "receipt": null,
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "deny-expert": {
+          "error": null,
+          "pending": null,
+          "progress": [
+            "{\"billing\": {\"status\": \"denied\"}, \"order\": \"O-102\", \"stock\": {\"a"
+          ],
+          "receipt": {
+            "apply_state": "applied",
+            "command_id": "decide-expert",
+            "kind": "approve",
+            "outcome": {
+              "state_revision": 8
+            },
+            "record_state": "durably_recorded",
+            "run_id": "cf8f106814384b45af365d0958e318ee"
+          },
+          "result": {
+            "billing": {
+              "status": "denied"
+            },
+            "order": "O-102",
+            "stock": {
+              "available": true,
+              "order": "O-102"
+            }
+          },
+          "state": "succeeded",
+          "models": {
+            "manager": 2,
+            "stock": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        }
+      },
+      "processes": 2,
+      "checkpoint_sha256": {
+        "expert.json": "26b4998f47cc4441b2aed1b04fb2edfbf5b0bab94a9b3fdbdf5d9db996a5b8c7"
+      },
+      "passed": true
+    },
+    {
+      "id": "1-openai-deny-expert",
+      "framework": "openai",
+      "case": "deny-expert",
+      "stages": {
+        "start": {
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "expert",
+            "id": "call_billing",
+            "tool": "billing"
+          },
+          "progress": [
+            "Checking this order.",
+            "{\"available\": true, \"order\": \"O-102\"}"
+          ],
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "deny-expert": {
+          "pending": null,
+          "progress": [
+            "{\"billing\": {\"status\": \"denied\"}, \"order\": \"O-102\", \"stock\": {\"available\": true, \"order\": \"O-102\"}}"
+          ],
+          "result": {
+            "billing": {
+              "status": "denied"
+            },
+            "order": "O-102",
+            "stock": {
+              "available": true,
+              "order": "O-102"
+            }
+          },
+          "state": "succeeded",
+          "models": {
+            "manager": 2,
+            "stock": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        }
+      },
+      "processes": 2,
+      "checkpoint_sha256": {
+        "expert.json": "d9e1b8dadf833dec993a781e2be4cf2b0258b2cd7a780343c641a8a6a9d9a2d9"
+      },
+      "passed": true
+    },
+    {
+      "id": "1-relf-deny-write",
+      "framework": "relf",
+      "case": "deny-write",
+      "stages": {
+        "start": {
+          "error": null,
+          "pending": {
+            "arguments": {
+              "arguments": {
+                "order": "O-102"
+              },
+              "specialist": "billing"
+            },
+            "gate": "expert",
+            "id": "495268bc33044d50baefa34fdcb3cf19",
+            "tool": "review_specialist"
+          },
+          "progress": [
+            "Checking this order.",
+            "{\"available\": true, \"order\": \"O-102\"}"
+          ],
+          "receipt": null,
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "approve-expert": {
+          "error": null,
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "write",
+            "id": "6d43b48f0773406cb8ed9d5ed4fd316d",
+            "tool": "release_order"
+          },
+          "progress": [
+            "Release requires approval."
+          ],
+          "receipt": {
+            "apply_state": "applied",
+            "command_id": "decide-expert",
+            "kind": "approve",
+            "outcome": {
+              "state_revision": 8
+            },
+            "record_state": "durably_recorded",
+            "run_id": "c9db4807ae434404a12646bc364b1adc"
+          },
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "deny-write": {
+          "error": null,
+          "pending": null,
+          "progress": [
+            "{\"status\": \"denied\"}",
+            "{\"billing\": {\"status\": \"denied\"}, \"order\": \"O-102\", \"stock\": {\"a"
+          ],
+          "receipt": {
+            "apply_state": "applied",
+            "command_id": "decide-write",
+            "kind": "approve",
+            "outcome": {
+              "state_revision": 22
+            },
+            "record_state": "durably_recorded",
+            "run_id": "c9db4807ae434404a12646bc364b1adc"
+          },
+          "result": {
+            "billing": {
+              "status": "denied"
+            },
+            "order": "O-102",
+            "stock": {
+              "available": true,
+              "order": "O-102"
+            }
+          },
+          "state": "succeeded",
+          "models": {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        }
+      },
+      "processes": 3,
+      "checkpoint_sha256": {
+        "expert.json": "46aa2276f522ba53f10b6e8b174818ad75f6b6d81e36fbbdb20962708d234697",
+        "write.json": "c59c272dd5668c74fe220a827b364ba345bace560f3afc01abc83df27f877abf"
+      },
+      "passed": true
+    },
+    {
+      "id": "1-openai-deny-write",
+      "framework": "openai",
+      "case": "deny-write",
+      "stages": {
+        "start": {
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "expert",
+            "id": "call_billing",
+            "tool": "billing"
+          },
+          "progress": [
+            "Checking this order.",
+            "{\"available\": true, \"order\": \"O-102\"}"
+          ],
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "approve-expert": {
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "write",
+            "id": "call_release_order",
+            "tool": "release_order"
+          },
+          "progress": [
+            "Release requires approval."
+          ],
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "deny-write": {
+          "pending": null,
+          "progress": [
+            "{\"status\": \"denied\"}",
+            "{\"billing\": {\"status\": \"denied\"}, \"order\": \"O-102\", \"stock\": {\"available\": true, \"order\": \"O-102\"}}"
+          ],
+          "result": {
+            "billing": {
+              "status": "denied"
+            },
+            "order": "O-102",
+            "stock": {
+              "available": true,
+              "order": "O-102"
+            }
+          },
+          "state": "succeeded",
+          "models": {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        }
+      },
+      "processes": 3,
+      "checkpoint_sha256": {
+        "expert.json": "d9e1b8dadf833dec993a781e2be4cf2b0258b2cd7a780343c641a8a6a9d9a2d9",
+        "write.json": "119cc8ec9797cf954abbc2f003f4dfcd0f8ba63d5aafe39ca7499529bf3a1071"
+      },
+      "passed": true
+    },
+    {
+      "id": "2-relf-approve-both",
+      "framework": "relf",
+      "case": "approve-both",
+      "stages": {
+        "start": {
+          "error": null,
+          "pending": {
+            "arguments": {
+              "arguments": {
+                "order": "O-102"
+              },
+              "specialist": "billing"
+            },
+            "gate": "expert",
+            "id": "3033d858217c45dd8ba11f3a39d09e74",
+            "tool": "review_specialist"
+          },
+          "progress": [
+            "Checking this order.",
+            "{\"available\": true, \"order\": \"O-102\"}"
+          ],
+          "receipt": null,
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "approve-expert": {
+          "error": null,
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "write",
+            "id": "6fc631d3135c4d6582e23a9a09323404",
+            "tool": "release_order"
+          },
+          "progress": [
+            "Release requires approval."
+          ],
+          "receipt": {
+            "apply_state": "applied",
+            "command_id": "decide-expert",
+            "kind": "approve",
+            "outcome": {
+              "state_revision": 8
+            },
+            "record_state": "durably_recorded",
+            "run_id": "75a88756e13f4e029d635800d5a06417"
+          },
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "replay-expert": {
+          "error": null,
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "write",
+            "id": "6fc631d3135c4d6582e23a9a09323404",
+            "tool": "release_order"
+          },
+          "progress": [],
+          "receipt": {
+            "apply_state": "applied",
+            "command_id": "decide-expert",
+            "kind": "approve",
+            "outcome": {
+              "state_revision": 8
+            },
+            "record_state": "durably_recorded",
+            "run_id": "75a88756e13f4e029d635800d5a06417"
+          },
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "approve-write": {
+          "error": null,
+          "pending": null,
+          "progress": [
+            "{\"receipt\": {\"order\": \"O-102\", \"receipt_id\": \"receipt-102\", \"req",
+            "{\"billing\": {\"receipt\": {\"order\": \"O-102\", \"receipt_id\": \"receip"
+          ],
+          "receipt": {
+            "apply_state": "applied",
+            "command_id": "decide-write",
+            "kind": "approve",
+            "outcome": {
+              "state_revision": 24
+            },
+            "record_state": "durably_recorded",
+            "run_id": "75a88756e13f4e029d635800d5a06417"
+          },
+          "result": {
+            "billing": {
+              "receipt": {
+                "order": "O-102",
+                "receipt_id": "receipt-102",
+                "request_id": "release-102",
+                "status": "released"
+              },
+              "status": "released"
+            },
+            "order": "O-102",
+            "stock": {
+              "available": true,
+              "order": "O-102"
+            }
+          },
+          "state": "succeeded",
+          "models": {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          },
+          "write_attempts": 1,
+          "business_changes": 1
+        },
+        "replay-write": {
+          "error": null,
+          "pending": null,
+          "progress": [
+            "{\"receipt\": {\"order\": \"O-102\", \"receipt_id\": \"receipt-102\", \"req",
+            "{\"billing\": {\"receipt\": {\"order\": \"O-102\", \"receipt_id\": \"receip"
+          ],
+          "receipt": {
+            "apply_state": "applied",
+            "command_id": "decide-write",
+            "kind": "approve",
+            "outcome": {
+              "state_revision": 24
+            },
+            "record_state": "durably_recorded",
+            "run_id": "75a88756e13f4e029d635800d5a06417"
+          },
+          "result": {
+            "billing": {
+              "receipt": {
+                "order": "O-102",
+                "receipt_id": "receipt-102",
+                "request_id": "release-102",
+                "status": "released"
+              },
+              "status": "released"
+            },
+            "order": "O-102",
+            "stock": {
+              "available": true,
+              "order": "O-102"
+            }
+          },
+          "state": "succeeded",
+          "models": {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          },
+          "write_attempts": 1,
+          "business_changes": 1
+        }
+      },
+      "processes": 5,
+      "checkpoint_sha256": {
+        "expert.json": "3ade6027894e89010f5e1587f099a36c4c12d1de3e207f54ddfc035851be7877",
+        "write.json": "c35b33ef2d2fa03226bc19fb8fef0883341310357ece32be0cf9aabbff12804c"
+      },
+      "passed": true
+    },
+    {
+      "id": "2-openai-approve-both",
+      "framework": "openai",
+      "case": "approve-both",
+      "stages": {
+        "start": {
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "expert",
+            "id": "call_billing",
+            "tool": "billing"
+          },
+          "progress": [
+            "Checking this order.",
+            "{\"available\": true, \"order\": \"O-102\"}"
+          ],
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "approve-expert": {
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "write",
+            "id": "call_release_order",
+            "tool": "release_order"
+          },
+          "progress": [
+            "Release requires approval."
+          ],
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "replay-expert": {
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "write",
+            "id": "call_release_order",
+            "tool": "release_order"
+          },
+          "progress": [
+            "Release requires approval."
+          ],
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1,
+            "billing": 2
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "approve-write": {
+          "pending": null,
+          "progress": [
+            "{\"receipt\": {\"order\": \"O-102\", \"receipt_id\": \"receipt-102\", \"request_id\": \"release-102\", \"status\": \"released\"}, \"status\": \"released\"}",
+            "{\"billing\": {\"receipt\": {\"order\": \"O-102\", \"receipt_id\": \"receipt-102\", \"request_id\": \"release-102\", \"status\": \"released\"}, \"status\": \"released\"}, \"order\": \"O-102\", \"stock\": {\"available\": true, \"order\": \"O-102\"}}"
+          ],
+          "result": {
+            "billing": {
+              "receipt": {
+                "order": "O-102",
+                "receipt_id": "receipt-102",
+                "request_id": "release-102",
+                "status": "released"
+              },
+              "status": "released"
+            },
+            "order": "O-102",
+            "stock": {
+              "available": true,
+              "order": "O-102"
+            }
+          },
+          "state": "succeeded",
+          "models": {
+            "manager": 2,
+            "stock": 1,
+            "billing": 3
+          },
+          "write_attempts": 1,
+          "business_changes": 1
+        },
+        "replay-write": {
+          "pending": null,
+          "progress": [
+            "{\"receipt\": {\"order\": \"O-102\", \"receipt_id\": \"receipt-102\", \"request_id\": \"release-102\", \"status\": \"released\"}, \"status\": \"released\"}",
+            "{\"billing\": {\"receipt\": {\"order\": \"O-102\", \"receipt_id\": \"receipt-102\", \"request_id\": \"release-102\", \"status\": \"released\"}, \"status\": \"released\"}, \"order\": \"O-102\", \"stock\": {\"available\": true, \"order\": \"O-102\"}}"
+          ],
+          "result": {
+            "billing": {
+              "receipt": {
+                "order": "O-102",
+                "receipt_id": "receipt-102",
+                "request_id": "release-102",
+                "status": "released"
+              },
+              "status": "released"
+            },
+            "order": "O-102",
+            "stock": {
+              "available": true,
+              "order": "O-102"
+            }
+          },
+          "state": "succeeded",
+          "models": {
+            "manager": 3,
+            "stock": 1,
+            "billing": 4
+          },
+          "write_attempts": 2,
+          "business_changes": 1
+        }
+      },
+      "processes": 5,
+      "checkpoint_sha256": {
+        "expert.json": "d9e1b8dadf833dec993a781e2be4cf2b0258b2cd7a780343c641a8a6a9d9a2d9",
+        "write.json": "119cc8ec9797cf954abbc2f003f4dfcd0f8ba63d5aafe39ca7499529bf3a1071"
+      },
+      "passed": true
+    },
+    {
+      "id": "2-relf-deny-expert",
+      "framework": "relf",
+      "case": "deny-expert",
+      "stages": {
+        "start": {
+          "error": null,
+          "pending": {
+            "arguments": {
+              "arguments": {
+                "order": "O-102"
+              },
+              "specialist": "billing"
+            },
+            "gate": "expert",
+            "id": "427d2e3b46864279aaa716cff6075741",
+            "tool": "review_specialist"
+          },
+          "progress": [
+            "Checking this order.",
+            "{\"available\": true, \"order\": \"O-102\"}"
+          ],
+          "receipt": null,
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "deny-expert": {
+          "error": null,
+          "pending": null,
+          "progress": [
+            "{\"billing\": {\"status\": \"denied\"}, \"order\": \"O-102\", \"stock\": {\"a"
+          ],
+          "receipt": {
+            "apply_state": "applied",
+            "command_id": "decide-expert",
+            "kind": "approve",
+            "outcome": {
+              "state_revision": 8
+            },
+            "record_state": "durably_recorded",
+            "run_id": "a603bfc2ef6d42c18e87a0c9a11643bb"
+          },
+          "result": {
+            "billing": {
+              "status": "denied"
+            },
+            "order": "O-102",
+            "stock": {
+              "available": true,
+              "order": "O-102"
+            }
+          },
+          "state": "succeeded",
+          "models": {
+            "manager": 2,
+            "stock": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        }
+      },
+      "processes": 2,
+      "checkpoint_sha256": {
+        "expert.json": "bc1a9cadaa34c46fec893cdee0ea31133d445de772fd0de52e5a19787cb3042c"
+      },
+      "passed": true
+    },
+    {
+      "id": "2-openai-deny-expert",
+      "framework": "openai",
+      "case": "deny-expert",
+      "stages": {
+        "start": {
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "expert",
+            "id": "call_billing",
+            "tool": "billing"
+          },
+          "progress": [
+            "Checking this order.",
+            "{\"available\": true, \"order\": \"O-102\"}"
+          ],
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "deny-expert": {
+          "pending": null,
+          "progress": [
+            "{\"billing\": {\"status\": \"denied\"}, \"order\": \"O-102\", \"stock\": {\"available\": true, \"order\": \"O-102\"}}"
+          ],
+          "result": {
+            "billing": {
+              "status": "denied"
+            },
+            "order": "O-102",
+            "stock": {
+              "available": true,
+              "order": "O-102"
+            }
+          },
+          "state": "succeeded",
+          "models": {
+            "manager": 2,
+            "stock": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        }
+      },
+      "processes": 2,
+      "checkpoint_sha256": {
+        "expert.json": "d9e1b8dadf833dec993a781e2be4cf2b0258b2cd7a780343c641a8a6a9d9a2d9"
+      },
+      "passed": true
+    },
+    {
+      "id": "2-relf-deny-write",
+      "framework": "relf",
+      "case": "deny-write",
+      "stages": {
+        "start": {
+          "error": null,
+          "pending": {
+            "arguments": {
+              "arguments": {
+                "order": "O-102"
+              },
+              "specialist": "billing"
+            },
+            "gate": "expert",
+            "id": "15a22b685fcc4efbb6d098635974f555",
+            "tool": "review_specialist"
+          },
+          "progress": [
+            "Checking this order.",
+            "{\"available\": true, \"order\": \"O-102\"}"
+          ],
+          "receipt": null,
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "approve-expert": {
+          "error": null,
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "write",
+            "id": "92acb9aba7114470a3ae7575c9906a15",
+            "tool": "release_order"
+          },
+          "progress": [
+            "Release requires approval."
+          ],
+          "receipt": {
+            "apply_state": "applied",
+            "command_id": "decide-expert",
+            "kind": "approve",
+            "outcome": {
+              "state_revision": 8
+            },
+            "record_state": "durably_recorded",
+            "run_id": "08a14609c3c34f0cad3c5cd7e9646cf8"
+          },
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "deny-write": {
+          "error": null,
+          "pending": null,
+          "progress": [
+            "{\"status\": \"denied\"}",
+            "{\"billing\": {\"status\": \"denied\"}, \"order\": \"O-102\", \"stock\": {\"a"
+          ],
+          "receipt": {
+            "apply_state": "applied",
+            "command_id": "decide-write",
+            "kind": "approve",
+            "outcome": {
+              "state_revision": 22
+            },
+            "record_state": "durably_recorded",
+            "run_id": "08a14609c3c34f0cad3c5cd7e9646cf8"
+          },
+          "result": {
+            "billing": {
+              "status": "denied"
+            },
+            "order": "O-102",
+            "stock": {
+              "available": true,
+              "order": "O-102"
+            }
+          },
+          "state": "succeeded",
+          "models": {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        }
+      },
+      "processes": 3,
+      "checkpoint_sha256": {
+        "expert.json": "b3553e8231ee042a918b66fe0e565ff56655b33217baeed85f8574887516347c",
+        "write.json": "3e85270b245c18c74eedd75b7bbbb9a5ebc6137a3473c1c5189bd802fd52e6a0"
+      },
+      "passed": true
+    },
+    {
+      "id": "2-openai-deny-write",
+      "framework": "openai",
+      "case": "deny-write",
+      "stages": {
+        "start": {
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "expert",
+            "id": "call_billing",
+            "tool": "billing"
+          },
+          "progress": [
+            "Checking this order.",
+            "{\"available\": true, \"order\": \"O-102\"}"
+          ],
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "approve-expert": {
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "write",
+            "id": "call_release_order",
+            "tool": "release_order"
+          },
+          "progress": [
+            "Release requires approval."
+          ],
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "deny-write": {
+          "pending": null,
+          "progress": [
+            "{\"status\": \"denied\"}",
+            "{\"billing\": {\"status\": \"denied\"}, \"order\": \"O-102\", \"stock\": {\"available\": true, \"order\": \"O-102\"}}"
+          ],
+          "result": {
+            "billing": {
+              "status": "denied"
+            },
+            "order": "O-102",
+            "stock": {
+              "available": true,
+              "order": "O-102"
+            }
+          },
+          "state": "succeeded",
+          "models": {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        }
+      },
+      "processes": 3,
+      "checkpoint_sha256": {
+        "expert.json": "d9e1b8dadf833dec993a781e2be4cf2b0258b2cd7a780343c641a8a6a9d9a2d9",
+        "write.json": "119cc8ec9797cf954abbc2f003f4dfcd0f8ba63d5aafe39ca7499529bf3a1071"
+      },
+      "passed": true
+    },
+    {
+      "id": "3-relf-approve-both",
+      "framework": "relf",
+      "case": "approve-both",
+      "stages": {
+        "start": {
+          "error": null,
+          "pending": {
+            "arguments": {
+              "arguments": {
+                "order": "O-102"
+              },
+              "specialist": "billing"
+            },
+            "gate": "expert",
+            "id": "05a50acfcce644d79848e689c25bb3b0",
+            "tool": "review_specialist"
+          },
+          "progress": [
+            "Checking this order.",
+            "{\"available\": true, \"order\": \"O-102\"}"
+          ],
+          "receipt": null,
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "approve-expert": {
+          "error": null,
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "write",
+            "id": "540e83cb65794cb18ee9aa6007007870",
+            "tool": "release_order"
+          },
+          "progress": [
+            "Release requires approval."
+          ],
+          "receipt": {
+            "apply_state": "applied",
+            "command_id": "decide-expert",
+            "kind": "approve",
+            "outcome": {
+              "state_revision": 8
+            },
+            "record_state": "durably_recorded",
+            "run_id": "898ffae3808a47d79531d3da87961c89"
+          },
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "replay-expert": {
+          "error": null,
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "write",
+            "id": "540e83cb65794cb18ee9aa6007007870",
+            "tool": "release_order"
+          },
+          "progress": [],
+          "receipt": {
+            "apply_state": "applied",
+            "command_id": "decide-expert",
+            "kind": "approve",
+            "outcome": {
+              "state_revision": 8
+            },
+            "record_state": "durably_recorded",
+            "run_id": "898ffae3808a47d79531d3da87961c89"
+          },
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "approve-write": {
+          "error": null,
+          "pending": null,
+          "progress": [
+            "{\"receipt\": {\"order\": \"O-102\", \"receipt_id\": \"receipt-102\", \"req",
+            "{\"billing\": {\"receipt\": {\"order\": \"O-102\", \"receipt_id\": \"receip"
+          ],
+          "receipt": {
+            "apply_state": "applied",
+            "command_id": "decide-write",
+            "kind": "approve",
+            "outcome": {
+              "state_revision": 24
+            },
+            "record_state": "durably_recorded",
+            "run_id": "898ffae3808a47d79531d3da87961c89"
+          },
+          "result": {
+            "billing": {
+              "receipt": {
+                "order": "O-102",
+                "receipt_id": "receipt-102",
+                "request_id": "release-102",
+                "status": "released"
+              },
+              "status": "released"
+            },
+            "order": "O-102",
+            "stock": {
+              "available": true,
+              "order": "O-102"
+            }
+          },
+          "state": "succeeded",
+          "models": {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          },
+          "write_attempts": 1,
+          "business_changes": 1
+        },
+        "replay-write": {
+          "error": null,
+          "pending": null,
+          "progress": [
+            "{\"receipt\": {\"order\": \"O-102\", \"receipt_id\": \"receipt-102\", \"req",
+            "{\"billing\": {\"receipt\": {\"order\": \"O-102\", \"receipt_id\": \"receip"
+          ],
+          "receipt": {
+            "apply_state": "applied",
+            "command_id": "decide-write",
+            "kind": "approve",
+            "outcome": {
+              "state_revision": 24
+            },
+            "record_state": "durably_recorded",
+            "run_id": "898ffae3808a47d79531d3da87961c89"
+          },
+          "result": {
+            "billing": {
+              "receipt": {
+                "order": "O-102",
+                "receipt_id": "receipt-102",
+                "request_id": "release-102",
+                "status": "released"
+              },
+              "status": "released"
+            },
+            "order": "O-102",
+            "stock": {
+              "available": true,
+              "order": "O-102"
+            }
+          },
+          "state": "succeeded",
+          "models": {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          },
+          "write_attempts": 1,
+          "business_changes": 1
+        }
+      },
+      "processes": 5,
+      "checkpoint_sha256": {
+        "expert.json": "3f594cef6262804fb5466d4e3bb7cfed0aaae0bfdb60adcaaad69fb0dea5e1d5",
+        "write.json": "28844b4c5bed491b71c72227998ff2db241dbc8d86cba152d879eb37347b6adc"
+      },
+      "passed": true
+    },
+    {
+      "id": "3-openai-approve-both",
+      "framework": "openai",
+      "case": "approve-both",
+      "stages": {
+        "start": {
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "expert",
+            "id": "call_billing",
+            "tool": "billing"
+          },
+          "progress": [
+            "Checking this order.",
+            "{\"available\": true, \"order\": \"O-102\"}"
+          ],
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "approve-expert": {
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "write",
+            "id": "call_release_order",
+            "tool": "release_order"
+          },
+          "progress": [
+            "Release requires approval."
+          ],
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "replay-expert": {
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "write",
+            "id": "call_release_order",
+            "tool": "release_order"
+          },
+          "progress": [
+            "Release requires approval."
+          ],
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1,
+            "billing": 2
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "approve-write": {
+          "pending": null,
+          "progress": [
+            "{\"receipt\": {\"order\": \"O-102\", \"receipt_id\": \"receipt-102\", \"request_id\": \"release-102\", \"status\": \"released\"}, \"status\": \"released\"}",
+            "{\"billing\": {\"receipt\": {\"order\": \"O-102\", \"receipt_id\": \"receipt-102\", \"request_id\": \"release-102\", \"status\": \"released\"}, \"status\": \"released\"}, \"order\": \"O-102\", \"stock\": {\"available\": true, \"order\": \"O-102\"}}"
+          ],
+          "result": {
+            "billing": {
+              "receipt": {
+                "order": "O-102",
+                "receipt_id": "receipt-102",
+                "request_id": "release-102",
+                "status": "released"
+              },
+              "status": "released"
+            },
+            "order": "O-102",
+            "stock": {
+              "available": true,
+              "order": "O-102"
+            }
+          },
+          "state": "succeeded",
+          "models": {
+            "manager": 2,
+            "stock": 1,
+            "billing": 3
+          },
+          "write_attempts": 1,
+          "business_changes": 1
+        },
+        "replay-write": {
+          "pending": null,
+          "progress": [
+            "{\"receipt\": {\"order\": \"O-102\", \"receipt_id\": \"receipt-102\", \"request_id\": \"release-102\", \"status\": \"released\"}, \"status\": \"released\"}",
+            "{\"billing\": {\"receipt\": {\"order\": \"O-102\", \"receipt_id\": \"receipt-102\", \"request_id\": \"release-102\", \"status\": \"released\"}, \"status\": \"released\"}, \"order\": \"O-102\", \"stock\": {\"available\": true, \"order\": \"O-102\"}}"
+          ],
+          "result": {
+            "billing": {
+              "receipt": {
+                "order": "O-102",
+                "receipt_id": "receipt-102",
+                "request_id": "release-102",
+                "status": "released"
+              },
+              "status": "released"
+            },
+            "order": "O-102",
+            "stock": {
+              "available": true,
+              "order": "O-102"
+            }
+          },
+          "state": "succeeded",
+          "models": {
+            "manager": 3,
+            "stock": 1,
+            "billing": 4
+          },
+          "write_attempts": 2,
+          "business_changes": 1
+        }
+      },
+      "processes": 5,
+      "checkpoint_sha256": {
+        "expert.json": "d9e1b8dadf833dec993a781e2be4cf2b0258b2cd7a780343c641a8a6a9d9a2d9",
+        "write.json": "119cc8ec9797cf954abbc2f003f4dfcd0f8ba63d5aafe39ca7499529bf3a1071"
+      },
+      "passed": true
+    },
+    {
+      "id": "3-relf-deny-expert",
+      "framework": "relf",
+      "case": "deny-expert",
+      "stages": {
+        "start": {
+          "error": null,
+          "pending": {
+            "arguments": {
+              "arguments": {
+                "order": "O-102"
+              },
+              "specialist": "billing"
+            },
+            "gate": "expert",
+            "id": "246831b9284047b698e6924202c87795",
+            "tool": "review_specialist"
+          },
+          "progress": [
+            "Checking this order.",
+            "{\"available\": true, \"order\": \"O-102\"}"
+          ],
+          "receipt": null,
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "deny-expert": {
+          "error": null,
+          "pending": null,
+          "progress": [
+            "{\"billing\": {\"status\": \"denied\"}, \"order\": \"O-102\", \"stock\": {\"a"
+          ],
+          "receipt": {
+            "apply_state": "applied",
+            "command_id": "decide-expert",
+            "kind": "approve",
+            "outcome": {
+              "state_revision": 8
+            },
+            "record_state": "durably_recorded",
+            "run_id": "8cc20953607949dc81b35c2f44dfe5c8"
+          },
+          "result": {
+            "billing": {
+              "status": "denied"
+            },
+            "order": "O-102",
+            "stock": {
+              "available": true,
+              "order": "O-102"
+            }
+          },
+          "state": "succeeded",
+          "models": {
+            "manager": 2,
+            "stock": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        }
+      },
+      "processes": 2,
+      "checkpoint_sha256": {
+        "expert.json": "0a27f1fc0242281ab1f0d15a0957ca2f58c6d23fc46789bfa504be60d6fdecda"
+      },
+      "passed": true
+    },
+    {
+      "id": "3-openai-deny-expert",
+      "framework": "openai",
+      "case": "deny-expert",
+      "stages": {
+        "start": {
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "expert",
+            "id": "call_billing",
+            "tool": "billing"
+          },
+          "progress": [
+            "Checking this order.",
+            "{\"available\": true, \"order\": \"O-102\"}"
+          ],
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "deny-expert": {
+          "pending": null,
+          "progress": [
+            "{\"billing\": {\"status\": \"denied\"}, \"order\": \"O-102\", \"stock\": {\"available\": true, \"order\": \"O-102\"}}"
+          ],
+          "result": {
+            "billing": {
+              "status": "denied"
+            },
+            "order": "O-102",
+            "stock": {
+              "available": true,
+              "order": "O-102"
+            }
+          },
+          "state": "succeeded",
+          "models": {
+            "manager": 2,
+            "stock": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        }
+      },
+      "processes": 2,
+      "checkpoint_sha256": {
+        "expert.json": "d9e1b8dadf833dec993a781e2be4cf2b0258b2cd7a780343c641a8a6a9d9a2d9"
+      },
+      "passed": true
+    },
+    {
+      "id": "3-relf-deny-write",
+      "framework": "relf",
+      "case": "deny-write",
+      "stages": {
+        "start": {
+          "error": null,
+          "pending": {
+            "arguments": {
+              "arguments": {
+                "order": "O-102"
+              },
+              "specialist": "billing"
+            },
+            "gate": "expert",
+            "id": "c132a04e4cf3483588f7dac9b2099226",
+            "tool": "review_specialist"
+          },
+          "progress": [
+            "Checking this order.",
+            "{\"available\": true, \"order\": \"O-102\"}"
+          ],
+          "receipt": null,
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "approve-expert": {
+          "error": null,
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "write",
+            "id": "95d577538e7646ba9ed9fe50634a37a9",
+            "tool": "release_order"
+          },
+          "progress": [
+            "Release requires approval."
+          ],
+          "receipt": {
+            "apply_state": "applied",
+            "command_id": "decide-expert",
+            "kind": "approve",
+            "outcome": {
+              "state_revision": 8
+            },
+            "record_state": "durably_recorded",
+            "run_id": "6ce3d5601e5e4bdea0fab23ec0411287"
+          },
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "deny-write": {
+          "error": null,
+          "pending": null,
+          "progress": [
+            "{\"status\": \"denied\"}",
+            "{\"billing\": {\"status\": \"denied\"}, \"order\": \"O-102\", \"stock\": {\"a"
+          ],
+          "receipt": {
+            "apply_state": "applied",
+            "command_id": "decide-write",
+            "kind": "approve",
+            "outcome": {
+              "state_revision": 22
+            },
+            "record_state": "durably_recorded",
+            "run_id": "6ce3d5601e5e4bdea0fab23ec0411287"
+          },
+          "result": {
+            "billing": {
+              "status": "denied"
+            },
+            "order": "O-102",
+            "stock": {
+              "available": true,
+              "order": "O-102"
+            }
+          },
+          "state": "succeeded",
+          "models": {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        }
+      },
+      "processes": 3,
+      "checkpoint_sha256": {
+        "expert.json": "1cf39fbde6563aded3483b7e0af25b14d024d8310a612590cb51b12c59a17865",
+        "write.json": "bc5fb234ad6123eeef21e865fa0e888f04440062ffcd63d152881d4c175c33a2"
+      },
+      "passed": true
+    },
+    {
+      "id": "3-openai-deny-write",
+      "framework": "openai",
+      "case": "deny-write",
+      "stages": {
+        "start": {
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "expert",
+            "id": "call_billing",
+            "tool": "billing"
+          },
+          "progress": [
+            "Checking this order.",
+            "{\"available\": true, \"order\": \"O-102\"}"
+          ],
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "approve-expert": {
+          "pending": {
+            "arguments": {
+              "order": "O-102"
+            },
+            "gate": "write",
+            "id": "call_release_order",
+            "tool": "release_order"
+          },
+          "progress": [
+            "Release requires approval."
+          ],
+          "result": null,
+          "state": "waiting_approval",
+          "models": {
+            "manager": 1,
+            "stock": 1,
+            "billing": 1
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        },
+        "deny-write": {
+          "pending": null,
+          "progress": [
+            "{\"status\": \"denied\"}",
+            "{\"billing\": {\"status\": \"denied\"}, \"order\": \"O-102\", \"stock\": {\"available\": true, \"order\": \"O-102\"}}"
+          ],
+          "result": {
+            "billing": {
+              "status": "denied"
+            },
+            "order": "O-102",
+            "stock": {
+              "available": true,
+              "order": "O-102"
+            }
+          },
+          "state": "succeeded",
+          "models": {
+            "manager": 2,
+            "stock": 1,
+            "billing": 2
+          },
+          "write_attempts": 0,
+          "business_changes": 0
+        }
+      },
+      "processes": 3,
+      "checkpoint_sha256": {
+        "expert.json": "d9e1b8dadf833dec993a781e2be4cf2b0258b2cd7a780343c641a8a6a9d9a2d9",
+        "write.json": "119cc8ec9797cf954abbc2f003f4dfcd0f8ba63d5aafe39ca7499529bf3a1071"
+      },
+      "passed": true
+    }
+  ]
+}

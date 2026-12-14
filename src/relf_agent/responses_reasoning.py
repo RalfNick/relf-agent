@@ -9,11 +9,12 @@ from jsonschema.exceptions import SchemaError
 from .errors import ValidationError
 from .model_continuation import ContinuedModelResponse, ModelContinuation
 from .model_http import HTTPModelProvider
-from .model_protocol import json_object
+from .model_protocol import ModelCapabilities, json_object
 from .responses_format import LOCAL_SCHEMA_REGISTRY, validate_strict_schema
 from .responses_reasoning_codec import PROTOCOL, decision, declarations, input_items, parse_response
 from .responses_reasoning_stream import ResponsesReasoningStream
 from .types import canonical, digest
+from .vision import text_content
 
 _OPTIONS = {
     "reasoning_effort": {"none", "minimal", "low", "medium", "high", "xhigh", "max"},
@@ -27,6 +28,7 @@ class OpenAIResponsesReasoningProvider(HTTPModelProvider):
     """Text/client functions with original encrypted reasoning and phase replay."""
 
     allow_seed = False
+    supported = ModelCapabilities(images=True)
 
     def __init__(
         self,
@@ -116,7 +118,8 @@ class OpenAIResponsesReasoningProvider(HTTPModelProvider):
 
     def _body(self, messages, tools, config):
         if config.get("json_mode") and not any(
-            message["role"] in {"system", "user"} and "json" in (message["content"] or "").lower()
+            message["role"] in {"system", "user"}
+            and "json" in text_content(message["content"]).lower()
             for message in messages
         ):
             raise ValueError("JSON object mode requires an explicit JSON instruction")

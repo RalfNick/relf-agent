@@ -14,7 +14,7 @@ import pytest
 from relf_agent.errors import MemoryBackendError, ValidationError
 from relf_agent.retrieval import Document, InMemoryKnowledgeStore, RetrievalQuery
 from relf_agent.types import Scope
-from relf_agent.vector import VectorEntry, VectorHit, VectorRetriever
+from relf_agent.vector import VectorEntry, VectorHit, VectorRetriever, VectorSource
 
 
 def adapter():
@@ -70,6 +70,13 @@ class QdrantHTTP:
             for point in body["points"]:
                 self.points[point["id"]] = copy.deepcopy(point)
             result = self.mutation_result
+        elif path == "/collections/tests/points" and request.method == "POST":
+            assert body["with_payload"] is True and body["with_vector"] is False
+            result = [
+                {"id": key, "payload": self.points[key]["payload"]}
+                for key in body["ids"]
+                if key in self.points
+            ]
         elif path == "/collections/tests/points/query" and request.method == "POST":
             if self.query_result is not None:
                 # Raw JSON permits nonfinite values to test defensive decoding.
@@ -93,10 +100,17 @@ class QdrantHTTP:
             points.sort(key=lambda point: -point["score"])
             result = {"points": points[: body["limit"]]}
         elif path == "/collections/tests/points/delete" and request.method == "POST":
+
+            def matches(payload, condition):
+                value = payload[condition["key"]]
+                if "range" in condition:
+                    assert condition["key"] == "version"
+                    return value <= condition["range"]["lte"]
+                return value == condition["match"]["value"]
+
             for point_id, point in tuple(self.points.items()):
                 if all(
-                    point["payload"].get(condition["key"]) == condition["match"]["value"]
-                    for condition in body["filter"]["must"]
+                    matches(point["payload"], condition) for condition in body["filter"]["must"]
                 ):
                     del self.points[point_id]
             result = self.mutation_result
@@ -737,3 +751,57 @@ def test_real_qdrant_isolated_collection_and_authority_hydration(monkeypatch):
                 assert response.status_code == 200
 
     asyncio.run(scenario())
+
+
+def test_prune_uses_scoped_version_range_and_refuses_inexact_bounds():
+    async def run():
+        remote = QdrantHTTP()
+        async with httpx.AsyncClient(transport=httpx.MockTransport(remote)) as client:
+            index = construct(client=client)
+            await index.initialize()
+            owner = Scope("work", "owner")
+            other = Scope("work", "other")
+            for scope in (owner, other):
+                await index.upsert(
+                    scope,
+                    "docs",
+                    [
+                        VectorEntry("old", "guide", 1, "old", [1, 0]),
+                        VectorEntry("new", "guide", 3, "new", [1, 0]),
+                    ],
+                )
+            await index.prune_document(owner, "docs", "guide", through_version=1)
+            request, body = remote.requests[-1]
+            assert request.url.params["wait"] == "true"
+            assert body["filter"]["must"][-1] == {"key": "version", "range": {"lte": 1}}
+            assert [hit.version for hit in await index.search(owner, "docs", [1, 0])] == [3]
+            assert {hit.version for hit in await index.search(other, "docs", [1, 0])} == {1, 3}
+            requests = len(remote.requests)
+            with pytest.raises(ValidationError, match="integer range"):
+                await index.prune_document(owner, "docs", "guide", through_version=2**53)
+            assert len(remote.requests) == requests
+            await index.aclose()
+
+    asyncio.run(run())
+
+
+def test_source_probe_reads_exact_scoped_point_metadata_without_vector_payload():
+    async def run():
+        remote = QdrantHTTP()
+        async with httpx.AsyncClient(transport=httpx.MockTransport(remote)) as client:
+            index = construct(client=client)
+            await index.initialize()
+            scope = Scope("shared", "owner")
+            await index.upsert(scope, "docs", [VectorEntry("a", "guide", 1, "digest", [1, 0])])
+            source = VectorSource("a", "guide", 1, "digest")
+            assert await index.contains_sources(scope, "docs", [source]) is True
+            assert not await index.contains_sources(
+                scope, "docs", [VectorSource("a", "guide", 2, "digest")]
+            )
+            assert not await index.contains_sources(Scope("shared", "other"), "docs", [source])
+            next(iter(remote.points.values()))["payload"]["principal"] = "other"
+            with pytest.raises(MemoryBackendError, match="source evidence"):
+                await index.contains_sources(scope, "docs", [source])
+            await index.aclose()
+
+    asyncio.run(run())

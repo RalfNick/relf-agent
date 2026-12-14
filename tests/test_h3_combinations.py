@@ -42,6 +42,69 @@ def test_semantic_profile_requires_explicit_embedding_without_hash_fallback():
     assert profile.components["context_assembler"]["adapter"] == "relevant-data"
 
 
+def test_semantic_profile_fusion_is_explicit_and_roundtrips(tmp_path):
+    from relf_agent import load_catalog
+
+    default = recommended_profile("semantic-knowledge", embedding=embedding())
+    explicit_default = recommended_profile("semantic-knowledge", embedding=embedding(), fusion=None)
+    assert "fusion" not in default.components["knowledge"]["config"]
+    assert explicit_default.identity == default.identity
+
+    fusion = {"rank_constant": 1, "weights": {"vector": 2}}
+    profile = recommended_profile("semantic-knowledge", embedding=embedding(), fusion=fusion)
+    fusion["weights"]["vector"] = 3
+    assert profile.components["knowledge"]["config"]["fusion"] == {
+        "rank_constant": 1,
+        "weights": {"vector": 2},
+    }
+    assert profile.identity != default.identity
+    path = tmp_path / "profile.json"
+    path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "default": {"name": profile.name, "version": profile.version},
+                "profiles": [
+                    {
+                        "name": profile.name,
+                        "version": profile.version,
+                        "providers": profile.providers,
+                        "components": profile.components,
+                    }
+                ],
+            }
+        )
+    )
+    assert load_catalog(path).default.identity == profile.identity
+
+
+@pytest.mark.parametrize(
+    "kind,components,fusion,message",
+    [
+        ("local-basic", None, {}, "semantic-knowledge"),
+        (
+            "semantic-knowledge",
+            {"knowledge": {"adapter": "sqlite-lexical"}},
+            {},
+            "explicit knowledge component",
+        ),
+        ("semantic-knowledge", None, {"weights": {"unknown": 2}}, "Fusion weights"),
+        ("semantic-knowledge", None, {"rank_constant": 0}, "Rank constant"),
+        ("semantic-knowledge", None, {"other": 1}, "fusion fields"),
+    ],
+)
+def test_recommended_fusion_rejects_unsupported_or_invalid_declarations(
+    kind, components, fusion, message
+):
+    with pytest.raises(ValidationError, match=message):
+        recommended_profile(
+            kind,
+            embedding=embedding() if kind == "semantic-knowledge" else None,
+            components=components,
+            fusion=fusion,
+        )
+
+
 def test_semantic_profile_async_only_and_owned_resources_close_without_network(tmp_path):
     profile = recommended_profile("semantic-knowledge", embedding=embedding())
     builder = RuntimeBuilder(base_dir=tmp_path)

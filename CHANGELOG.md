@@ -1,9 +1,55 @@
 # Changelog
 
-## Unreleased — a8 后维护
+## Unreleased
 
 - 新增本地工作台 `apps/web`，支持多轮对话、停止与续写、会话备份、多 Agent 编排、隔离仓库任务、逐轮审阅、确认发布 Draft PR 和查看 CI 日志。源码包包含工作台及浏览器资源。
 - LocalEngine 可显式启用模型流中断。原生 Codex 执行器支持独立任务时限，连接模型的执行器可注册工作区适配器。Responses 用量解析支持缓存写入的分档统计。
+
+## 0.1.0a21
+
+- 在原 Run 确认采纳释放回执后才记录保留测试的基线 History。保留原 SQL 回滚、逐字节比较和回放断言。[发行说明](docs/releases/0.1.0a21.md)
+
+## 0.1.0a20
+
+- 统一资料助手导入版本、SDK、CLI 和发行元数据，构建自 SDK sdist 的资料助手原包核对在完整回归前执行。[发行说明](docs/releases/0.1.0a20.md)
+
+## 0.1.0a19
+
+- 避免原生 Session 发布重复复制已采纳的历史，同时保持原容量、内容与回放契约。
+- 等待原回执完成后退出测试 Worker，收紧截止和死信夹具的前置状态。[发行说明](docs/releases/0.1.0a19.md)
+
+## 0.1.0a18
+
+- 统一 Python、CLI 与发行元数据版本，提前执行安装入口核对。
+- 保留原业务窗口并关闭回环 HTTP 测试的 SQLite 连接。[发行说明](docs/releases/0.1.0a18.md)
+
+## 0.1.0a17
+
+- 复用模型派发的原 JSON，避免反复序列化和复制长 Session 证据。
+- 显式关闭安装回归夹具的 SQLite 连接，保留原事务和断言。[发行说明](docs/releases/0.1.0a17.md)
+
+## 0.1.0a16
+
+- 在测试 Worker 退出前等待 Context 结束回执，并在已完成前置 Turn 后验证 Local Session 端口。
+- 原业务、回放和关闭断言沿用同一门禁。[发行说明](docs/releases/0.1.0a16.md)
+
+## 0.1.0a15
+
+- 复用 Session 保存阶段已解析的成员配置，保留原快照、Action 和 History 契约。
+- 隔离独立 History 与 Deployment 测试组的进程。原用例、顺序、2 秒激活限制及作业期限继续适用。[发行说明](docs/releases/0.1.0a15.md)
+
+## 0.1.0a14
+
+- 收口 Temporal 子 Run 观察与 Session 保存的重复工作，修复断线恢复和 Python 3.13 安装验证的测试夹具。
+- 并行调度独立 Composition 检查，保留原测试用例、顺序和 45 分钟总门槛。详见[发行说明](docs/releases/0.1.0a14.md)。
+
+## 0.1.0a12
+
+- 减少 Local Coding 的重复资源校验，以及 Temporal 上下文采纳和 Session 入队的重复复制。
+- 保留 Ubuntu Composition 的即时失败堆栈和原验收门槛。SDK 和资料助手使用同批版本。
+- 版本范围、兼容条件与历史验收见[发行说明](docs/releases/0.1.0a12.md)。
+
+## Unreleased — a8 后维护
 
 - 默认 oncall starter 直接导出可编辑的连续工单应用及组件替换示例；原审批工厂与其他27类模板保持字节一致。应用支持借用 Provider／异步工具／同步或异步组合记忆，初始化 Facts 等待实际结果；不新增框架端口、模板或执行能力。
 

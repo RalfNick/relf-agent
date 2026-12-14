@@ -45,7 +45,23 @@ async def _run_case(case_id, fixture, workspace):
         from .node_adapter_contract import run_node_case
 
         return await run_node_case(case_id, fixture, workspace)
+    if catalog.role == "tool-source":
+        from .tool_source_adapter_contract import run_tool_source_case
+
+        return await run_tool_source_case(case_id, fixture, workspace)
     raise ValidationError("Unknown adapter contract role")
+
+
+async def _wait_for_original(task):
+    interrupted = False
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            interrupted = True
+        except Exception:
+            break
+    return interrupted
 
 
 async def _drain_cancelled(task):

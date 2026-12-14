@@ -17,6 +17,7 @@ from .context_summaries import ContextSummary, ExcerptContextSummarizer
 from .errors import DefinitionMismatch, RalfError, ValidationError
 from .ports import is_sync_callable
 from .task_controls import _binding
+from .tool_argument_feedback import is_tool_argument_feedback
 from .tools import _callable_identity
 from .types import canonical, digest
 
@@ -101,6 +102,8 @@ def _groups(history):
         elif message.get("role") == "tool" and message.get("tool_call_id") in expected:
             expected.remove(message["tool_call_id"])
             groups[-1].append(message)
+        elif not expected and is_tool_argument_feedback(message):
+            groups.append([message])
         elif (
             message.get("role") == "user"
             and not expected

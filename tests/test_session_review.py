@@ -78,7 +78,11 @@ def test_lazy_admission_results_refuse_before_durable_acceptance(method, tmp_pat
             session = await agent.open_session("s", command_id="open")
             if method == "confirmed_result":
                 first = await session.submit("first", command_id="one")
-                await first.wait(wait_timeout=1)
+                # This case checks the prior committed result, so establish
+                # that precondition before replacing the admission port.
+                done = await first.wait(terminal_only=True)
+                assert done.snapshot.state == "succeeded"
+                assert not (await session.status()).busy
             raw.store.bad = True
             with pytest.raises(ValidationError):
                 if method == "turns":

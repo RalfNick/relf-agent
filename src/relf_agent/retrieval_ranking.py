@@ -123,6 +123,25 @@ class PreserveOrderReranker:
         return tuple(c.chunk_id for c in candidates[:limit])
 
 
+class DocumentDiversityReranker:
+    """Prefer the first candidate from each scoped document, then fill in rank order."""
+
+    identity = {"kind": "document-diversity", "version": "1"}
+
+    def rerank(self, query, candidates, *, limit):
+        _candidates(query, candidates, limit)
+        documents = set()
+        first_passages, remaining_passages = [], []
+        for candidate in candidates:
+            document = (candidate.scope, candidate.namespace, candidate.document_id)
+            if document in documents:
+                remaining_passages.append(candidate.chunk_id)
+            else:
+                documents.add(document)
+                first_passages.append(candidate.chunk_id)
+        return tuple((first_passages + remaining_passages)[:limit])
+
+
 class TokenOverlapReranker:
     identity = {"kind": "token-overlap", "version": "1"}
 

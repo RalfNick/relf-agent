@@ -123,6 +123,7 @@ def test_session_metadata_is_validated_before_composition_sdk_parent_check(
         product.TemporalParentWorkflow if parent_workflow else product.TemporalRunWorkflow
     )
     monkeypatch.setattr(product.workflow, "info", lambda: info)
+    monkeypatch.setattr(product.workflow, "time_ns", lambda: 0)
     monkeypatch.setattr(
         product,
         "TemporalParentState" if parent_workflow else "TemporalRunState",

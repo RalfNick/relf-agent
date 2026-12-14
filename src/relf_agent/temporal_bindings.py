@@ -30,6 +30,7 @@ ROLES = frozenset(
         "runner",
     }
 )
+_DEFAULT_STEP_BINDINGS = AgentBindingDescriptor()
 
 
 def key(role, selection):
@@ -74,13 +75,20 @@ def normalize_request(request, manifest=None):
     result = submission_request(
         spec, request["input"], budget=request["budget"], session_id=request["session_id"]
     )
+    if "vision_images" in request:
+        result["vision_images"] = detached(request["vision_images"])
     result["agent_bindings"] = selections
     return result
 
 
 def step_descriptor(request, node):
     path = "agent" if request["definition"]["kind"] == "agent" else f"sequence/steps/{node}"
-    return detached(request.get("agent_bindings", {}).get(path, AgentBindingDescriptor().to_dict()))
+    selections = request.get("agent_bindings", {})
+    if type(selections) is dict:
+        if path in selections:
+            return detached(selections[path])
+        return _DEFAULT_STEP_BINDINGS.to_dict()
+    return detached(selections.get(path, AgentBindingDescriptor().to_dict()))
 
 
 def validate_descriptor(manifest, descriptor, scope=None):
@@ -636,7 +644,20 @@ def capabilities(manifest):
     ]
     return {
         **(
-            {"managed_workflow_nodes": True, "workflow_node_sessions": False}
+            {
+                "managed_workflow_nodes": True,
+                **(
+                    {"workflow_direct_tools": True}
+                    if manifest.get("workflow_direct_tool_protocol") == 1
+                    else {}
+                ),
+                "workflow_node_sessions": manifest.get("workflow_node_session_protocol") == 1,
+                **(
+                    {"deployment_workflow_nodes": True}
+                    if manifest.get("deployment_workflow_node_protocol") == 1
+                    else {}
+                ),
+            }
             if manifest.get("workflow_node_protocol") == 1
             else {}
         ),
@@ -676,19 +697,25 @@ def capabilities(manifest):
     }
 
 
+def _session_data_for_path(manifest, selections, path):
+    if type(manifest) is not dict or type(selections) is not dict:
+        descriptor = selections.get(path, AgentBindingDescriptor().to_dict())
+        return effective_manifest(manifest, descriptor).get("session_data")
+    if path in selections:
+        return effective_manifest(manifest, selections[path]).get("session_data")
+    # An implicit Agent inherits the already validated host Session. Its
+    # selection does not need a detached copy of the entire host Release.
+    return detached(manifest.get("session_data"))
+
+
 def selected_session_data(request, manifest):
     from .binding_paths import agent_paths
 
+    selections = request.get("agent_bindings", {})
     values = [
-        value
+        data
         for path in agent_paths(request["definition"])
-        if (
-            value := effective_manifest(
-                manifest,
-                request.get("agent_bindings", {}).get(path, AgentBindingDescriptor().to_dict()),
-            ).get("session_data")
-        )
-        is not None
+        if (data := _session_data_for_path(manifest, selections, path)) is not None
     ]
 
     # Model planners are managed child Agents and inherit host capabilities.
@@ -701,12 +728,9 @@ def selected_session_data(request, manifest):
                 .get("effective_agent_release")
             )
             if stage is not None:
-                selected = effective_manifest(
-                    manifest,
-                    stage["agent_bindings"].get("agent", AgentBindingDescriptor().to_dict()),
-                )
-                if selected.get("session_data") is not None:
-                    values.append(selected["session_data"])
+                selected = _session_data_for_path(manifest, stage["agent_bindings"], "agent")
+                if selected is not None:
+                    values.append(selected)
         if definition.get("kind") == "dynamic":
             planner = (
                 manifest.get("orchestration", {}).get("planners", {}).get(definition["planner"], {})

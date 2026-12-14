@@ -205,6 +205,69 @@ def test_worker_source_declaration_binds_exact_files_and_detects_later_change(
         inventory.check_source_inventory(expected)
 
 
+def test_worker_source_inventory_reuses_verified_common_directory(monkeypatch):
+    inventory = module()
+    expected = inventory.source_inventory()
+    resolve = os.path.realpath
+    paths = []
+
+    def record(path, **kwargs):
+        paths.append(Path(path))
+        return resolve(path, **kwargs)
+
+    monkeypatch.setattr(os.path, "realpath", record)
+
+    assert inventory.source_inventory() == expected
+    package = Path(inventory.__file__).parent
+    assert paths == [Path(inventory.__file__), package, package]
+
+
+def test_shared_directory_inventory_rechecks_file_contents_and_rejects_aliases(
+    tmp_path, monkeypatch
+):
+    inventory = module()
+    first, second = tmp_path / "first.py", tmp_path / "second.py"
+    first.write_bytes(b"first")
+    second.write_bytes(b"second")
+    monkeypatch.setattr(
+        inventory, "source_paths", lambda: {"first": str(first), "second": str(second)}
+    )
+    before = inventory.source_inventory()
+
+    first.write_bytes(b"changed")
+    assert inventory.source_inventory() == {
+        "first": hashlib.sha256(b"changed").hexdigest(),
+        "second": before["second"],
+    }
+
+    first.unlink()
+    first.symlink_to(second)
+    with pytest.raises(RalfError):
+        inventory.source_inventory()
+
+
+def test_shared_directory_inventory_rejects_directory_replacement(tmp_path, monkeypatch):
+    inventory = module()
+    directory = tmp_path / "sources"
+    directory.mkdir()
+    source = directory / "first.py"
+    source.write_bytes(b"first")
+    monkeypatch.setattr(inventory, "source_paths", lambda: {"first": str(source)})
+    digest = inventory._source_digest
+
+    def replace_after_read(*args, **kwargs):
+        result = digest(*args, **kwargs)
+        directory.rename(tmp_path / "retired")
+        directory.mkdir()
+        source.write_bytes(b"replacement")
+        return result
+
+    monkeypatch.setattr(inventory, "_source_digest", replace_after_read)
+
+    with pytest.raises(RalfError, match="source directory changed"):
+        inventory.source_inventory()
+
+
 @pytest.mark.parametrize("fault", ["missing", "extra", "bad_sha", "typed_sha"])
 def test_worker_source_declaration_fails_closed(fault):
     inventory = module()

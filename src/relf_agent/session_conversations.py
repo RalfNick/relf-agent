@@ -5,7 +5,7 @@ import json
 from .binding_sessions import SessionBindingResource
 from .errors import AuthorizationDenied, DefinitionMismatch, RalfError, ValidationError
 from .memory import SQLiteMemory
-from .types import canonical
+from .types import canonical, digest
 
 UNSET_NAMESPACE = object()
 
@@ -35,6 +35,49 @@ def select_conversation(engine, namespace=UNSET_NAMESPACE):
     return backend, namespace, descriptor
 
 
+def turn_manifest(engine, binding, run, turn):
+    """Combine the Session's binding with the Turn's admitted publication."""
+    from .local_admission import publish as publish_admission
+    from .local_deadlines import publish as publish_deadlines
+    from .local_parallel_reads import SEQUENCE_PROTOCOL, publish_sequence
+
+    manifest = dict(binding["manifest"])
+    publish_deadlines(engine, manifest, run)
+    publish_admission(engine, manifest, run)
+    publish_sequence(
+        engine, manifest, run["definition"], selected=SEQUENCE_PROTOCOL in run["manifest"]
+    )
+    if "vision_images" in run:
+        from .vision import WORKFLOW_VISION_PROTOCOLS, turn_input_digest
+
+        if turn_input_digest(run) != turn.input_digest:
+            raise DefinitionMismatch("Turn image input differs from its original admission")
+        protocol = WORKFLOW_VISION_PROTOCOLS.get(run["definition"]["kind"])
+        if protocol is not None:
+            manifest[protocol] = 1
+    marker = "graph_fork" if run["definition"]["kind"] == "graph" else "dag_fork"
+    if marker in run["manifest"]:
+        fork_evidence(run, turn)
+        manifest[marker] = run["manifest"][marker]
+    return manifest
+
+
+def fork_evidence(run, turn):
+    """Read the Session identity pinned by the first branch Turn, if any."""
+    marker = "graph_fork" if run["definition"]["kind"] == "graph" else "dag_fork"
+    proof = run["manifest"].get(marker)
+    if proof is None:
+        return None
+    state = run.get("workflow" if marker == "graph_fork" else "orchestration", {})
+    provenance = state.get("fork")
+    if type(provenance) is not dict or proof != {"version": 1, "digest": digest(provenance)}:
+        raise DefinitionMismatch("Session branch checkpoint proof changed")
+    session = provenance.get("session")
+    if type(session) is not dict or session.get("destination") != turn.session.to_dict():
+        raise DefinitionMismatch("Checkpoint branch differs from its original Session")
+    return session
+
+
 def check_conversation_run(engine, run):
     if "session_turn" not in run or run["definition"]["kind"] not in {"graph", "team", "dynamic"}:
         return
@@ -48,6 +91,9 @@ def check_conversation_run(engine, run):
             raise DefinitionMismatch("Conversation Turn differs from its original Run")
         authority = LocalSessionAuthority(engine, turn.run.authority_locator)
         state = authority.validate(turn.session)
+        fork = fork_evidence(run, turn)
+        if fork is not None and digest(state.get("fork_history")) != fork.get("history_digest"):
+            raise DefinitionMismatch("Session branch history identity changed")
         binding = state["bindings"][str(turn.session.binding_revision)]
         configured = (
             "conversation" in binding
@@ -70,7 +116,11 @@ def check_conversation_run(engine, run):
         key, current = authority._pin(
             harness, turn.session.key.session_id, namespace=turn.session.key.namespace
         )
-        if key != turn.session.key or current != binding or current["manifest"] != run["manifest"]:
+        if (
+            key != turn.session.key
+            or current != binding
+            or turn_manifest(engine, current, run, turn) != run["manifest"]
+        ):
             raise DefinitionMismatch("Original conversation publication changed")
     except DefinitionMismatch:
         raise

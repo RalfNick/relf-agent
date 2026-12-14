@@ -26,8 +26,29 @@ class Provider:
         return ModelResponse(output={"language": "zh-CN", "observed": True})
 
 
-def runtime():
+class BatchProvider(Provider):
+    identity = {"kind": "temporal-custom-context-batch-probe", "version": "1"}
+
+    async def complete(self, messages, tools):
+        if "context-summary:" not in messages[0]["content"] and not any(
+            message.get("role") == "tool" for message in messages
+        ):
+            return ModelResponse(
+                tool_calls=(
+                    ToolCall("lookup", {}, "lookup-1"),
+                    ToolCall("observe", {}, "observe-1"),
+                )
+            )
+        return await super().complete(messages, tools)
+
+
+def runtime(*, batch=False):
     registry = ToolRegistry()
+    if batch:
+        registry.register(
+            ToolSpec("lookup", "Read fixture evidence", {"type": "object"}),
+            lambda arguments, context: {"evidence": "preference-source"},
+        )
     registry.register(
         ToolSpec(
             "observe",
@@ -38,7 +59,7 @@ def runtime():
         lambda arguments, context: {"language": "zh-CN"},
     )
     return TemporalRuntime(
-        providers={"default": Provider()},
+        providers={"default": BatchProvider() if batch else Provider()},
         tools=registry,
         context_builder=BudgetedContextAssembler(counter=UTF8TokenEstimator(), max_units=2048),
     )
@@ -49,7 +70,9 @@ async def run():
 
     client = await Client.connect(os.environ["RALF_TEST_TEMPORAL_ADDRESS"])
     worker = build_temporal_worker(
-        client, task_queue=os.environ["RALF_TEST_TEMPORAL_QUEUE"], runtime=runtime()
+        client,
+        task_queue=os.environ["RALF_TEST_TEMPORAL_QUEUE"],
+        runtime=runtime(batch=os.environ.get("RALF_CONTEXT_BATCH") == "1"),
     )
     async with worker:
         print("TEMPORAL_CONTEXT_READY", flush=True)

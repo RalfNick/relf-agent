@@ -223,6 +223,43 @@ def test_rebind_duplicate_keeps_first_resolved_binding_after_alias_moves():
     asyncio.run(run())
 
 
+def test_bad_handoff_binding_does_not_reserve_deployment_session_command(monkeypatch):
+    from relf_agent.errors import ValidationError
+    from relf_agent.session_types import SessionRef
+    from relf_agent.temporal_deployment_protocol import publish
+    from relf_agent.temporal_session_state import validate_binding
+
+    from .test_team_handoffs import handoff_session_fixture
+
+    async def run():
+        api, backend = client()
+        execution, valid, broken = handoff_session_fixture()
+        api.engine.release = publish(
+            execution.orchestration_release, POLICY.identity, public=True, session_deployment=True
+        )
+        with pytest.raises(ValidationError, match="Handoff input Schema.*billing.*reference"):
+            await api.open(broken, "chat", command_id="open")
+        assert not backend.registry.commands and not backend.starts
+        opened = await api.open(valid, "chat", command_id="open")
+        ref = SessionRef.from_dict(opened.outcome["session_ref"])
+        with pytest.raises(ValidationError, match="Handoff input Schema.*billing.*reference"):
+            await api.rebind(ref, broken, command_id="rebind", expected_binding_revision=1)
+        assert len(backend.registry.commands) == 1 and not backend.registry.roots
+        assert next(iter(backend.sessions.values())).binding_revision == 1
+
+        with monkeypatch.context() as old:
+            old.setattr(
+                "relf_agent.temporal_session_deployment_client.validate_binding",
+                lambda binding, scope, **_: validate_binding(binding, scope),
+            )
+            legacy = await api.rebind(ref, broken, command_id="legacy", expected_binding_revision=1)
+        replay = await api.rebind(ref, broken, command_id="legacy", expected_binding_revision=1)
+        assert replay == legacy
+        assert next(iter(backend.sessions.values())).binding_revision == 2
+
+    asyncio.run(run())
+
+
 def test_facade_sessions_capability_requires_explicit_publication4_marker():
     from relf_agent.temporal_agent_runtime import TemporalClientRuntime
     from relf_agent.temporal_deployment_protocol import publish
@@ -235,7 +272,12 @@ def test_facade_sessions_capability_requires_explicit_publication4_marker():
         {
             k: v
             for k, v in manifest.items()
-            if k not in {"deployment_admission_protocol", "session_deployment_protocol"}
+            if k
+            not in {
+                "deployment_admission_protocol",
+                "session_deployment_protocol",
+                "deployment_session_checkpoint_fork_protocol",
+            }
         },
         POLICY.identity,
         public=True,

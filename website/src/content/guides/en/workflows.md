@@ -3,7 +3,7 @@ title: Workflows & teams
 description: Choose static graphs, bounded plans or teams to match the structure of your task.
 locale: en
 slug: workflows
-sources: [docs/static-workflows.md, docs/orchestration.md, docs/parallel-workflows.md, docs/dynamic-dag.md, docs/concepts.md, docs/user-input.md, docs/managed-tools.md, docs/runtime-assembly.md]
+sources: [docs/static-workflows.md, docs/orchestration.md, docs/parallel-workflows.md, docs/dynamic-dag.md, docs/concepts.md, docs/user-input.md, docs/managed-tools.md, docs/runtime-assembly.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/schema-validation.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md, docs/record-streams.md]
 ---
 
 ## Choose the task structure
@@ -16,6 +16,21 @@ sources: [docs/static-workflows.md, docs/orchestration.md, docs/parallel-workflo
 | `DynamicWorkflowSpec` | Planning, execution, verification and replanning within explicit limits |
 
 Start with the smallest useful structure. Child runs retain the existing tool, approval, budget and effect-recovery protocols.
+
+## Preview a workflow before submitting it
+
+Generate a graph in a new directory and inspect its topology before running it:
+
+```bash
+relf init preview-graph --template graph
+cd preview-graph
+relf --config runtime.toml --format text preview --spec graph.json
+relf preview --spec graph.json --mermaid > graph.mmd
+```
+
+Expect the `triage` graph with conditional `urgent` and `routine` nodes. The Mermaid file shows dependencies. Run `python -m agent_app --input urgent --command-id previewed-task` to check that the result uses the urgent branch. Preview reads declarations without submitting a Run or connecting to a model. Supply `--config` to check the default Profile declarations. Runtime assembly still checks credentials and actual components.
+
+Once a Local SQLite dynamic DAG has adopted a plan, use `relf --db PATH preview --run RUN_ID --compare 0` to compare its current plan against revision zero. Read progress and approvals from the original Run. See [declaration preview (Chinese)](repo:docs/static-workflows.md#提交前预览编排) and [adopted plans (Chinese)](repo:docs/dynamic-dag.md#查看已采纳的计划版本).
 
 ## Run a static graph
 
@@ -41,7 +56,7 @@ Static graphs support explicit dependencies, conditions, input mapping and joins
 
 ## Run async Tool flows without a model
 
-The fixed maintenance source's graph template also generates a separate order/stock Tool application. Start from a writable working directory and choose a new target:
+The a21 SDK's graph template also generates a separate order/stock Tool application. Start from a writable working directory and choose a new target:
 
 ```bash
 relf --format text init ../my-tool-flow --template graph
@@ -68,7 +83,7 @@ relf --db .ralf/tool-graph.sqlite --format text inspect RUN_ID
 
 `tool-runtime.toml` explicitly declares `providers = {}`, `tool-graph.json` defines nodes/mappings, and `agent_app/tool_runtime.py` registers `order-fixture` and the original recovery factory. Replace its two async functions for your business. The synchronous registration factory only assembles tools; manage async clients through [async assembly (Chinese)](repo:docs/async-assembly.md), never by returning an unawaited coroutine.
 
-Empty providers support finite **Local Tool/Transform graphs** only; the field remains required. Ordinary Agent/mixed graphs need a resolvable Provider, and TemporalProfile still requires nonempty providers. Tool nodes retain original Actions, budgets, authorization, approvals, receipts and unknown-effect reconciliation. They are not arbitrary nodes/reducers or record-by-record dataflow. Original a8 archives do not generate these files.
+The ordinary Tool/Transform recipe above uses a finite Local graph, with explicit `providers={}`. Ordinary Agent/mixed graphs need a resolvable Provider; the Temporal model-free executor registration requirements are listed below. Tool nodes retain original Actions, budgets, authorization, approvals, receipts and unknown-effect reconciliation. They are not arbitrary nodes/reducers or record-by-record dataflow. Original a8 archives do not generate these files.
 
 ### Add approval to a new Tool flow
 
@@ -91,6 +106,92 @@ relf --db .ralf/tool-graph.sqlite --format text inspect RUN_ID
 ```
 
 After approving the first node, resume may pause for the second. Inspect its new Action/digest, use a new decision ID and repeat the controls until the Snapshot is `succeeded`. Retrying the same approval uses its original ID and receipt without extra dispatch. Final counts remain two Tool Actions, zero Model Actions and two credits. This example approves read-only fixtures; writes need their real effect class and downstream idempotency/query/reconciliation contract.
+
+## Use managed async component nodes
+
+For an existing async business component, complete array input or separate configuration, use `GraphNode(executor="receipt", config={...})`. The component supplies a nonempty, finite JSON object `identity` and a real `async execute(input, config, context)` method; register it explicitly with `NodeExecutorRegistry.register(NodeExecutorSpec(..., effect="..."), component)`. `input` is the complete finite JSON value and `config` is a separate object. A synchronous function returning a coroutine does not satisfy the port. No framework base class is required. `effect="queryable_write"` additionally requires a real async `reconcile(input, config, context)`; it is optional for other effect categories.
+
+Return to the **fixed framework source root** used for installation, keep the environment active, and choose a nonexistent `../managed-node-app`:
+
+```bash
+mkdir ../managed-node-app
+git show 05538b5faaf03c6a8a4be4e82c0bb33265e097fb:examples/managed_async_nodes.py > ../managed-node-app/managed_async_nodes.py
+cd ../managed-node-app
+python managed_async_nodes.py --db .ralf/receipts.sqlite --command-id receipt-1 --pause-before-approval
+python managed_async_nodes.py --db .ralf/receipts.sqlite --command-id receipt-1
+python managed_async_nodes.py --db .ralf/receipts.sqlite --command-id receipt-1
+```
+
+The script writes only two local example SQLite databases, without calling a model or real inventory service. The first execution pauses at `waiting_approval` with zero business requests. The second reopens the original database, approves the original Action and completes with `requests_total=effects_total=1` and `spent=2`. The third retrieves the same Run, Action and effect key, with `requests_this_process=0` and `receipt_replay_matches=true`. Automatic approval here applies only to this known local fixture; real applications must review the original tool, complete arguments and operation digest.
+
+Keep both `.ralf/receipts.sqlite` and its adjacent business ledger `.ralf/receipts.sqlite.business.sqlite`. The example actually deduplicates by effect key and matching arguments; that guarantee comes from the business implementation. New operations need new command IDs; preserve code, configuration, paths and IDs for original operations.
+
+### Select the default identity node through a Profile
+
+The default `identity` adapter only copies input and accepts empty config. In another writable application directory with the SDK installed, save this as `copy_node.py` and run `python copy_node.py` twice:
+
+```python
+import asyncio
+import json
+from relf_agent import GraphNode, GraphWorkflowSpec, RuntimeBuilder, RuntimeProfile, ValueRef
+
+profile = RuntimeProfile(
+    "nodes", "1", {},
+    {"workflow_executors": {"adapter": "identity", "config": {}}},
+)
+flow = GraphWorkflowSpec(
+    "copy", [GraphNode("copy", executor="identity")], output=ValueRef("copy")
+)
+with RuntimeBuilder().build(profile, ".ralf/identity-nodes.sqlite") as runtime:
+    handle = runtime.submit(flow, [1, None, "hello"], command_id="copy-1", budget=2)
+    snapshot = asyncio.run(runtime.drive(handle.run_id))
+    print(json.dumps({"run_id": handle.run_id, "state": snapshot.state, "result": snapshot.result}))
+```
+
+Both runs should be `succeeded`, with result `[1, null, "hello"]` and the same Run ID. JSON/TOML uses the same `components.workflow_executors` declaration. See the [node assembly guide (Chinese)](repo:docs/managed-async-nodes.md) for full configuration and custom sync/async factories. The registry borrows components; factories register resources through the original `BuildContext.own/own_async`. Wait for actual execution to stop before closing clients.
+
+Local pins the node registry entry points when building the runtime. Replacing a pinned method triggers a definition mismatch on submission or recovery. Version the changed implementation and retain the original registry for older Runs.
+
+### Node support in Local and Temporal
+
+| Node or combination | Local | Temporal |
+| --- | --- | --- |
+| Ordinary Tool / pure Transform nodes | Supported finite graphs | Not added in this increment |
+| `GraphNode(executor=...)` | Serial, bounded parallel and original nested graphs | Explicit stateless serial/bounded parallel graphs, Agent mixtures and original Team/Dynamic nesting |
+| Executor graph with Session/Turn/native session history | Original supported Local combinations | Rejected; Coding composition, deployment admission and parent completion policy for this graph are also unsupported |
+
+The Temporal SDK entry is `TemporalRuntime(providers={}, tools=ToolRegistry(), workflow_executors=nodes)`, or use the corresponding `TemporalProfile` component. Explicit node registration permits `providers={}`; Agents in mixed graphs still need Providers. Install the Temporal extra and prepare a Service/Worker, original release and queue first. The [model-free Service guide (Chinese)](repo:docs/temporal-managed-nodes.md) supplies full commands; the offline recipe above starts no service. Publication checks every registered node: any non-`read_only` registration requires a durable `EffectJournal`, even if the current graph does not select it. An entirely read-only registry needs no Journal.
+
+Nodes retain original Actions, approvals, budgets, results and effect reconciliation. `input_schema`/`config_schema` validate before dispatch; registered and GraphNode output schemas validate after actual receipts and settlement have been saved. Validation failure cannot undo an effect or authorize another write. Local preserves separate schema reference roots; Temporal retains its original `#` reference subset. Static graphs remain acyclic. The planning policies below handle bounded fan-out and iteration.
+
+The new default `NodeCapacityOwner` still has 16 execution slots. When they are full and the original call has yet to claim execution, Temporal History can record `node_capacity_waiting` and schedule a bounded wait on the same Action, attempt, effect key and budget. The original Activity window and a cap of 64 refusals bound the wait. Exhaustion reports `node_capacity_timeout`. Older releases, explicitly selected legacy owners and unknown outcomes after admission follow their original contracts. Graph `max_concurrency` limits graph scheduling. See [capacity and recovery (Chinese)](repo:docs/temporal-managed-nodes.md) and [adapter testing](/en/docs/testing/).
+
+## Fan out a batch or iterate on adopted results
+
+- `FanOutDAGPlanner(worker="worker", reducer=None, items_path=(), max_items=32)` expands a nonempty list into an initial DAG. Stable keys such as `map-0000` correspond to the input indices. After all worker results are adopted, an optional reducer member receives the key-to-result mapping. Include the reducer in `max_steps`. The original definition controls concurrency, child budgets and approval. Oversized inputs are rejected.
+- Register `BoundedLoopPolicy(worker="worker", max_iterations=3)` as both the Planner and PlanVerifier. Select `planner="bounded-loop"` and `verifier="bounded-loop"` with `plan_mode="dag"`. Each worker receives `task`, `previous` (null in the first round), and a one-based `iteration`. By default the verifier checks `done == true` on the last adopted result. Exhaustion reports failed verification with `loop_iteration_limit`. To allow N rounds, reserve at least N steps, N revisions and enough original budget. Selecting only the Planner leaves the default Verifier to finish after the first round.
+
+From the pinned SDK checkout used for installation, keep its virtual environment activated and choose a new destination directory. The two examples use Local SQLite and read-only arithmetic. Automatic approval in these scripts is for their known local fixtures.
+```bash
+mkdir ../bounded-workflow-app
+git show 05538b5faaf03c6a8a4be4e82c0bb33265e097fb:examples/fan_out_workflow.py > ../bounded-workflow-app/fan_out_workflow.py
+git show 05538b5faaf03c6a8a4be4e82c0bb33265e097fb:examples/bounded_loop_workflow.py > ../bounded-workflow-app/bounded_loop_workflow.py
+cd ../bounded-workflow-app
+python fan_out_workflow.py --db .ralf/batch.sqlite --command-id batch-1 --pause-before-approval
+python fan_out_workflow.py --db .ralf/batch.sqlite --command-id batch-1
+python fan_out_workflow.py --db .ralf/batch.sqlite --command-id batch-1
+python bounded_loop_workflow.py --db .ralf/loop.sqlite --command-id loop-1 --pause-second-approval
+python bounded_loop_workflow.py --db .ralf/loop.sqlite --command-id loop-1
+python bounded_loop_workflow.py --db .ralf/loop.sqlite --command-id loop-1
+```
+
+The batch pauses before approval with zero calls. The second invocation completes the same Run with `{"keys":["map-0000","map-0001","map-0002"],"values":[9,1,4],"total":14}`, four calls, four receipts and four credits spent. The loop pauses at the second approval after one call. It resumes through the third round with `value=3`, `done=true`, three calls, three receipts and three credits spent. The third invocation of each example returns the original Run with `receipt_replay_matches=true` and `requests_this_process=0`. Keep the execution database and its adjacent `.business.sqlite` receipt database.
+
+For JSON/TOML assembly, select the factories explicitly using the [fan-out](repo:docs/fan-out-workflows.md) and [bounded iteration](repo:docs/bounded-loop-workflows.md) guides (Chinese). Temporal uses its existing parent/child execution and History. Configure its Service and Worker separately and follow the limits of the selected node combination.
+
+## Process records from a cursor
+
+`RecordStreamPolicy` composes a paged source, read-only operator and sink into a bounded Workflow. The cursor advances after the previous page's sink receipts settle. An approval pause or an unknown write outcome holds the next page. Use it for finite batches such as order synchronization or index updates. For continuation across root Runs, deduplicate using source identity and record ID. Validate the chosen sink, EffectJournal and Worker together when using Temporal. [Setup, offline examples and recovery (Chinese)](repo:docs/record-streams.md)
 
 ## Define a team
 

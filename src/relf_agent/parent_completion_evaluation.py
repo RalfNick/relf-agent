@@ -12,6 +12,7 @@ from .decisions import final_output
 from .errors import ValidationError
 from .orchestration_evaluation import _CHECKS, _consumed, _input_model, _score
 from .parent_completion import ParentCompletionRequest, ParentCompletionVerdict
+from .tool_output_policy import tool_result_for_parent
 from .types import canonical, digest
 
 _JOURNAL_FIELDS = {
@@ -331,7 +332,7 @@ def _original_evidence(child, call, frozen):
                 "action_id": action["id"],
                 "tool": action["tool"],
                 "arguments": action["arguments"],
-                "result": action["result"],
+                "result": tool_result_for_parent(action),
                 "receipt": action["receipt"],
                 "effect_key": action["effect_key"],
                 "consumed_by": ["model:" + digest([child["id"], final["id"]])]

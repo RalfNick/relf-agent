@@ -19,17 +19,13 @@ class FixtureWorkflow(repository.RepositoryWorkflow):
         original = repository.ConnectedCodexCodingRunner
 
         def with_peer(root, **kwargs):
-            peer = connected_native_fixture(directory, kwargs["connection"])
-            # The first edit adds a failing test. The second edit fixes production code.
+            # First add a failing test, then fix production code in the same worktree.
             edit = """test = workspace / 'test_encoding.py'
-    if test.exists():
-     (workspace / 'encoding.py').write_text("CODEC = 'utf-8-sig'\\n")
-    else:
-     test.write_text("from encoding import CODEC\\ndef test_bom():\\n    assert CODEC == 'utf-8-sig'\\n")"""
-            code = peer.read_text()
-            old = "if mode!='empty':(workspace/'answer.txt').write_text('fixture artifact\\n')"
-            assert old in code
-            peer.write_text(code.replace(old, edit))
+if test.exists():
+    (workspace / 'encoding.py').write_text("CODEC = 'utf-8-sig'\\n")
+else:
+    test.write_text("from encoding import CODEC\\ndef test_bom():\\n    assert CODEC == 'utf-8-sig'\\n")"""
+            peer = connected_native_fixture(directory, kwargs["connection"], workspace_edit=edit)
             kwargs.update(docker_executable=str(peer), docker_host="unix:///fixture/docker.sock")
             return original(root, **kwargs)
 

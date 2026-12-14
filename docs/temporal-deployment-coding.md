@@ -12,6 +12,44 @@ Agent、顺序、所选 Agent 图、有限并行、Team、Dynamic 和有界递�
 
 Scope 由可信宿主提供，不是配置文件自报的权限。部署总量跨 Scope 共享；每 Scope 上限单独应用。原命令、控制及关闭都核对 Scope、namespace UUID、首次请求／发布和实际 SDK epoch。
 
+## 为公共 Coding Run 设置绝对期限
+
+新发布协议 3 的独立 Agent、顺序 Workflow，以及绑定协议 23 的图、Team、动态 DAG
+和嵌套成员，支持调用方用 `deadline_at` 固定绝对 UTC 秒。
+用 Runtime Assembly 或包级 `relf_agent.build_temporal_worker` 部署相应 Worker。
+
+```python
+from time import time
+
+cutoff = time() + 300
+run = await runtime.submit(spec, task, command_id="change-47", deadline_at=cutoff)
+status = await run.wait(wait_timeout=2)
+```
+
+将 `cutoff` 与命令 ID 一起保存。收到响应前连接断开时，在同一部署中使用原命令、
+输入、预算和截止时间取回原回执。替换默认模型配置或客户端队列后，恢复仍使用
+首次登记的发布和队列。宿主更早的期限优先。
+已过期根登记后停止派发。已经启动的原生调用按原停止与效果证据结算，未知效果继续占用
+根额度。等待超时只结束本次观察。公共 Coding Session 通过
+[`session.submit(..., deadline_at=cutoff)`](temporal-sessions.md#为-turn-设置绝对业务期限)
+固定 Turn 期限。
+
+[公共部署期限](deployment-admission.md#公共部署-run-的绝对期限) · [本机验收](../architecture/reviews/2026-12-03-temporal-public-coding-deadlines.md)
+
+## 从已退休的 Coding 图启动分支
+
+启用 `coding_composition=True` 的新公共协议 3 发布提供检查点分支。源必须是同一部署和发布下已结算、已退休的独立静态图或动态 DAG，且使用保留的节点检查点。动态 DAG 需指定源计划版本。
+
+```python
+source = await runtime.aattach(source_ref)
+branch = await source.fork_from_checkpoint("review", command_id="review-branch", budget=64)
+waiting = await branch.wait_for_control(wait_timeout=30)
+```
+
+分支只复用已采纳的节点值，后续 Coding 工具调用使用新 Action、审批和效果记录。Registry 保存分支首次提交的回执并分配独立根名额，原关闭流程继续检查分支及其新子调用。Worker 使用 Runtime Assembly 或 `relf_agent.build_temporal_worker`。发布启用前创建的 Run 和 Session Turn 不提供此入口。
+
+[部署契约](deployment-admission.md#从检查点启动公共部署分支) · [验收](../architecture/reviews/2026-12-02-coding-checkpoint-forks.md)
+
 ## 内置 Profile 与 SDK 装配
 
 安装 `relf-agent[temporal]`。应用提供 Temporal SDK Client、PostgreSQL 和既有 Docker 环境。以下变量是应用已核对的固定资源：`runner_root` 为当前用户拥有的0700非符号链接绝对目录；`docker_executable` 与 `docker_host` 为实际固定客户端及 Unix socket。长期恢复应使用保留的私有目录。环境准备遵循[固定环境指南](codex-coding-environment.md)与[检查指南](codex-coding-preflight.md)，不自动下载资产。

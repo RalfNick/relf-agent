@@ -98,12 +98,16 @@ class BusinessNode:
         return None if result is None else r.EffectObservation(result, "fan-out-business-ledger")
 
 
-class CountedPlanner:
-    def __init__(self, ledger, *, reducer=True):
-        from relf_agent.fan_out_planning import FanOutDAGPlanner
+class ListReducer(BusinessNode):
+    async def execute(self, input, config, context):
+        return self.ledger.record("reduce", input, {"values": input, "total": sum(input)}, context)
 
+
+class CountedPlanner:
+    def __init__(self, ledger, *, reducer=True, array=False):
+        planner = r.ListFanOutDAGPlanner if array else r.FanOutDAGPlanner
         self.ledger = ledger
-        self.delegate = FanOutDAGPlanner("worker", reducer="sum" if reducer else None)
+        self.delegate = planner("worker", reducer="sum" if reducer else None)
 
     @property
     def identity(self):
@@ -119,7 +123,7 @@ class CountedPlanner:
         return await self.delegate.plan(request, caller)
 
 
-def registry(worker, reducer, *, approval=False, effect="read_only"):
+def registry(worker, reducer, *, approval=False, effect="read_only", array=False):
     nodes = r.NodeExecutorRegistry()
     nodes.register(
         r.NodeExecutorSpec(
@@ -137,7 +141,7 @@ def registry(worker, reducer, *, approval=False, effect="read_only"):
             "sum",
             "Sum adopted worker results",
             effect="read_only",
-            input_schema={"type": "object"},
+            input_schema={"type": "array" if array else "object"},
         ),
         reducer,
     )
@@ -168,11 +172,19 @@ def definition(*, reducer=True, concurrency=2):
 
 
 def local_engine(
-    root, *, reducer=True, approval=False, mode="normal", worker=None, store=None, policy=None
+    root,
+    *,
+    reducer=True,
+    approval=False,
+    mode="normal",
+    worker=None,
+    store=None,
+    policy=None,
+    array=False,
 ):
     ledger = Ledger(root)
     worker = worker or BusinessNode(ledger, mode=mode)
-    reduced = BusinessNode(ledger, "reduce")
+    reduced = (ListReducer if array else BusinessNode)(ledger, "reduce")
     engine = r.LocalEngine(
         store or r.SQLiteStore(Path(root) / "run.sqlite"),
         providers={},
@@ -182,8 +194,9 @@ def local_engine(
             reduced,
             approval=approval,
             effect="queryable_write" if mode == "unknown" else "read_only",
+            array=array,
         ),
-        planners={"fan-out": CountedPlanner(ledger, reducer=reducer)},
+        planners={"fan-out": CountedPlanner(ledger, reducer=reducer, array=array)},
         policy=policy,
     )
     return engine, ledger, worker
@@ -225,10 +238,11 @@ def main():
     parser.add_argument("--run-id")
     parser.add_argument("--temporal", action="store_true")
     parser.add_argument("--approval", action="store_true")
+    parser.add_argument("--array", action="store_true")
     parser.add_argument("--label", default="initial")
     args = parser.parse_args()
     if args.temporal:
-        asyncio.run(temporal_worker(args.root, args.approval, args.label))
+        asyncio.run(temporal_worker(args.root, args.approval, args.label, array=args.array))
         return
     store = CutStore(args.root, args.window)
     with local_engine(args.root, store=store)[0] as engine:
@@ -240,17 +254,16 @@ def main():
         print(json.dumps({"state": result.state, "result": result.result}), flush=True)
 
 
-def temporal_runtime(root, *, approval=False):
+def temporal_runtime(root, *, approval=False, array=False):
     from relf_agent.temporal_activities import TemporalRuntime
 
     ledger = Ledger(root)
+    reducer = (ListReducer if array else BusinessNode)(ledger, "reduce")
     return TemporalRuntime(
         providers={},
         tools=r.ToolRegistry(),
-        workflow_executors=registry(
-            BusinessNode(ledger), BusinessNode(ledger, "reduce"), approval=approval
-        ),
-        planners={"fan-out": CountedPlanner(ledger)},
+        workflow_executors=registry(BusinessNode(ledger), reducer, approval=approval, array=array),
+        planners={"fan-out": CountedPlanner(ledger, array=array)},
     )
 
 
@@ -259,7 +272,7 @@ async def close_temporal_runtime(runtime):
     await runtime.tool_execution.aclose(wait_timeout=10)
 
 
-async def temporal_worker(root, approval, label):
+async def temporal_worker(root, approval, label, *, array=False):
     from temporalio.client import Client
 
     from relf_agent.temporal import build_temporal_worker
@@ -268,7 +281,7 @@ async def temporal_worker(root, approval, label):
         os.environ["RALF_TEST_TEMPORAL_ADDRESS"],
         namespace=os.environ.get("RALF_TEST_TEMPORAL_NAMESPACE", "default"),
     )
-    runtime = temporal_runtime(root, approval=approval)
+    runtime = temporal_runtime(root, approval=approval, array=array)
     try:
         async with build_temporal_worker(
             client,

@@ -63,6 +63,11 @@ def _preflight(content, resources, reader, stream_type, extract_form, budget, pa
     if not isinstance(resources, dict):
         raise ValidationError("Unsupported PDF resources")
     for operands, operator in content.operations:
+        # pypdf may recover from malformed text positioning and return partial evidence.
+        if operator in (b"Td", b"TD") and (
+            len(operands) != 2 or not all(isinstance(value, (int, float)) for value in operands)
+        ):
+            raise ValidationError("Invalid PDF text positioning operands")
         if operator != b"Do":
             continue
         if len(operands) != 1:

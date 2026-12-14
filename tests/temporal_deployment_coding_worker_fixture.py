@@ -280,7 +280,7 @@ def peer(directory, *, hold=False):
             "  if 'id' in value and 'result' in value:native_rpc_timing(method,'responded')"
         )
         send = " def send(value):print(json.dumps(value),flush=True)"
-        receive = "  message=json.loads(line);method=message['method']"
+        receive = "  method=message['method']"
         assert source.count(send) == source.count(receive) == 1
         source = source.replace(send, timing, 1).replace(
             receive, receive + "\n  native_rpc_timing(method,'received')", 1
@@ -966,7 +966,7 @@ async def workflow_receiver(built, client):
 async def worker():
     from temporalio.client import Client
 
-    from relf_agent.temporal import build_temporal_worker
+    from relf_agent import build_temporal_worker
 
     directory = Path(os.environ["RALF_DEPLOYMENT_CODING_DIRECTORY"])
     with definition_mismatch_trace(directory):

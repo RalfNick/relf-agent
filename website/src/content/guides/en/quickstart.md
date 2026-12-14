@@ -3,36 +3,30 @@ title: Quickstart
 description: Generate a key-free offline agent and experience submission, approval and cross-process recovery.
 locale: en
 slug: quickstart
-sources: [docs/installation.md, docs/getting-started.md, docs/recovery-guide.md]
+sources: [docs/installation.md, docs/getting-started.md, docs/recovery-guide.md, docs/current-delivery.md]
 ---
 
-This page covers the complete local path from installation to a completed task. Use **Python 3.11+**. SQLite and an offline provider require no model key, Redis, Temporal or Docker. If the SDK is already installed, continue from step 2.
+Use **Python 3.11–3.13** to install the SDK, create an offline ticket application, and complete an approval and cross-process recovery. The offline flow uses SQLite and needs no model key or external service. The commands below use Python 3.12.
 
-## 1. Install from source
-
-In a terminal, create a virtual environment and install:
+## 1. Install the SDK from PyPI
 
 ```bash
-git clone https://github.com/RalfNick/relf-agent.git
-cd relf-agent
-git checkout 300c62ce8dd417df6b471ce1c10a1b7a562d2c46
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e .
+python -m pip install relf-agent==0.1.0a21
+python -m pip check
 relf --version
 ```
 
-> This guide uses source installation. Check your actual revision. Relf-Agent is in Alpha, and APIs and deployment combinations continue to evolve. A public PyPI release has not been verified as the installation path for this guide.
-
-The checkout pins the documentation baseline **0.1.0a8**, verified on 2026-10-31; confirm that version before continuing. See [installation](/en/docs/installation/) if your version differs.
+Confirm that `relf --version` prints `Relf-Agent 0.1.0a21`. If this version is already installed, start at step 2. See [installation](/en/docs/installation/) for the document assistant and optional dependencies.
 
 ## 2. Create an offline ticket project
 
-Continue from the source checkout and choose a target directory that does not yet exist:
+With the virtual environment active, choose a target directory that does not yet exist.
 
 ```bash
-relf --format text init ../my-agent
-cd ../my-agent
+relf --format text init my-agent
+cd my-agent
 python -m agent_app --db .ralf/runs.sqlite --ticket INC-001
 ```
 

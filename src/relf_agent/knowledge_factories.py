@@ -1,5 +1,6 @@
 """Additive explicit hybrid declarations; resources share the assembly ledger."""
 
+from .embedding_cache import InMemoryEmbeddingCache, SQLiteEmbeddingCache, _bounds
 from .embedding_http import OpenAIEmbeddingProvider
 from .embeddings import HashEmbeddingProvider
 from .errors import ValidationError
@@ -25,6 +26,7 @@ _COMMON = {
     "overlap",
     "dimensions",
     "embedding",
+    "query_embedding_cache",
     "branch_limit",
     "candidate_limit",
     "max_candidate_chars",
@@ -46,6 +48,24 @@ _HTTP = {
     "api_key_env",
     "anonymous",
 }
+
+
+def _query_cache_options(declaration):
+    if not isinstance(declaration, dict):
+        raise ValidationError("Query embedding cache requires an object")
+    kind = declaration.get("type", "memory")
+    allowed = {"type", "ttl_seconds", "max_entries"}
+    if kind == "sqlite":
+        allowed.add("path")
+    if kind not in ("memory", "sqlite") or set(declaration) - allowed:
+        raise ValidationError("Unknown query embedding cache type or fields")
+    path = (
+        _text(declaration["path"], "Query embedding cache path") if "path" in declaration else None
+    )
+    options = _bounds(
+        **{key: declaration[key] for key in ("ttl_seconds", "max_entries") if key in declaration}
+    )
+    return kind, path, options
 
 
 def embedding_options(config):
@@ -119,21 +139,19 @@ def hybrid_options(config, *, reranker=None):
     }
 
 
-def hybrid_config(config, *, remote=False, http=False, rerank_http=False):
-    allowed = _COMMON | (
-        {
+def hybrid_config(config, *, remote=False, http=False, rerank_http=False, pgvector=False):
+    if remote:
+        allowed = _COMMON | {
             "dsn_env",
             "backend_id",
-            "url_env",
             "index_backend_id",
             "collection",
             "initialize",
             "timeout",
-            "api_key_env",
         }
-        if remote
-        else {"path", "index_path"}
-    )
+        allowed |= {"index_schema"} if pgvector else {"url_env", "api_key_env"}
+    else:
+        allowed = _COMMON | {"path", "index_path"}
     if not isinstance(config, dict) or set(config) - allowed:
         raise ValidationError("Unknown hybrid knowledge configuration fields")
     _chunk_config(config.get("chunk_size", 1000), config.get("overlap", 100))
@@ -142,10 +160,12 @@ def hybrid_config(config, *, remote=False, http=False, rerank_http=False):
     _integer(config.get("max_chars", 8000), "Knowledge chars", minimum=2)
     if config.get("limit", 5) > 256 or config.get("max_chars", 8000) > 1024 * 1024:
         raise ValidationError("Knowledge output bounds exceed limits")
-    kind, _ = embedding_options(config)
+    kind, embedding = embedding_options(config)
     if not remote and (kind == "openai") != http:
         raise ValidationError("Select explicit async HTTP or offline hash assembly")
     hybrid_options(config)
+    if "query_embedding_cache" in config:
+        _query_cache_options(config["query_embedding_cache"])
     if "query_transform" in config:
         from .query_factories import query_transform_config
 
@@ -156,8 +176,7 @@ def hybrid_config(config, *, remote=False, http=False, rerank_http=False):
     if rerank_http and rank_kind != "http":
         raise ValidationError("Select HTTP reranker for sqlite-hybrid-rerank-http")
     if remote:
-        for name in ["dsn_env", "url_env"]:
-            _env(config, name)
+        _env(config, "dsn_env")
         for name in ["backend_id", "index_backend_id", "collection"]:
             _text(config.get(name), name)
         if "initialize" in config and type(config["initialize"]) is not bool:
@@ -169,11 +188,21 @@ def hybrid_config(config, *, remote=False, http=False, rerank_http=False):
             or not 0 < timeout <= 300
         ):
             raise ValidationError("Remote timeout must be in (0,300]")
-        from .qdrant import _url
+        if pgvector:
+            from .postgres_vector import index_options
 
-        _url(_env(config, "url_env"))
-        if "api_key_env" in config:
-            _env(config, "api_key_env")
+            index_options(
+                backend_id=config["index_backend_id"],
+                collection=config["collection"],
+                dimensions=embedding["dimensions"],
+                schema=config.get("index_schema", "public"),
+            )
+        else:
+            from .qdrant import _url
+
+            _url(_env(config, "url_env"))
+            if "api_key_env" in config:
+                _env(config, "api_key_env")
     else:
         for name in ["path", "index_path"]:
             if name in config:
@@ -193,7 +222,17 @@ def _embedding(config, context):
 
 
 def _context(config, store, index, embedding, context):
-    vector = VectorRetriever(store, index, embedding)
+    cache = None
+    if "query_embedding_cache" in config:
+        kind, path, options = _query_cache_options(config["query_embedding_cache"])
+        if kind == "sqlite":
+            path = (
+                context.path(path) if path is not None else context.db_path + ".embeddings.sqlite"
+            )
+            cache = context.own(SQLiteEmbeddingCache(path, **options))
+        else:
+            cache = InMemoryEmbeddingCache(**options)
+    vector = VectorRetriever(store, index, embedding, query_embedding_cache=cache)
     retriever = HybridRetriever(
         store,
         {"lexical": LexicalRetriever(store), "vector": vector},
@@ -239,23 +278,29 @@ async def sqlite_hybrid_http(config, context):
     return sqlite_hybrid(config, context)
 
 
+async def _postgres_store(config, context):
+    from .postgres import PostgresKnowledgeStore
+
+    store = context.own_async(
+        await PostgresKnowledgeStore.connect(
+            _env(config, "dsn_env"),
+            backend_id=config["backend_id"],
+            chunk_size=config.get("chunk_size", 1000),
+            overlap=config.get("overlap", 100),
+        )
+    )
+    if config.get("initialize", False):
+        await store.initialize()
+    return store
+
+
 async def postgres_qdrant_hybrid(config, context):
     import asyncio
 
-    from .postgres import PostgresKnowledgeStore
     from .qdrant import QdrantVectorIndex
 
     async with asyncio.timeout(config.get("timeout", 10)):
-        store = context.own_async(
-            await PostgresKnowledgeStore.connect(
-                _env(config, "dsn_env"),
-                backend_id=config["backend_id"],
-                chunk_size=config.get("chunk_size", 1000),
-                overlap=config.get("overlap", 100),
-            )
-        )
-        if config.get("initialize", False):
-            await store.initialize()
+        store = await _postgres_store(config, context)
         embedding = _embedding(config, context)
         index = context.own_async(
             QdrantVectorIndex(
@@ -265,6 +310,27 @@ async def postgres_qdrant_hybrid(config, context):
                 dimensions=embedding.dimensions,
                 timeout=config.get("timeout", 10),
                 api_key=_env(config, "api_key_env") if "api_key_env" in config else None,
+            )
+        )
+        await index.initialize(create=config.get("initialize", False))
+        return _context(config, store, index, embedding, context)
+
+
+async def postgres_pgvector_hybrid(config, context):
+    import asyncio
+
+    from .postgres_vector import PostgresVectorIndex
+
+    async with asyncio.timeout(config.get("timeout", 10)):
+        store = await _postgres_store(config, context)
+        embedding = _embedding(config, context)
+        index = context.own_async(
+            PostgresVectorIndex(
+                store.connection,
+                backend_id=config["index_backend_id"],
+                collection=config["collection"],
+                dimensions=embedding.dimensions,
+                schema=config.get("index_schema", "public"),
             )
         )
         await index.initialize(create=config.get("initialize", False))

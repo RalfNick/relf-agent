@@ -135,7 +135,9 @@ async def recover(tmp_path, kind, managed, window):
             == count
         )
         for run_id in {original.ref.run_id, node_id}:
-            await replay_temporal_history(await client.get_workflow_handle(run_id).fetch_history())
+            await replay_temporal_history(
+                await client.get_workflow_handle(run_id).fetch_history(), namespace=client.namespace
+            )
     finally:
         await host.aclose()
         for process in processes:
@@ -214,7 +216,8 @@ def test_actual_host_verifier_rejection_limits_and_schema_are_authoritative(mode
                 )
                 assert len(provider.calls) == (2 if mode == "retry-limit" else 1)
                 await replay_temporal_history(
-                    await client.get_workflow_handle(agent_run.ref.run_id).fetch_history()
+                    await client.get_workflow_handle(agent_run.ref.run_id).fetch_history(),
+                    namespace=client.namespace,
                 )
         finally:
             await host.aclose()
@@ -278,7 +281,8 @@ def test_actual_cancelled_verification_keeps_session_busy_until_activity_returns
                     )
                     assert (await agent_run.status()).result is None
                     await replay_temporal_history(
-                        await client.get_workflow_handle(agent_run.ref.run_id).fetch_history()
+                        await client.get_workflow_handle(agent_run.ref.run_id).fetch_history(),
+                        namespace=client.namespace,
                     )
                 finally:
                     gate.set()

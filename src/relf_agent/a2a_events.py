@@ -78,6 +78,22 @@ async def event_page(controls, params, *, max_bytes, request_id):
     return result
 
 
+def next_event(item, previous):
+    if type(item) is not dict or set(item) != {"event", "cursor", "cursor_token"}:
+        raise ValidationError("Invalid event envelope")
+    event = item["event"]
+    if type(event) is not dict or set(event) != {"run_id", "seq", "kind", "data"}:
+        raise ValidationError("Invalid event record")
+    record = EventEnvelope(previous.scope, RunEvent(**event))
+    if (
+        record.cursor.run_id != previous.run_id
+        or record.cursor.after != previous.after + 1
+        or canonical(item) != canonical(record.to_dict())
+    ):
+        raise ValidationError("Event stream contains a gap or foreign event")
+    return record
+
+
 def validate_event_page(value, params):
     request = event_request(params.get("id"), params.get("afterCursor"), params.get("limit", 100))
     if (
@@ -96,16 +112,7 @@ def validate_event_page(value, params):
         else EventCursor(end.scope, request["id"])
     )
     for item in value["events"]:
-        if type(item) is not dict or set(item) != {"event", "cursor", "cursor_token"}:
-            raise ValidationError("Invalid event envelope")
-        record = EventEnvelope(previous.scope, RunEvent(**item["event"]))
-        if (
-            record.cursor.run_id != previous.run_id
-            or record.cursor.after != previous.after + 1
-            or canonical(item) != canonical(record.to_dict())
-        ):
-            raise ValidationError("Event page contains a gap or foreign event")
-        previous = record.cursor
+        previous = next_event(item, previous).cursor
     if end != previous:
         raise ValidationError("Event page cursor does not match its records")
     return value

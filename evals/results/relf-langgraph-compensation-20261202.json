@@ -1,0 +1,992 @@
+{
+  "schema_version": 1,
+  "python": "3.12.7",
+  "sqlite": "3.53.3",
+  "platform": "macOS-15.6.1-arm64-arm-64bit",
+  "versions": {
+    "relf-agent": "0.1.0a8+unified.20261201.1.dagcompdiag",
+    "langgraph": "1.2.24",
+    "langgraph-checkpoint": "4.3.2",
+    "langgraph-checkpoint-sqlite": "3.1.3"
+  },
+  "inputs": {
+    "evals/compensation_comparison/__main__.py": "72835a7b33c6393e0f96d81ef971e4f5b364ae33d9cd2251eace016b52cc79c8",
+    "evals/compensation_comparison/fixture.py": "dfd49ae77f5ef2e6850fcf61de1362e5e2fe6bfbb4e418e9e877f47f88a4c75f",
+    "evals/compensation_comparison/langgraph_workflow.py": "e698557cf90f78ba89f1c3e276096e028f78e138c1a17df031a7df4589826068",
+    "evals/compensation_comparison/relf_workflow.py": "9439d667598b79ec8aa11981ecd0e66c17b97f5b1ed4406cc6f281cde93ab129",
+    "evals/recovery_comparison/fixture.py": "184ce947ac2a9f0d7cd3d2db47d840b629dc6d37decb96ce19e9fc28959ca363",
+    "evals/unknown_effect_comparison/fixture.py": "0231778a5c5af486cc2b524d31e532d9ac39e0ff50620717ce65e4e046159b74"
+  },
+  "tested_wheel": {
+    "file": "relf_agent-0.1.0a8+unified.20261201.1.dagcompdiag-py3-none-any.whl",
+    "sha256": "dc927f8e6fb696d3bd90a461ccd0501cbc14444bf10eb7c8a96dedc436728b59"
+  },
+  "passed": 30,
+  "total": 30,
+  "audit": {
+    "processes": 330,
+    "fault_exits": 18,
+    "matched_outcome_pairs": 15,
+    "case_outcomes": {
+      "normal": [
+        "succeeded",
+        [
+          "reserve",
+          "release"
+        ]
+      ],
+      "deny-release": [
+        "rejected",
+        [
+          "reserve"
+        ]
+      ],
+      "reserve-after": [
+        "succeeded",
+        [
+          "reserve",
+          "release"
+        ]
+      ],
+      "release-before": [
+        "waiting_reconciliation",
+        [
+          "reserve"
+        ]
+      ],
+      "release-after": [
+        "succeeded",
+        [
+          "reserve",
+          "release"
+        ]
+      ]
+    }
+  },
+  "results": [
+    {
+      "adapter": "langgraph",
+      "scenario": "deny-release",
+      "repeat": 1,
+      "state": "rejected",
+      "crash": null,
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "langgraph:7fd9b1cad39e10e9a342944ef048ce19ade1b1ba59c50cae36af9024707ca963",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        }
+      ],
+      "result": null,
+      "passed": true
+    },
+    {
+      "adapter": "langgraph",
+      "scenario": "normal",
+      "repeat": 1,
+      "state": "succeeded",
+      "crash": null,
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "langgraph:7fd9b1cad39e10e9a342944ef048ce19ade1b1ba59c50cae36af9024707ca963",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        },
+        {
+          "step": "release",
+          "effect_key": "langgraph:6306d7cd4b389d14ca5743682c1047372776c54f663802fd905e5eded084602a",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 2,
+            "status": "released",
+            "reservation_receipt_id": 1
+          }
+        }
+      ],
+      "result": {
+        "order": "O-102",
+        "receipt_id": 2,
+        "reservation_receipt_id": 1,
+        "status": "released"
+      },
+      "passed": true
+    },
+    {
+      "adapter": "langgraph",
+      "scenario": "release-after",
+      "repeat": 1,
+      "state": "succeeded",
+      "crash": {
+        "step": "release",
+        "writes": 2
+      },
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "langgraph:7fd9b1cad39e10e9a342944ef048ce19ade1b1ba59c50cae36af9024707ca963",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        },
+        {
+          "step": "release",
+          "effect_key": "langgraph:6306d7cd4b389d14ca5743682c1047372776c54f663802fd905e5eded084602a",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 2,
+            "status": "released",
+            "reservation_receipt_id": 1
+          }
+        }
+      ],
+      "result": {
+        "order": "O-102",
+        "receipt_id": 2,
+        "reservation_receipt_id": 1,
+        "status": "released"
+      },
+      "passed": true
+    },
+    {
+      "adapter": "langgraph",
+      "scenario": "release-before",
+      "repeat": 1,
+      "state": "waiting_reconciliation",
+      "crash": {
+        "step": "release",
+        "writes": 1
+      },
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "langgraph:7fd9b1cad39e10e9a342944ef048ce19ade1b1ba59c50cae36af9024707ca963",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        }
+      ],
+      "result": null,
+      "passed": true
+    },
+    {
+      "adapter": "langgraph",
+      "scenario": "reserve-after",
+      "repeat": 1,
+      "state": "succeeded",
+      "crash": {
+        "step": "reserve",
+        "writes": 1
+      },
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "langgraph:7fd9b1cad39e10e9a342944ef048ce19ade1b1ba59c50cae36af9024707ca963",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        },
+        {
+          "step": "release",
+          "effect_key": "langgraph:6306d7cd4b389d14ca5743682c1047372776c54f663802fd905e5eded084602a",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 2,
+            "status": "released",
+            "reservation_receipt_id": 1
+          }
+        }
+      ],
+      "result": {
+        "order": "O-102",
+        "receipt_id": 2,
+        "reservation_receipt_id": 1,
+        "status": "released"
+      },
+      "passed": true
+    },
+    {
+      "adapter": "relf",
+      "scenario": "deny-release",
+      "repeat": 1,
+      "state": "rejected",
+      "crash": null,
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "default:c508caaf83b9452387ee19f6f03bb2ae:5a8905a418894aada8b203c9ead9beaf",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        }
+      ],
+      "result": null,
+      "passed": true
+    },
+    {
+      "adapter": "relf",
+      "scenario": "normal",
+      "repeat": 1,
+      "state": "succeeded",
+      "crash": null,
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "default:b6575a810ad64e1f893868fd2dbbd516:bb641256505d425b919ca611e49cb253",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        },
+        {
+          "step": "release",
+          "effect_key": "default:57346d1ec25340e78c714f8e5a5aedd1:6f9c7e95aadc42f0a23be7bb72180cb4",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 2,
+            "status": "released",
+            "reservation_receipt_id": 1
+          }
+        }
+      ],
+      "result": {
+        "order": "O-102",
+        "receipt_id": 2,
+        "reservation_receipt_id": 1,
+        "status": "released"
+      },
+      "passed": true
+    },
+    {
+      "adapter": "relf",
+      "scenario": "release-after",
+      "repeat": 1,
+      "state": "succeeded",
+      "crash": {
+        "step": "release",
+        "writes": 2
+      },
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "default:14e2e814c219423284ccea0d374a0387:01dc599ce6c343cc8eb5e184ca427f49",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        },
+        {
+          "step": "release",
+          "effect_key": "default:aa54b7dd67644e68b83f1c20f1e5d204:bc6395eba3a643cd9d2c5272a2361fd2",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 2,
+            "status": "released",
+            "reservation_receipt_id": 1
+          }
+        }
+      ],
+      "result": {
+        "order": "O-102",
+        "receipt_id": 2,
+        "reservation_receipt_id": 1,
+        "status": "released"
+      },
+      "passed": true
+    },
+    {
+      "adapter": "relf",
+      "scenario": "release-before",
+      "repeat": 1,
+      "state": "waiting_reconciliation",
+      "crash": {
+        "step": "release",
+        "writes": 1
+      },
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "default:91afd31776174866b8349d84c802e99c:ca013c3ab9c84283a2bf490a5a834bb1",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        }
+      ],
+      "result": null,
+      "passed": true
+    },
+    {
+      "adapter": "relf",
+      "scenario": "reserve-after",
+      "repeat": 1,
+      "state": "succeeded",
+      "crash": {
+        "step": "reserve",
+        "writes": 1
+      },
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "default:d56e40bae92c4dc7b965de1b0094fc68:c3e8a51a881a4f9aa397228f136006d0",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        },
+        {
+          "step": "release",
+          "effect_key": "default:472eb1b3be6248af8d72fc122320cd9b:f89dc3bd0c174e8a8824c95a2786b6ba",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 2,
+            "status": "released",
+            "reservation_receipt_id": 1
+          }
+        }
+      ],
+      "result": {
+        "order": "O-102",
+        "receipt_id": 2,
+        "reservation_receipt_id": 1,
+        "status": "released"
+      },
+      "passed": true
+    },
+    {
+      "adapter": "langgraph",
+      "scenario": "deny-release",
+      "repeat": 2,
+      "state": "rejected",
+      "crash": null,
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "langgraph:7fd9b1cad39e10e9a342944ef048ce19ade1b1ba59c50cae36af9024707ca963",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        }
+      ],
+      "result": null,
+      "passed": true
+    },
+    {
+      "adapter": "langgraph",
+      "scenario": "normal",
+      "repeat": 2,
+      "state": "succeeded",
+      "crash": null,
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "langgraph:7fd9b1cad39e10e9a342944ef048ce19ade1b1ba59c50cae36af9024707ca963",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        },
+        {
+          "step": "release",
+          "effect_key": "langgraph:6306d7cd4b389d14ca5743682c1047372776c54f663802fd905e5eded084602a",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 2,
+            "status": "released",
+            "reservation_receipt_id": 1
+          }
+        }
+      ],
+      "result": {
+        "order": "O-102",
+        "receipt_id": 2,
+        "reservation_receipt_id": 1,
+        "status": "released"
+      },
+      "passed": true
+    },
+    {
+      "adapter": "langgraph",
+      "scenario": "release-after",
+      "repeat": 2,
+      "state": "succeeded",
+      "crash": {
+        "step": "release",
+        "writes": 2
+      },
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "langgraph:7fd9b1cad39e10e9a342944ef048ce19ade1b1ba59c50cae36af9024707ca963",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        },
+        {
+          "step": "release",
+          "effect_key": "langgraph:6306d7cd4b389d14ca5743682c1047372776c54f663802fd905e5eded084602a",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 2,
+            "status": "released",
+            "reservation_receipt_id": 1
+          }
+        }
+      ],
+      "result": {
+        "order": "O-102",
+        "receipt_id": 2,
+        "reservation_receipt_id": 1,
+        "status": "released"
+      },
+      "passed": true
+    },
+    {
+      "adapter": "langgraph",
+      "scenario": "release-before",
+      "repeat": 2,
+      "state": "waiting_reconciliation",
+      "crash": {
+        "step": "release",
+        "writes": 1
+      },
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "langgraph:7fd9b1cad39e10e9a342944ef048ce19ade1b1ba59c50cae36af9024707ca963",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        }
+      ],
+      "result": null,
+      "passed": true
+    },
+    {
+      "adapter": "langgraph",
+      "scenario": "reserve-after",
+      "repeat": 2,
+      "state": "succeeded",
+      "crash": {
+        "step": "reserve",
+        "writes": 1
+      },
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "langgraph:7fd9b1cad39e10e9a342944ef048ce19ade1b1ba59c50cae36af9024707ca963",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        },
+        {
+          "step": "release",
+          "effect_key": "langgraph:6306d7cd4b389d14ca5743682c1047372776c54f663802fd905e5eded084602a",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 2,
+            "status": "released",
+            "reservation_receipt_id": 1
+          }
+        }
+      ],
+      "result": {
+        "order": "O-102",
+        "receipt_id": 2,
+        "reservation_receipt_id": 1,
+        "status": "released"
+      },
+      "passed": true
+    },
+    {
+      "adapter": "relf",
+      "scenario": "deny-release",
+      "repeat": 2,
+      "state": "rejected",
+      "crash": null,
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "default:0a7bb8d2dc8542069151e6548d57dcb3:5dfab9f3ecd14b2b8394f992d1a74baa",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        }
+      ],
+      "result": null,
+      "passed": true
+    },
+    {
+      "adapter": "relf",
+      "scenario": "normal",
+      "repeat": 2,
+      "state": "succeeded",
+      "crash": null,
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "default:5949f0ecf2f149efad069cbbe7849079:292bb66c7bb142d190b3c859237f2e8e",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        },
+        {
+          "step": "release",
+          "effect_key": "default:76f1830ccc7749bdb90ad77de38994f6:a4a31c16e756454e868c027257531051",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 2,
+            "status": "released",
+            "reservation_receipt_id": 1
+          }
+        }
+      ],
+      "result": {
+        "order": "O-102",
+        "receipt_id": 2,
+        "reservation_receipt_id": 1,
+        "status": "released"
+      },
+      "passed": true
+    },
+    {
+      "adapter": "relf",
+      "scenario": "release-after",
+      "repeat": 2,
+      "state": "succeeded",
+      "crash": {
+        "step": "release",
+        "writes": 2
+      },
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "default:95447ee6419f4523852287fc3e9dbe7b:85d4dc6dcfeb404ea03434dc4053f4d2",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        },
+        {
+          "step": "release",
+          "effect_key": "default:16f7334f85aa4cff9b961ee84531afaf:4ac41e74a6a4450d8a57d20d640dcbe1",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 2,
+            "status": "released",
+            "reservation_receipt_id": 1
+          }
+        }
+      ],
+      "result": {
+        "order": "O-102",
+        "receipt_id": 2,
+        "reservation_receipt_id": 1,
+        "status": "released"
+      },
+      "passed": true
+    },
+    {
+      "adapter": "relf",
+      "scenario": "release-before",
+      "repeat": 2,
+      "state": "waiting_reconciliation",
+      "crash": {
+        "step": "release",
+        "writes": 1
+      },
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "default:ed2dd389f05b441ebf4f89b676d644ef:8ae26b421139471faf8e8865e91ee494",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        }
+      ],
+      "result": null,
+      "passed": true
+    },
+    {
+      "adapter": "relf",
+      "scenario": "reserve-after",
+      "repeat": 2,
+      "state": "succeeded",
+      "crash": {
+        "step": "reserve",
+        "writes": 1
+      },
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "default:bf4696d3fe7a46ca8c6278ff3e80acba:07a39a52b5974d639e7f95555e51e93d",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        },
+        {
+          "step": "release",
+          "effect_key": "default:4c917288b4664163b697a82058ac9577:8df0fc7600064288922c19eef9e5e912",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 2,
+            "status": "released",
+            "reservation_receipt_id": 1
+          }
+        }
+      ],
+      "result": {
+        "order": "O-102",
+        "receipt_id": 2,
+        "reservation_receipt_id": 1,
+        "status": "released"
+      },
+      "passed": true
+    },
+    {
+      "adapter": "langgraph",
+      "scenario": "deny-release",
+      "repeat": 3,
+      "state": "rejected",
+      "crash": null,
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "langgraph:7fd9b1cad39e10e9a342944ef048ce19ade1b1ba59c50cae36af9024707ca963",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        }
+      ],
+      "result": null,
+      "passed": true
+    },
+    {
+      "adapter": "langgraph",
+      "scenario": "normal",
+      "repeat": 3,
+      "state": "succeeded",
+      "crash": null,
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "langgraph:7fd9b1cad39e10e9a342944ef048ce19ade1b1ba59c50cae36af9024707ca963",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        },
+        {
+          "step": "release",
+          "effect_key": "langgraph:6306d7cd4b389d14ca5743682c1047372776c54f663802fd905e5eded084602a",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 2,
+            "status": "released",
+            "reservation_receipt_id": 1
+          }
+        }
+      ],
+      "result": {
+        "order": "O-102",
+        "receipt_id": 2,
+        "reservation_receipt_id": 1,
+        "status": "released"
+      },
+      "passed": true
+    },
+    {
+      "adapter": "langgraph",
+      "scenario": "release-after",
+      "repeat": 3,
+      "state": "succeeded",
+      "crash": {
+        "step": "release",
+        "writes": 2
+      },
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "langgraph:7fd9b1cad39e10e9a342944ef048ce19ade1b1ba59c50cae36af9024707ca963",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        },
+        {
+          "step": "release",
+          "effect_key": "langgraph:6306d7cd4b389d14ca5743682c1047372776c54f663802fd905e5eded084602a",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 2,
+            "status": "released",
+            "reservation_receipt_id": 1
+          }
+        }
+      ],
+      "result": {
+        "order": "O-102",
+        "receipt_id": 2,
+        "reservation_receipt_id": 1,
+        "status": "released"
+      },
+      "passed": true
+    },
+    {
+      "adapter": "langgraph",
+      "scenario": "release-before",
+      "repeat": 3,
+      "state": "waiting_reconciliation",
+      "crash": {
+        "step": "release",
+        "writes": 1
+      },
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "langgraph:7fd9b1cad39e10e9a342944ef048ce19ade1b1ba59c50cae36af9024707ca963",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        }
+      ],
+      "result": null,
+      "passed": true
+    },
+    {
+      "adapter": "langgraph",
+      "scenario": "reserve-after",
+      "repeat": 3,
+      "state": "succeeded",
+      "crash": {
+        "step": "reserve",
+        "writes": 1
+      },
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "langgraph:7fd9b1cad39e10e9a342944ef048ce19ade1b1ba59c50cae36af9024707ca963",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        },
+        {
+          "step": "release",
+          "effect_key": "langgraph:6306d7cd4b389d14ca5743682c1047372776c54f663802fd905e5eded084602a",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 2,
+            "status": "released",
+            "reservation_receipt_id": 1
+          }
+        }
+      ],
+      "result": {
+        "order": "O-102",
+        "receipt_id": 2,
+        "reservation_receipt_id": 1,
+        "status": "released"
+      },
+      "passed": true
+    },
+    {
+      "adapter": "relf",
+      "scenario": "deny-release",
+      "repeat": 3,
+      "state": "rejected",
+      "crash": null,
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "default:8346fefd19fc46c5aed18faef75b4a34:98872b8667864e17bc5065ca6039b5ac",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        }
+      ],
+      "result": null,
+      "passed": true
+    },
+    {
+      "adapter": "relf",
+      "scenario": "normal",
+      "repeat": 3,
+      "state": "succeeded",
+      "crash": null,
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "default:d1cfc9edda7647fea75b113ece1e3a9e:8266a63fa01e4bc58661213284aa5519",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        },
+        {
+          "step": "release",
+          "effect_key": "default:79af1ca0d2314c0bbd0ae9eeb696003d:34ac0214ca4a4794ba649c556bb62f79",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 2,
+            "status": "released",
+            "reservation_receipt_id": 1
+          }
+        }
+      ],
+      "result": {
+        "order": "O-102",
+        "receipt_id": 2,
+        "reservation_receipt_id": 1,
+        "status": "released"
+      },
+      "passed": true
+    },
+    {
+      "adapter": "relf",
+      "scenario": "release-after",
+      "repeat": 3,
+      "state": "succeeded",
+      "crash": {
+        "step": "release",
+        "writes": 2
+      },
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "default:ec64d2195ad3484eacc1a27160604ac5:41c855d8f62743d2a0ce8301fd10c9e6",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        },
+        {
+          "step": "release",
+          "effect_key": "default:e9e13bcbeaad4eafad66c1c063cc554f:a4fb330db5594710b0849f0fa51b7158",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 2,
+            "status": "released",
+            "reservation_receipt_id": 1
+          }
+        }
+      ],
+      "result": {
+        "order": "O-102",
+        "receipt_id": 2,
+        "reservation_receipt_id": 1,
+        "status": "released"
+      },
+      "passed": true
+    },
+    {
+      "adapter": "relf",
+      "scenario": "release-before",
+      "repeat": 3,
+      "state": "waiting_reconciliation",
+      "crash": {
+        "step": "release",
+        "writes": 1
+      },
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "default:bde8aa7b85e64d3bb22fd8a80c2fdabf:6d6b59e6a964483297082f1ec76901d2",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        }
+      ],
+      "result": null,
+      "passed": true
+    },
+    {
+      "adapter": "relf",
+      "scenario": "reserve-after",
+      "repeat": 3,
+      "state": "succeeded",
+      "crash": {
+        "step": "reserve",
+        "writes": 1
+      },
+      "ledger": [
+        {
+          "step": "reserve",
+          "effect_key": "default:7dc235c4c9f4483b99769875e1bc4dfa:e4bdf114f03f479db9c05dd0964ec9a2",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 1,
+            "status": "reserved"
+          }
+        },
+        {
+          "step": "release",
+          "effect_key": "default:aa678bcdbdeb48958086eeb94e1e8fc0:e57e2a7c5a6a42a5a3e2d35c7634cdf7",
+          "result": {
+            "order": "O-102",
+            "receipt_id": 2,
+            "status": "released",
+            "reservation_receipt_id": 1
+          }
+        }
+      ],
+      "result": {
+        "order": "O-102",
+        "receipt_id": 2,
+        "reservation_receipt_id": 1,
+        "status": "released"
+      },
+      "passed": true
+    }
+  ]
+}

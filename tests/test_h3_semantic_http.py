@@ -15,7 +15,7 @@ from relf_agent import (
     RuntimeBuilder,
     recommended_profile,
 )
-from relf_agent.errors import ValidationError
+from relf_agent.errors import DefinitionMismatch, ValidationError
 from relf_agent.types import canonical
 
 
@@ -148,5 +148,75 @@ def test_semantic_combination_indexes_synonyms_routes_evidence_and_rejects_stale
         finally:
             await runtime.aclose()
         assert len(requests) >= 3
+
+    asyncio.run(run())
+
+
+def test_recommended_fusion_reopens_original_run_without_another_embedding(
+    tmp_path, synonym_endpoint
+):
+    endpoint, requests = synonym_endpoint
+    embedding = {
+        "type": "openai",
+        "config": {"model": "fixture", "dimensions": 2, "base_url": endpoint, "anonymous": True},
+    }
+    profile = recommended_profile(
+        "semantic-knowledge",
+        knowledge_namespace="manuals",
+        embedding=embedding,
+        fusion={"rank_constant": 1, "weights": {"vector": 2}},
+    )
+    default = recommended_profile(
+        "semantic-knowledge", knowledge_namespace="manuals", embedding=embedding
+    )
+    builder = RuntimeBuilder(base_dir=tmp_path)
+    path = tmp_path / "runs.sqlite"
+    spec = AgentSpec("answer", "Use the manual")
+
+    async def run():
+        runtime = await builder.abuild(profile, path)
+        try:
+            hybrid = runtime.knowledge.retriever
+            assert hybrid.fusion.identity["rank_constant"] == 1
+            assert hybrid.fusion.identity["weights"] == {"vector": 2}
+            hybrid.store.put(
+                runtime.scope,
+                "manuals",
+                Document("vehicle", "automobile safety manual"),
+                expected_version=0,
+            )
+            await hybrid.retrievers["vector"].index_document(runtime.scope, "manuals", "vehicle")
+            handle = runtime.submit(spec, "car", command_id="original")
+            accepted = runtime.status(handle.run_id)
+        finally:
+            await runtime.aclose()
+        assert len(requests) == 1
+
+        runtime = await builder.abuild(default, path)
+        try:
+            with pytest.raises(DefinitionMismatch):
+                await runtime.drive(handle.run_id)
+            assert runtime.status(handle.run_id) == accepted
+            assert len(requests) == 1
+        finally:
+            await runtime.aclose()
+
+        runtime = await builder.abuild(profile, path)
+        try:
+            assert runtime.submit(spec, "car", command_id="original") == handle
+            snapshot = await runtime.drive(handle.run_id)
+            assert snapshot.state == "succeeded"
+        finally:
+            await runtime.aclose()
+        request_count = len(requests)
+        assert request_count == 2
+
+        runtime = await builder.abuild(profile, path)
+        try:
+            assert runtime.submit(spec, "car", command_id="original") == handle
+            assert await runtime.drive(handle.run_id) == snapshot
+            assert len(requests) == request_count
+        finally:
+            await runtime.aclose()
 
     asyncio.run(run())

@@ -8,7 +8,8 @@ from .errors import DefinitionMismatch, RalfError, ValidationError
 from .orchestration_types import ChildCall, TeamRequest, TeamSelection
 from .planning import CompleteVerifier, PlanningRequest, PlanProposal, RulePlanner, Verification
 from .teams import RouterTeam, SequentialTeam, SupervisorTeam
-from .types import AgentSpec, canonical, digest
+from .types import AgentSpec, canonical, digest, submission_request
+from .workflow_join import alternative_sources
 
 TERMINAL = {"succeeded", "failed", "cancelled"}
 
@@ -99,11 +100,11 @@ class OrchestrationRuntime:
             if agent is not None:
                 if not isinstance(agent, AgentSpec) or agent.tools:
                     raise ValidationError("The planner child must be a fixed tool-free AgentSpec")
-                steps.append(asdict(agent))
+                steps.append(agent.to_dict())
             identities = {
                 "planner": engine._component_identity(planner, ("plan",), False, "Planner"),
                 "verifier": engine._component_identity(verifier, ("verify",), True, "Verifier"),
-                "planning_agent": None if agent is None else asdict(agent),
+                "planning_agent": None if agent is None else agent.to_dict(),
             }
         nested = {
             name: value
@@ -136,6 +137,29 @@ class OrchestrationRuntime:
 
             for view in all_step_manifests(release):
                 result["tools"].update(view["tools"])
+        if mode == "team":
+            from .teams import ReducerTeam
+            from .workflow_state_reducer import validate_team_reducer_members
+
+            if identities["strategy"] == ReducerTeam.identity:
+                ReducerTeam.validate_definition(definition)
+            if definition.get("state_reducer_members"):
+                validate_team_reducer_members(definition, result["tools"])
+        if mode == "dynamic":
+            from .record_stream import PARTITIONED_KIND, POLICY_KIND, validate_policy_pair
+
+            partition_stream = identities["planner"].get("kind") == PARTITIONED_KIND and all(
+                release.get("orchestration", {}).get(role, {}).get("kind") == POLICY_KIND
+                for release in releases.values()
+                for role in ("planner", "verifier")
+            )
+            validate_policy_pair(
+                identities["planner"],
+                identities["verifier"],
+                definition,
+                result["tools"],
+                partition_stream=partition_stream,
+            )
         if definition.get("completion_policy") is not None:
             from .local_parent_completion import registration
 
@@ -186,7 +210,18 @@ class OrchestrationRuntime:
         }
 
     def accept(
-        self, run_id, definition, input, budget, session_id, parent_call=None, *, deadline_at=None
+        self,
+        run_id,
+        definition,
+        input,
+        budget,
+        session_id,
+        parent_call=None,
+        *,
+        deadline_at=None,
+        expected_release_digest=None,
+        vision_images=None,
+        graph_fork=None,
     ):
         from .spec_codec import agent_steps
 
@@ -197,12 +232,26 @@ class OrchestrationRuntime:
             if "binding_definition" in definition
             else self.manifest(definition)
         )
+        if vision_images is not None:
+            from .vision import MEMBER_VISION_PROTOCOLS
+
+            protocol = MEMBER_VISION_PROTOCOLS.get(definition["kind"])
+            if protocol is None or not definition.get("image_members") or parent_call is not None:
+                raise ValidationError("Image orchestration requires a root Run with image_members")
+            manifest[protocol] = 1
+        sequence_selected = graph_fork is None or graph_fork.parallel_reads_selected
         if parent_call is not None:
             parent = engine._authorized(parent_call["parent_id"])
             if parent.get("orchestration") is None or parent["state"] in TERMINAL | {"cancelling"}:
                 raise ValidationError("Nested calls require an active orchestration parent")
             engine._check_parent_limits(parent, parent_call, manifest)
             manifest["parent_call"] = copy.deepcopy(parent_call)
+            from .local_parallel_reads import SEQUENCE_PROTOCOL
+
+            sequence_selected = SEQUENCE_PROTOCOL in parent["manifest"]
+        from .local_parallel_reads import publish_sequence
+
+        publish_sequence(engine, manifest, definition, selected=sequence_selected)
         execution_definition = {**definition, "steps": agent_steps(definition)}
         from .managed_memory import admit_stages
 
@@ -216,6 +265,9 @@ class OrchestrationRuntime:
         from .local_delegated_coding import activate
 
         activate(engine, manifest, definition, parent_call)
+        release_digest = digest({"definition": execution_definition, "manifest": manifest})
+        if expected_release_digest is not None and release_digest != expected_release_digest:
+            raise DefinitionMismatch("Record stream continuation requires its original Release")
         from .session_resources import admit_sessions
 
         session_claim_data = admit_sessions(engine, manifest, [session])
@@ -226,8 +278,9 @@ class OrchestrationRuntime:
             "state": "queued",
             "definition": execution_definition,
             "manifest": manifest,
-            "release_digest": digest({"definition": execution_definition, "manifest": manifest}),
+            "release_digest": release_digest,
             "input": input,
+            **({"vision_images": vision_images} if vision_images is not None else {}),
             "result": None,
             "error": None,
             "node": 0,
@@ -253,9 +306,15 @@ class OrchestrationRuntime:
         from .local_admission import accept as accept_admission
 
         accept_admission(engine, data)
-        engine.store.insert_run(data)
+        if graph_fork is not None:
+            from .local_dag_fork import adopt
+
+            adopt(data, graph_fork)
+        engine._insert_run(data)
         engine.store.create_budget(run_id, budget)
         engine.store.emit(run_id, "run_submitted", {"release_digest": data["release_digest"]})
+        if graph_fork is not None:
+            engine.store.emit(run_id, "graph_fork_adopted", data["orchestration"]["fork"])
         return {"state_revision": 0}
 
     def _key(self, run, call, *, planning=False, verification=False):
@@ -308,14 +367,18 @@ class OrchestrationRuntime:
         if planning and call.member == "@planner":
             planner = self.component(self.planners, definition["planner"])
             agent = getattr(planner, "agent", None)
-            member = None if agent is None else asdict(agent)
+            member = None if agent is None else agent.to_dict()
         if verification:
             from .local_parent_completion import selected
 
             completion_policy = selected(engine, definition)
-            if completion_policy.model_stage is None:
-                raise ValidationError("No model verifier Agent is declared")
-            member = completion_policy.model_stage.agent
+            if completion_policy.managed_stage is None:
+                raise ValidationError("No managed verifier is declared")
+            member = (
+                completion_policy.executor_stage.workflow
+                if completion_policy.executor_stage is not None
+                else completion_policy.model_stage.agent
+            )
         if member is None:
             raise ValidationError("Delegation must name a registered member")
         self._check_depth(run)
@@ -324,7 +387,7 @@ class OrchestrationRuntime:
         ) >= definition["max_concurrency"]:
             raise ValidationError("Pending children occupy the managed planning capacity")
         limit = (
-            len(definition["members"]) + (1 if verification else 0)
+            definition.get("max_steps", len(definition["members"])) + (1 if verification else 0)
             if definition["kind"] == "team"
             else definition["max_steps"]
         )
@@ -346,7 +409,10 @@ class OrchestrationRuntime:
             else member_spec(definition, call.member)
         )
         child_session = (
-            None if has_disabled_session(child_spec) else f"{run['session_id']}:child:{key}"
+            None
+            if (verification and completion_policy.executor_stage is not None)
+            or has_disabled_session(child_spec)
+            else f"{run['session_id']}:child:{key}"
         )
         from .agent_limits import has_agent_limits
 
@@ -354,15 +420,30 @@ class OrchestrationRuntime:
         if has_agent_limits(run["manifest"]):
             parent_binding["limits_member"] = call.member
 
-        handle = engine.submit(
-            child_spec,
-            call.input,
-            command_id=f"child-submit:{run_id}:{key}",
-            budget=allowance,
-            session_id=child_session,
-            _parent_call=parent_binding,
-        )
+        command_id = f"child-submit:{run_id}:{key}"
+        if "vision_images" in run and call.member in definition.get("image_members", ()):
+            payload = submission_request(
+                child_spec, call.input, budget=allowance, session_id=child_session
+            )
+            payload["vision_images"] = run["vision_images"]
+            handle = engine._submit_payload(payload, command_id, parent_binding)
+        else:
+            handle = engine.submit(
+                child_spec,
+                call.input,
+                command_id=command_id,
+                budget=allowance,
+                session_id=child_session,
+                _parent_call=parent_binding,
+            )
         child = engine._authorized(handle.run_id)
+        if verification and completion_policy.executor_stage is not None:
+            from .local_parent_completion import check_executor_child
+
+            release = run["manifest"]["orchestration"]["parent_completion"][
+                "effective_executor_release"
+            ]
+            check_executor_child(child, release)
         child.update(parent_id=run_id, call_id=key)
         engine._commit(child, "child_linked", {"parent_id": run_id, "call_id": key})
         record = {
@@ -405,6 +486,15 @@ class OrchestrationRuntime:
             run = engine._authorized(run_id)
             state = run["orchestration"]
             before = canonical(state)
+            dag = state.get("dag")
+            alternative_calls = (
+                {
+                    dag["nodes"][name].get("call_id")
+                    for name in alternative_sources(dag["plan"]["nodes"])
+                }
+                if dag and dag["plan"]["schema_version"] in (5, 6)
+                else ()
+            )
             for call in state["children"]:
                 child = engine._authorized(call["run_id"])
                 if child.get("parent_id") != run_id or child.get("call_id") != call["id"]:
@@ -417,6 +507,8 @@ class OrchestrationRuntime:
                     child["state"] == "succeeded"
                     and not call["planning"]
                     and call.get("role") != "verifier"
+                    and call["id"] not in alternative_calls
+                    and not call.get("node_output_rejected")
                 ):
                     state["results"][call["id"]] = copy.deepcopy(child["result"])
                 if child["state"] not in TERMINAL or call["settled"]:
@@ -450,21 +542,20 @@ class OrchestrationRuntime:
 
     def _validate_calls(self, run, calls):
         names, ids = set(), set()
+        definition, children = run["definition"], run["orchestration"]["children"]
         for value in calls:
             call = ChildCall(**value)
-            if call.member not in run["definition"]["members"] or call.id in ids:
+            if call.member not in definition["members"] or call.id in ids:
                 raise ValidationError("Plan calls must be unique and within the member allowlist")
-            if run["definition"]["kind"] == "team":
-                old = run["orchestration"]["children"]
-                if call.member in names or any(c["member"] == call.member for c in old):
+            if definition["kind"] == "team":
+                if "max_steps" in definition:
+                    if any(c["id"] == call.id for c in children):
+                        raise ValidationError("Completed Team child cannot be dispatched again")
+                elif call.member in names or any(c["member"] == call.member for c in children):
                     raise ValidationError("A team member cannot be delegated twice")
             names.add(call.member)
             ids.add(call.id)
-        remaining = (
-            len(run["definition"]["members"])
-            if run["definition"]["kind"] == "team"
-            else run["definition"]["max_steps"]
-        ) - len(run["orchestration"]["children"])
+        remaining = definition.get("max_steps", len(definition["members"])) - len(children)
         if len(calls) > remaining:
             raise ValidationError("The proposal exceeds the remaining child step limit")
 
@@ -568,6 +659,8 @@ class OrchestrationRuntime:
             self.engine._commit(run, "run_succeeded")
 
     async def _team(self, run_id):
+        from .team_state import bind_call, project, recent_turns
+
         engine = self.engine
         run = engine._authorized(run_id)
         if run["orchestration"]["stage"] == "verify":
@@ -576,28 +669,69 @@ class OrchestrationRuntime:
             c["state"] not in TERMINAL for c in run["orchestration"]["children"]
         ):
             return await self._queue(run_id)
+        definition = run["definition"]
+        state_snapshot = None
+        if "state" in definition:
+            run = self.observe(run_id)
+        children = run["orchestration"]["children"]
+        if any(c["state"] in {"failed", "cancelled"} for c in children):
+            raise ChildRunFailed("A Team child did not succeed")
+        if "state" in definition and any(not c["settled"] for c in children):
+            return False
         strategy = self.component(self.teams, run["definition"]["strategy"])
-        results = {
-            c["member"]: run["orchestration"]["results"][c["id"]]
-            for c in run["orchestration"]["children"]
-            if c["state"] == "succeeded" and c.get("role") != "verifier"
-        }
+        completed = [
+            c for c in children if c["state"] == "succeeded" and c.get("role") != "verifier"
+        ]
+        outputs = ((c["member"], run["orchestration"]["results"][c["id"]]) for c in completed)
+        if "state" in definition:
+            state_snapshot, results = project(definition, outputs)
+        else:
+            results = dict(outputs)
+        turns = None
+        if "turn_history" in definition:
+            turns = recent_turns(
+                definition,
+                [
+                    (c["id"], c["member"], run["orchestration"]["results"][c["id"]])
+                    for c in completed
+                ],
+            )
         request = TeamRequest(
             run["input"],
             run["definition"]["member_order"],
             results,
             run["definition"]["strategy_config"],
+            completed_calls=[{"id": c["id"], "member": c["member"]} for c in completed]
+            if "max_steps" in run["definition"]
+            else None,
+            state=state_snapshot,
+            turns=turns,
+            max_steps=definition.get("max_steps"),
         )
         selection = engine._component_result(strategy.select(request), TeamSelection, "Team.select")
         if engine._checkpoint_deadline(run_id):
             return True
         engine._check_release(engine._authorized(run_id))
         if selection.done:
-            return await self._complete(run_id, selection.result)
-        self._validate_calls(run, selection.calls)
+            result = selection.result
+            if state_snapshot is not None:
+                result = {"result": result, "state": state_snapshot}
+            return await self._complete(run_id, result)
+        calls = selection.calls
+        self._validate_calls(run, calls)
+        if state_snapshot is not None:
+            receipts = None
+            if definition.get("state_reducer_members"):
+                receipts = {
+                    c["id"]: (c["member"], run["orchestration"]["results"][c["id"]])
+                    for c in completed
+                }
+            calls = [
+                bind_call(definition, call, state_snapshot, receipts=receipts) for call in calls
+            ]
         with engine.store.transaction():
             latest = engine._authorized(run_id)
-            latest["orchestration"]["queue"] = selection.calls
+            latest["orchestration"]["queue"] = calls
             engine._commit(latest, "team_selection_adopted")
         return True
 
@@ -614,7 +748,7 @@ class OrchestrationRuntime:
         return PlanningRequest(
             run["input"],
             run["definition"]["member_order"],
-            results,
+            [*state.get("fork_results", []), *results],
             state["revision"],
             **({"clarifications": clarifications} if clarifications else {}),
             **(
@@ -632,6 +766,11 @@ class OrchestrationRuntime:
                         "max_concurrency": run["definition"]["max_concurrency"],
                         "child_budget": run["definition"]["child_budget"],
                         "parent_budget": self.engine.store.budget(run["id"]),
+                        **(
+                            {"graph_state": run["definition"]["state"]}
+                            if "state" in run["definition"]
+                            else {}
+                        ),
                     },
                 }
                 if run["definition"].get("plan_mode") == "dag"

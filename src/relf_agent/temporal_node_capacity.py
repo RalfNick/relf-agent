@@ -1,27 +1,39 @@
-"""Bounded capacity admission in the original node Action/Workflow History."""
+"""Bounded capacity admission in the original Tool Action/Workflow History."""
 
 import copy
 import math
 
 from .errors import DefinitionMismatch, RalfError
 from .temporal_node_capacity_owner import NODE_OWNER_KIND
-from .types import digest
+from .types import RUN_TERMINAL_STATES, digest
 
 MAX_DEFERRALS = 64
 WAIT_CODE = "node_capacity_wait"
+PARALLEL_PROTOCOL = "parallel_read_capacity_protocol"
 
 
-def selected(manifest):
+def _has_capacity_owner(manifest):
     owner = manifest.get("tool_execution_protocol", {}).get("owner", {})
     return (
-        manifest.get("workflow_node_protocol") == 1
-        and owner.get("kind") == NODE_OWNER_KIND
+        owner.get("kind") == NODE_OWNER_KIND
         and owner.get("behavior_version") == "workflow-node-capacity-1"
     )
 
 
+def selected(manifest):
+    return manifest.get("workflow_node_protocol") == 1 and _has_capacity_owner(manifest)
+
+
+def parallel_selected(manifest):
+    version = manifest.get(PARALLEL_PROTOCOL)
+    return type(version) is int and version == 1 and _has_capacity_owner(manifest)
+
+
 def owns(state):
-    return selected(state.manifest) and state.request["definition"]["kind"] == "executor"
+    kind = state.request["definition"]["kind"]
+    return (kind == "executor" and selected(state.manifest)) or (
+        kind in {"agent", "sequence"} and parallel_selected(state.manifest)
+    )
 
 
 def envelope(state, action, request):
@@ -74,10 +86,20 @@ def begin_window(state, action, *, now, total_seconds):
 
 def waiting(state):
     if owns(state):
+        candidates = state.actions
+        if (
+            parallel_selected(state.manifest)
+            and state.request["definition"]["kind"] != "executor"
+            and state.state not in RUN_TERMINAL_STATES
+        ):
+            # Do not retry a later transport while the preceding tool outcome is unresolved.
+            from .temporal_parallel_reads import pending_tools
+
+            candidates = [next(pending_tools(state), {})]
         return next(
             (
                 a
-                for a in state.actions
+                for a in candidates
                 if a.get("node_capacity", {}).get("phase") == "waiting"
                 and a["status"] == "executing"
                 and not state.tool_executions[a["id"]].get("owns_remote_uncertainty")

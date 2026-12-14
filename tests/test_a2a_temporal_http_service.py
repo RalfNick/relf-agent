@@ -7,7 +7,7 @@ import signal
 import socket
 import sys
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
 
@@ -103,9 +103,48 @@ async def wait_task(client, run_id, expected):
             await asyncio.sleep(0.05)
 
 
-@pytest.mark.parametrize("mode", ["approval", "unknown-write", "cancel"])
+async def native_task(port, method, params, *, rest=False):
+    async with httpx.AsyncClient(
+        headers={"Authorization": "Bearer owner", "A2A-Version": "1.0"}, trust_env=False
+    ) as client:
+        if rest:
+            origin = f"http://127.0.0.1:{port}/a2a"
+            if method in {"GetTask", "ListTasks"}:
+                fields = dict(params)
+                target = fields.pop("id", None)
+                url = origin + ("/tasks" if target is None else f"/tasks/{target}")
+                response = await client.get(url, params=fields)
+                response.raise_for_status()
+                return response.json()
+            path = (
+                "/message:stream"
+                if method == "SendStreamingMessage"
+                else f"/tasks/{params['id']}:subscribe"
+            )
+            async with client.stream("POST", origin + path, json=params) as response:
+                assert response.headers["content-type"].startswith("text/event-stream")
+                frame = json.loads((await anext(response.aiter_lines())).removeprefix("data: "))
+                return frame["task"]
+        request = {"jsonrpc": "2.0", "id": "native", "method": method, "params": params}
+        url = f"http://127.0.0.1:{port}/rpc"
+        if method in {"GetTask", "ListTasks"}:
+            result = (await client.post(url, json=request)).json()
+            assert result["id"] == "native"
+            return result["result"]
+        async with client.stream("POST", url, json=request) as response:
+            assert response.headers["content-type"].startswith("text/event-stream")
+            frame = json.loads((await anext(response.aiter_lines())).removeprefix("data: "))
+            assert frame["id"] == "native"
+            return frame["result"]["task"]
+
+
+@pytest.mark.parametrize(
+    "mode", ["approval", "unknown-write", "cancel", "task-stream", "native-a2a", "native-rest"]
+)
 def test_actual_http_restart_recovers_original_temporal_pg_control_and_event_cursor(tmp_path, mode):
     uncertain, cancelled = mode == "unknown-write", mode == "cancel"
+    rest = mode == "native-rest"
+    native = rest or mode == "native-a2a"
 
     async def run():
         from psycopg import AsyncConnection, sql
@@ -162,6 +201,9 @@ def test_actual_http_restart_recovers_original_temporal_pg_control_and_event_cur
                             "namespace": system.namespace["name"],
                             "queue": system.queue,
                             "release": system.runtime.orchestration_release,
+                            "task_streaming": mode == "task-stream" or native,
+                            "native_a2a": native,
+                            "rest_a2a": rest,
                         }
                     )
                 )
@@ -169,7 +211,28 @@ def test_actual_http_restart_recovers_original_temporal_pg_control_and_event_cur
                 system.targets.add(run_id)
                 async with system.worker():
                     async with http_host(tmp_path) as (client, first, port):
-                        task = await client.send_message("original", "change")
+                        if native:
+                            empty = await native_task(port, "ListTasks", {}, rest=rest)
+                            assert empty["tasks"] == [] and empty["totalSize"] == 0
+                            task = await native_task(
+                                port,
+                                "SendStreamingMessage",
+                                {
+                                    "message": {
+                                        "messageId": "original",
+                                        "role": "ROLE_USER",
+                                        "parts": [{"data": {"input": "change"}}],
+                                    }
+                                },
+                                rest=rest,
+                            )
+                        elif mode == "task-stream":
+                            async with aclosing(
+                                client.stream_message("original", "change")
+                            ) as stream:
+                                task = await anext(stream)
+                        else:
+                            task = await client.send_message("original", "change")
                         assert task["id"] == run_id
                         waiting = await wait_task(
                             client,
@@ -203,7 +266,47 @@ def test_actual_http_restart_recovers_original_temporal_pg_control_and_event_cur
                     assert (await system.engine.status(run_id)).state == waiting["metadata"][
                         "ralf"
                     ]["state"]
-                    async with http_host(tmp_path) as (client, second, _):
+                    async with http_host(tmp_path) as (client, second, port):
+                        if native:
+                            current = await native_task(
+                                port, "SubscribeToTask", {"id": run_id}, rest=rest
+                            )
+                            assert current["id"] == waiting["id"]
+                            assert current["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
+                            assert current["metadata"] == waiting["metadata"]
+                            page = await native_task(
+                                port,
+                                "ListTasks",
+                                {"status": "TASK_STATE_INPUT_REQUIRED"},
+                                rest=rest,
+                            )
+                            assert page["totalSize"] == 1 and page["nextPageToken"] == ""
+                            assert page["tasks"][0]["id"] == run_id
+                            assert page["tasks"][0]["metadata"] == waiting["metadata"]
+                            listed_at = page["tasks"][0]["status"]["timestamp"]
+                            if rest:
+                                rest_url = f"http://127.0.0.1:{port}/a2a"
+                                async with aclosing(
+                                    A2AClient(
+                                        rest_url,
+                                        protocol_version="1.0",
+                                        transport="rest",
+                                        headers={"Authorization": "Bearer owner"},
+                                    )
+                                ) as reader:
+                                    await reader.discover()
+                                    async with aclosing(reader.resubscribe_task(run_id)) as stream:
+                                        (snapshot,) = [item async for item in stream]
+                                    assert snapshot["id"] == run_id
+                                    assert snapshot["status"]["state"] == "input-required"
+                                    assert snapshot["metadata"] == waiting["metadata"]
+                        elif mode == "task-stream":
+                            async with aclosing(client.resubscribe_task(run_id)) as stream:
+                                (current,) = [item async for item in stream]
+                            assert (
+                                current == waiting
+                                and current["status"]["state"] == "input-required"
+                            )
                         assert (await client.send_message("original", "change"))["id"] == run_id
                         assert (await client.resume_task(run_id))["metadata"]["ralf"][
                             "recoveryHint"
@@ -213,9 +316,10 @@ def test_actual_http_restart_recovers_original_temporal_pg_control_and_event_cur
                             assert cancelled_task["metadata"]["ralf"]["state"] == "cancelled"
                             # Existing A2A cancellation returns a Task. Its native
                             # command receipt remains replayable in the authority.
-                            native = await system.engine.cancel(run_id, command_id="control")
+                            cancellation = await system.engine.cancel(run_id, command_id="control")
                             assert (
-                                await system.engine.cancel(run_id, command_id="control") == native
+                                await system.engine.cancel(run_id, command_id="control")
+                                == cancellation
                             )
                             with pytest.raises(A2ARemoteError) as terminal:
                                 await client.cancel_task(run_id, command_id="control")
@@ -255,7 +359,36 @@ def test_actual_http_restart_recovers_original_temporal_pg_control_and_event_cur
                                 repeat == receipt and receipt["receipt"]["apply_state"] == "applied"
                             )
                         await wait_task(client, run_id, "cancelled" if cancelled else "succeeded")
+                        if native:
+                            finished = await native_task(port, "GetTask", {"id": run_id}, rest=rest)
+                            assert finished["id"] == run_id
+                            assert finished["status"]["state"] == "TASK_STATE_COMPLETED"
+                            assert finished["artifacts"][0]["parts"][0]["data"]["result"]["changed"]
+                        elif mode == "task-stream":
+                            async with aclosing(client.resubscribe_task(run_id)) as stream:
+                                (finished,) = [item async for item in stream]
+                            assert (
+                                finished["id"] == run_id
+                                and finished["status"]["state"] == "completed"
+                            )
+                            assert finished["artifacts"][0]["parts"][0]["data"]["result"]["changed"]
                         await system.count(0)
+                        if native:
+                            page = await native_task(
+                                port,
+                                "ListTasks",
+                                {
+                                    "contextId": run_id,
+                                    "status": "TASK_STATE_COMPLETED",
+                                    "statusTimestampAfter": listed_at,
+                                    "includeArtifacts": True,
+                                },
+                                rest=rest,
+                            )
+                            assert page["totalSize"] == 1
+                            assert page["tasks"][0]["id"] == run_id
+                            assert page["tasks"][0]["status"]["timestamp"] >= listed_at
+                            assert page["tasks"][0]["artifacts"] == finished["artifacts"]
                         while True:
                             page = await client.get_events(run_id, cursor=cursor, limit=3)
                             if not page["events"]:
@@ -277,6 +410,15 @@ def test_actual_http_restart_recovers_original_temporal_pg_control_and_event_cur
                         ).fetchall()
                         assert states == ([] if cancelled else [("adopted",)])
                         assert await system.evidence(run_id) == 1
+                        if rest:
+                            for name, identifier in (
+                                ("task", run_id),
+                                ("registry", system.engine.command_registry_id),
+                            ):
+                                history = await system.client.get_workflow_handle(
+                                    identifier
+                                ).fetch_history()
+                                (tmp_path / f"a2a-rest-{name}.json").write_text(history.to_json())
                     assert second.returncode is not None
                 (tmp_path / "http-result.json").write_text(
                     json.dumps(
@@ -287,6 +429,10 @@ def test_actual_http_restart_recovers_original_temporal_pg_control_and_event_cur
                             "postgres_effect_adopted": not cancelled,
                             "original_events_observed": len(seen),
                             "event_cursor_reconnected": True,
+                            "standard_task_stream_reconnected": mode == "task-stream" or native,
+                            "standard_task_listing_recovered": native,
+                            "rest_transport": rest,
+                            "rest_client_reattached": rest,
                             "root_retired": True,
                             "model_api_calls": 0,
                         },

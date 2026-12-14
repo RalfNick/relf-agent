@@ -269,11 +269,54 @@ class NodeExecutorRegistry:
         self._tools = ToolRegistry()
         self._executor = NodeToolExecutor(self)
 
+    @staticmethod
+    def combine(*registries):
+        """Detach the catalog while retaining the original borrowed registrations."""
+        combined = NodeExecutorRegistry()
+        ports = (
+            "get",
+            "tool",
+            "check",
+            "manifest",
+            "manifests",
+            "validate_output",
+            "_registration",
+        )
+        tools = []
+        for source in registries:
+            if not isinstance(source, NodeExecutorRegistry):
+                raise ValidationError("Combine requires NodeExecutorRegistry sources")
+            if any(
+                getattr(getattr(source, name), "__func__", None)
+                is not getattr(NodeExecutorRegistry, name)
+                for name in ports
+            ):
+                raise ValidationError("Cannot combine custom Workflow node registry methods")
+            executor = source.executor
+            if (
+                type(executor) is not NodeToolExecutor
+                or executor._registry is not source
+                or any(name in vars(executor) for name in ("execute", "reconcile", "_registered"))
+            ):
+                raise ValidationError("Cannot combine a custom Workflow node executor adapter")
+            if source._tools._tools.keys() != {alias_name(name) for name in source._registrations}:
+                raise DefinitionMismatch("Original Workflow node and Tool catalogs differ")
+            for name, entry in source._registrations.items():
+                if name in combined._registrations:
+                    raise DefinitionMismatch(f"Node executor already registered: {name}")
+                tool = source.tool(alias_name(name))
+                if canonical(tool.spec.config["node_executor"]) != entry.manifest_json:
+                    raise DefinitionMismatch("Original Workflow node and Tool registrations differ")
+                combined._registrations[name] = entry
+            tools.append(source._tools)
+        combined._tools = ToolRegistry.combine(*tools)
+        return combined
+
     @property
     def executor(self):
         return self._executor
 
-    def register(self, spec, component):
+    def register(self, spec, component, *, output_policy=None):
         if not isinstance(spec, NodeExecutorSpec):
             raise ValidationError("Register a NodeExecutorSpec")
         alias = alias_name(spec.name)
@@ -320,6 +363,17 @@ class NodeExecutorRegistry:
             entry.check()
             return result
 
+        tool_config = {"node_executor": json.loads(manifest_json)}
+        if output_policy is not None:
+            from .tool_output_policy import _CONFIG, _PARENT_PUBLICATION_PROTOCOL, ToolOutputPolicy
+
+            if type(output_policy) is not ToolOutputPolicy:
+                raise ValidationError("Node output policy requires a ToolOutputPolicy")
+            policy = output_policy.to_dict()
+            if policy["protocol"] != _PARENT_PUBLICATION_PROTOCOL:
+                raise ValidationError("Node output requires the current publication policy")
+            tool_config[_CONFIG] = policy
+
         tool_spec = ToolSpec(
             alias,
             spec.description,
@@ -336,7 +390,7 @@ class NodeExecutorRegistry:
             effect=spec.effect,
             requires_approval=spec.requires_approval,
             cost=spec.cost,
-            config={"node_executor": json.loads(manifest_json)},
+            config=tool_config,
         )
         entry.check()
         self._tools.register(

@@ -17,12 +17,12 @@ from .harness import ModelRequest
 from .memory_extraction import MemoryAdmissionPolicy, ModelMemoryExtractor
 from .model_evidence import (
     _close_lazy,
+    receive_managed_model_response,
     settlement_usage,
-    snapshot_model_response,
-    validate_received_response,
+    validate_managed_model_response,
 )
 from .ports import is_sync_callable
-from .types import ModelResponse, canonical, digest
+from .types import canonical, digest
 
 TERMINAL = {"succeeded", "failed", "cancelled"}
 CLOSED = TERMINAL | {"cancelling"}
@@ -57,7 +57,7 @@ def _keys(record):
         max_context_chars=policy["selection"]["max_context_chars"],
     )
     response = record["selection"]["response"]
-    validate_received_response(response)
+    validate_managed_model_response(response)
     if response["tool_calls"]:
         raise ValidationError("Memory selector cannot propose tools")
     return final_output(response["output"], selector.agent.output_schema)["keys"]
@@ -314,19 +314,12 @@ async def select_memory(engine, run_id, record):
             return record
         if s["status"] == "executing":
             try:
-                response = await asyncio.wait_for(
-                    provider.complete(copy.deepcopy(s["request"]["messages"]), []), policy.timeout
+                encoded = await receive_managed_model_response(
+                    asyncio.wait_for(
+                        provider.complete(copy.deepcopy(s["request"]["messages"]), []),
+                        policy.timeout,
+                    )
                 )
-                if isinstance(response, ModelResponse):
-                    encoded = snapshot_model_response(response)
-                else:
-                    _close_lazy(response)
-                    encoded = {
-                        "output": None,
-                        "tool_calls": [],
-                        "usage": None,
-                        "invalid_fields": ["response"],
-                    }
             except Exception as exc:
                 with engine.store.transaction():
                     engine.store.mark_unknown(s["reservation_id"])

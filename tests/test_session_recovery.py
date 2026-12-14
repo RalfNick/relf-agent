@@ -181,18 +181,27 @@ def test_existing_legacy_approval_and_required_save_evidence_hold_lane(tmp_path)
             action = waiting.pending[0]
             restored = runtime.attach(runtime.reference(original.run_id))
             await restored.approve(action["action_id"], action["digest"], command_id="approve")
-            await restored.wait(wait_timeout=1)
+            recovered = await restored.wait(wait_timeout=1, terminal_only=True)
+            assert recovered.snapshot.state == "succeeded", recovered
             raw.providers["default"] = ScriptedProvider([r.ModelResponse(output="new")])
             turn = await session.submit("new", command_id="turn")
-            await turn.wait(wait_timeout=1)
-            # Required save confirmation is authority evidence, not terminal-state guessing.
-            raw.store.conn.execute(
-                "UPDATE memory_session_index_state SET dirty=1 WHERE session='s'"
+            # The terminal snapshot can be visible before the hosted drive exits.
+            # Isolate the save-evidence check after the lane becomes idle.
+            async with asyncio.timeout(1):
+                completed = await turn.wait(wait_timeout=1, terminal_only=True)
+                assert completed.snapshot.state == "succeeded", completed
+                while (await session.status()).busy:  # noqa: ASYNC110 -- no Session idle event
+                    await asyncio.sleep(0.01)
+            address = session.ref.key.storage_key
+            dirty = raw.store.conn.execute(
+                "UPDATE memory_session_index_state SET dirty=1 WHERE session=?", (address,)
             )
-            with pytest.raises(r.SessionBusy):
+            assert dirty.rowcount == 1
+            with pytest.raises(r.SessionBusy) as unconfirmed:
                 await session.submit("next", command_id="unconfirmed")
+            assert unconfirmed.value.run_ref == turn.ref
             raw.store.conn.execute(
-                "UPDATE memory_session_index_state SET dirty=0 WHERE session='s'"
+                "UPDATE memory_session_index_state SET dirty=0 WHERE session=?", (address,)
             )
             assert not (await session.status()).busy
 

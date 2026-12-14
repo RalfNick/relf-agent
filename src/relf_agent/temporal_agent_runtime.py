@@ -5,15 +5,16 @@ import copy
 import inspect
 import json
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 from .agent_harness import AgentHarness
-from .agent_run import RunRef, WaitResult
-from .agent_runtime import AgentRun, CloseReport, Runtime, _validate_wait_options, seconds
+from .agent_run import RunRef
+from .agent_runtime import AgentRun, CloseReport, Runtime, seconds
 from .errors import AuthorizationDenied, DefinitionMismatch, RuntimeClosed, ValidationError
 from .ports import is_async_callable
 from .rpc_supervisor import RpcTaskSupervisor
 from .run_supervisor import PAUSED, TERMINAL
+from .runtime_metrics import metrics_option
 from .temporal import TemporalEngine
 from .temporal_state import text
 from .types import (
@@ -73,6 +74,7 @@ class TemporalClientRuntime(Runtime):
         authority_locator=None,
         close_timeout=30,
         close_policy="detach",
+        metrics=None,
     ):
         if not isinstance(engine, TemporalEngine) or type(owned) is not bool:
             raise ValidationError(
@@ -90,6 +92,7 @@ class TemporalClientRuntime(Runtime):
             self._loop = asyncio.get_running_loop()
         except RuntimeError:
             raise ValidationError("Create Temporal Runtime on its hosting event loop") from None
+        self._metrics = metrics_option(metrics)
         self._engine, self._owned, self._scope = engine, owned, engine.scope
         self._client = engine.client
         self._route = self._current_route()
@@ -136,16 +139,42 @@ class TemporalClientRuntime(Runtime):
 
     @property
     def capabilities(self):
+        from .temporal_absolute_deadlines import registered
         from .temporal_deployment_protocol import public_selected
         from .temporal_session_deployment_state import selected
 
-        sessions = self.engine.release.get("session_protocol") == 1 and (
-            not public_selected(self.engine.release) or selected(self.engine.release)
+        release = self.engine.release
+        sessions = release.get("session_protocol") == 1 and (
+            not public_selected(release) or selected(release)
+        )
+        scoped_deadline = registered(release)
+        public_deadline = registered(release, public=True)
+        deployment_version = release.get("deployment_admission_protocol", {}).get("version")
+        deadline = (
+            scoped_deadline
+            or deployment_version != 4
+            and registered(release, coding=True)
+            or public_deadline
+            and deployment_version == 2
+        )
+        session_deadline = sessions and (
+            scoped_deadline or public_deadline and deployment_version == 4
         )
         return {
             "schema_version": 1,
             **(
-                {"managed_workflow_nodes": True, "workflow_node_sessions": False}
+                {
+                    "managed_workflow_nodes": True,
+                    "workflow_node_sessions": self.engine.release.get(
+                        "workflow_node_session_protocol"
+                    )
+                    == 1,
+                    **(
+                        {"deployment_workflow_nodes": True}
+                        if self.engine.release.get("deployment_workflow_node_protocol") == 1
+                        else {}
+                    ),
+                }
                 if self.engine.release.get("workflow_node_protocol") == 1
                 else {}
             ),
@@ -161,7 +190,8 @@ class TemporalClientRuntime(Runtime):
             else [],
             "session_storage": "temporal-history" if sessions else None,
             "queue": False,
-            "deadline": False,
+            "deadline": deadline,
+            "session_deadline": session_deadline,
             "handoff": False,
             "temporal_facade": True,
             "supported_definition_kinds": ["agent", "sequence"]
@@ -312,11 +342,23 @@ class TemporalClientRuntime(Runtime):
         info = await self._aobserve(ref, "diagnostics")
         return TemporalAgentRun(self, ref, info.snapshot)
 
+    async def root_capacity(self):
+        view = self._dispatch_engine()
+        capacity = await view.root_capacity()
+        self._check()
+        return self._report_root_capacity(capacity)
+
     async def _aobserve(self, ref, kind, **options):
         return await self._observe_with(self._dispatch_engine(), ref, kind, **options)
 
     async def _observe_with(self, view, ref, kind, **options):
         self._validate(ref)
+        if kind in {"workflow_progress", "plan_revision", "plan_checkpoint", "node_checkpoint"}:
+            value = await getattr(view, kind)(
+                ref.run_id, release_digest=ref.release_digest, **options
+            )
+            self._validate(ref)
+            return value
         info = self._info(await view.diagnostics(ref.run_id), ref.run_id)
         self._validate(ref)
         if info.release_digest != ref.release_digest:
@@ -329,10 +371,30 @@ class TemporalClientRuntime(Runtime):
         self._validate(ref)
         return value
 
-    async def _apending(self, ref):
+    async def _apending(self, ref, *, for_control_wait=False):
         from .temporal_agent_controls import pending_controls
 
+        # The client has no local drive activity to consult for a control wait.
         return await pending_controls(self, ref, self._dispatch_engine())
+
+    async def _afailure_trace(self, ref):
+        from .run_failure import failure_trace
+        from .temporal_agent_controls import child_reference
+
+        view = self._dispatch_engine()
+
+        async def read_child(parent, info, call):
+            owner = replace(ref, run_id=parent, release_digest=info.release_digest)
+            child = child_reference(self, owner, info, call)
+            if not call["started"]:
+                raise DefinitionMismatch("Failed child was never dispatched")
+            details = await self._observe_with(view, child, "diagnostics")
+            if details.manifest != info.manifest:
+                raise DefinitionMismatch("Temporal child manifest differs from its parent")
+            return details
+
+        info = await self._observe_with(view, ref, "diagnostics")
+        return await failure_trace(ref, info, read_child)
 
     async def _await_root(self, ref):
         self._validate(ref)
@@ -340,6 +402,25 @@ class TemporalClientRuntime(Runtime):
 
     def _check_wait_errors(self, ref, root):
         pass  # Workers own execution; this client does not infer their health.
+
+    def _record_stream_release(self, definition):
+        from .record_stream import RECORD_STREAM_KINDS
+        from .temporal_bindings import normalize_request, request_release_digest
+
+        self._check(accepting=True)
+        manifest = self._dispatch_engine().release
+        orchestration = manifest.get("orchestration", {})
+        identities = [
+            orchestration.get(role, {}).get(name, {}).get("identity", {})
+            for role, name in (
+                ("planners", definition.planner),
+                ("verifiers", definition.verifier),
+            )
+        ]
+        if identities[0] != identities[1] or identities[0].get("kind") not in RECORD_STREAM_KINDS:
+            raise ValidationError("Continuation requires its matched Temporal record stream policy")
+        request = normalize_request(submission_request(definition, None), manifest)
+        return request_release_digest(request, manifest)
 
     async def submit(
         self,
@@ -351,10 +432,11 @@ class TemporalClientRuntime(Runtime):
         session_id=None,
         deadline_at=None,
         queue=False,
+        _expected_release_digest=None,
     ):
         self._check(accepting=True)
-        if session_id is not None or deadline_at is not None or queue is not False:
-            raise ValidationError("Temporal facade refuses Session/queue/deadline")
+        if session_id is not None or queue is not False:
+            raise ValidationError("Temporal facade refuses Session/queue")
         harness = harness if isinstance(harness, AgentHarness) else AgentHarness(harness)
         declaration = json.loads(harness._definition_json)
         from .temporal_bindings import normalize_request
@@ -373,22 +455,82 @@ class TemporalClientRuntime(Runtime):
             and declaration["kind"] not in self.capabilities["supported_definition_kinds"]
         ):
             raise ValidationError("Temporal definition requires its supported registered release")
-        input = json.loads(canonical(input))
+        from .vision import VisionInput
+
+        if type(input) is not VisionInput:
+            input = json.loads(canonical(input))
         text(command_id, "Command ID")
         credits(budget)
         view = self._dispatch_engine()
+        if _expected_release_digest is not None:
+            from .temporal_bindings import request_release_digest
+
+            manifest = view.release
+            request = normalize_request(submission_request(harness.definition, input), manifest)
+            if (
+                request["definition"]["kind"] != "dynamic"
+                or request_release_digest(request, manifest) != _expected_release_digest
+            ):
+                raise DefinitionMismatch("Record stream continuation requires its original Release")
 
         async def accept():
             self._check()
-            handle = await view.submit(
-                harness.definition, input, command_id=command_id, budget=budget
-            )
+            if deadline_at is None:
+                handle = await view.submit(
+                    harness.definition, input, command_id=command_id, budget=budget
+                )
+            else:
+                from .temporal_absolute_deadlines import submit
+
+                handle = await submit(
+                    view,
+                    harness.definition,
+                    input,
+                    command_id=command_id,
+                    budget=budget,
+                    deadline_at=deadline_at,
+                )
             if not isinstance(handle, RunHandle):
                 refuse_lazy(handle)
                 raise ValidationError("Async authority requires a completed RunHandle")
             receipt_result(handle.receipt, handle.run_id, "submit", command_id)
             info = self._info(await view.diagnostics(handle.run_id), handle.run_id)
             self._check()
+            return TemporalAgentRun(self, self._ref(info), info.snapshot, receipt=handle.receipt)
+
+        return await self._supervisor.call(accept())
+
+    async def _afork_from_checkpoint(self, ref, node_id, **options):
+        self._check(accepting=True)
+        self._validate(ref)
+        if "session_id" in options:
+            if ref.authority_locator != self._session_locator:
+                raise ValidationError("A new Session ID requires an original Temporal Session Turn")
+            from .temporal_session_checkpoint_fork import submit
+
+            async def accept_session():
+                client = await self._session_client()
+                receipt, turn = await submit(client, ref, node_id, **options)
+                info = await self._observe_with(client.engine, turn.run, "diagnostics")
+                result = TemporalAgentRun(self, turn.run, info.snapshot, receipt=receipt)
+                result.turn = turn
+                return result
+
+            return await self._supervisor.call(accept_session())
+        if ref.authority_locator != self.authority_locator:
+            raise ValidationError("Checkpoint forks require an independent Temporal graph")
+        view = self._dispatch_engine()
+
+        async def accept():
+            handle = await view.fork_from_checkpoint(
+                ref.run_id, node_id, release_digest=ref.release_digest, **options
+            )
+            from .temporal_deployment_checkpoint_fork import supported
+
+            kind = "submit" if supported(view.release) else "fork_graph"
+            receipt_result(handle.receipt, handle.run_id, kind, options["command_id"])
+            info = self._info(await view.diagnostics(handle.run_id), handle.run_id)
+            self._validate(ref)
             return TemporalAgentRun(self, self._ref(info), info.snapshot, receipt=handle.receipt)
 
         return await self._supervisor.call(accept())
@@ -407,7 +549,13 @@ class TemporalClientRuntime(Runtime):
 
     async def _acontrol(self, ref, method, *args, **kwargs):
         self._validate(ref)
-        args, kwargs = json.loads(canonical(args)), json.loads(canonical(kwargs))
+        kwargs = json.loads(canonical(kwargs))
+        if method == "patch_plan":
+            from .dag_planning import DAGProposal
+
+            args = (DAGProposal.from_dict(args[0].to_dict()),)
+        else:
+            args = json.loads(canonical(args))
         view = self._dispatch_engine()
 
         async def operation():
@@ -417,7 +565,7 @@ class TemporalClientRuntime(Runtime):
             return receipt_result(
                 receipt,
                 ref.run_id,
-                method,
+                "patch" if method == "patch_plan" else method,
                 kwargs["command_id"],
                 allow_rejected=method == "send_input",
             )
@@ -464,23 +612,28 @@ class TemporalAgentRun(AgentRun):
         self._remember(info.snapshot)
         return info
 
-    def _observation(self, reason):
+    def _observation(self, reason, controls=None):
         self._runtime._validate(self.ref)
-        return WaitResult(self.ref, self._snapshot, reason, self._observed_at)
+        return self._wait_result(self._snapshot, reason, self._observed_at, controls)
 
-    async def wait(self, *, wait_timeout=None, terminal_only=False):
-        timeout = _validate_wait_options(wait_timeout, terminal_only)
+    async def _wait(self, wait_seconds, terminal_only, *, for_control=False):
         loop = asyncio.get_running_loop()
-        deadline = None if timeout is None else loop.time() + timeout
+        deadline = None if wait_seconds is None else loop.time() + wait_seconds
+        state_targets = TERMINAL if terminal_only or for_control else TERMINAL | REMOTE_PAUSED
+        empty = () if for_control else None
 
         async def observe():
             snapshot = await self.status()
-            available = (
-                not terminal_only
-                and snapshot.state not in TERMINAL | REMOTE_PAUSED
-                and await self._input_available()
-            )
-            return snapshot, available
+            observed_at = self._observed_at
+            if snapshot.state in state_targets:
+                return self._wait_result(snapshot, "state_reached", observed_at, empty)
+            if for_control:
+                controls = await self._actionable_controls()
+                if controls:
+                    return self._wait_result(snapshot, "control_available", observed_at, controls)
+            elif not terminal_only and await self._input_available():
+                return self._wait_result(snapshot, "control_available", observed_at)
+            return None
 
         while True:
             self._runtime._validate(self.ref)
@@ -488,27 +641,24 @@ class TemporalAgentRun(AgentRun):
             if remaining == 0:
                 reason = (
                     "state_reached"
-                    if self._snapshot.state in TERMINAL
-                    or not terminal_only
-                    and self._snapshot.state in REMOTE_PAUSED
+                    if self._snapshot.state in state_targets
                     else "observation_timeout"
                 )
-                return self._observation(reason)
+                return self._observation(reason, empty)
             if remaining is None:
-                snapshot, available = await observe()
+                result = await observe()
             else:
                 observation_timeout = asyncio.timeout(remaining)
                 try:
                     async with observation_timeout:
-                        snapshot, available = await observe()
+                        result = await observe()
                 except TimeoutError:
                     if not observation_timeout.expired():
                         raise
-                    return self._observation("observation_timeout")
-            if snapshot.state in TERMINAL or not terminal_only and snapshot.state in REMOTE_PAUSED:
-                return self._observation("state_reached")
-            if available:
-                return self._observation("control_available")
+                    return self._observation("observation_timeout", empty)
+            if result is not None:
+                self._runtime._validate(self.ref)
+                return result
             await asyncio.sleep(
                 0.05 if deadline is None else min(0.05, max(0, deadline - loop.time()))
             )

@@ -35,8 +35,8 @@ def blocks(locale, slug, language="python"):
     return re.findall(rf"```{language}\n(.*?)\n```", source, re.S)
 
 
-def run(args, cwd, env):
-    result = subprocess.run(args, cwd=cwd, env=env, text=True, capture_output=True, timeout=60)
+def run(args, cwd, env, *, timeout=60):
+    result = subprocess.run(args, cwd=cwd, env=env, text=True, capture_output=True, timeout=timeout)
     if result.returncode:
         raise AssertionError(f"{args}:\n{result.stdout}\n{result.stderr}")
     return result.stdout
@@ -75,9 +75,9 @@ def substitute(code, values):
 
 
 def verify_command_recipes(locale, directory, sdk, env):
-    def bash(code, cwd):
+    def bash(code, cwd, *, timeout=60):
         assert "--provider" not in code, "Live-provider examples are outside offline verification"
-        return run(["bash", "-eu", "-c", code], cwd, env)
+        return run(["bash", "-eu", "-c", code], cwd, env, timeout=timeout)
 
     quickstart = blocks(locale, "quickstart", "bash")
     checkout = directory / "quickstart" / "sdk"
@@ -90,7 +90,7 @@ def verify_command_recipes(locale, directory, sdk, env):
         "ACTION_ID": proposal["action_id"],
         "OPERATION_DIGEST": proposal["digest"],
     }
-    application = checkout.parent / "my-agent"
+    application = checkout / "my-agent"
     assert "waiting_approval" in bash(substitute(quickstart[2], refs), application)
     assert "succeeded" in bash(substitute(quickstart[3], refs), application)
     repeated = json_records(bash(quickstart[4], application))[-1]
@@ -116,7 +116,7 @@ def verify_command_recipes(locale, directory, sdk, env):
     checkout = directory / "application" / "sdk"
     checkout.mkdir(parents=True)
     bash(journey[0], checkout)
-    app = checkout.parent / "support-app"
+    app = checkout / "support-app"
     agent = json_records(bash(journey[1], app))
     assert len(agent) == 2 and all(r["state"] == "succeeded" for r in agent)
     assert agent[0]["run_id"] == agent[1]["run_id"]
@@ -139,12 +139,34 @@ def verify_command_recipes(locale, directory, sdk, env):
     assert custom[0]["result"]["source"] == "custom-model"
     assert custom[0]["result"]["ticket"]["source"] == "custom-lookup"
     assert all(row["model_calls"] is None for row in custom)
+
+    graph = directory / "preview"
+    graph.mkdir()
+    recipe = next(
+        code
+        for code in blocks(locale, "workflows", "bash")
+        if "preview --spec graph.json --mermaid" in code
+    )
+    topology = bash(recipe, graph)
+    project = graph / "preview-graph"
+    assert 'graph "triage"' in topology and "urgent [agent] after normalize" in topology
+    assert (project / "graph.mmd").read_text().startswith("flowchart TD")
+    assert not (project / ".ralf").exists(), "Declaration preview started a runtime"
+    result = json_records(
+        bash("python -m agent_app --input urgent --command-id previewed-task", project)
+    )[-1]
+    assert result["state"] == "succeeded" and result["result"] == {
+        "routine": None,
+        "urgent": {"echo": "urgent", "label": "graph-demo"},
+    }, result
+    print(f"{locale}: read-only workflow preview and urgent branch passed")
     # journey[2] is the explicit live-model example and is never executed here.
     evaluations = blocks(locale, "testing", "bash")
     offline = next(code for code in evaluations if "relf-evaluate-business --offline" in code)
     evaluation_dir = directory / "offline-evaluations"
     evaluation_dir.mkdir()
-    bash(offline, evaluation_dir)
+    # One shell block runs all four suites sequentially on shared CI runners.
+    bash(offline, evaluation_dir, timeout=240)
     expected = {"business": (8, 15), "rag": (8, 8), "plan": (5, 17), "team": (5, 17)}
     for name, (total, calls) in expected.items():
         report = json.loads((evaluation_dir / f"{name}.json").read_text())
@@ -269,6 +291,183 @@ def verify_maintenance_recipes(locale, directory, sdk, env):
     )
 
 
+def verify_development_recipes(locale, directory, sdk, env):
+    recipe = next(
+        code
+        for code in blocks(locale, "workflows", "bash")
+        if ":examples/managed_async_nodes.py" in code
+    )
+    checkout = directory / "managed-nodes" / "sdk"
+    checkout.mkdir(parents=True)
+    git_dir = subprocess.check_output(
+        ["git", "rev-parse", "--absolute-git-dir"], cwd=ROOT, text=True
+    ).strip()
+    output = run(
+        ["bash", "-eu", "-c", recipe],
+        checkout,
+        {**env, "GIT_DIR": git_dir, "GIT_WORK_TREE": str(sdk)},
+    )
+    rows = [json.loads(line) for line in output.splitlines()]
+    assert len(rows) == 3 and len({row["run_id"] for row in rows}) == 1, rows
+    assert rows[0]["state"] == "waiting_approval", rows[0]
+    assert rows[0]["requests_total"] == rows[0]["effects_total"] == 0, rows[0]
+    for row in rows[1:]:
+        assert row["state"] == "succeeded" and row["spent"] == 2, row
+        assert row["requests_total"] == row["effects_total"] == 1, row
+        assert row["receipt_replay_matches"], row
+    assert rows[1]["requests_this_process"] == 1 and rows[2]["requests_this_process"] == 0
+    assert rows[0]["pending"]["action_id"] == rows[1]["action_id"]
+    assert rows[1]["action_id"] == rows[2]["action_id"]
+    assert rows[1]["effect_key"] == rows[2]["effect_key"]
+
+    copy_code = next(
+        code for code in blocks(locale, "workflows") if "identity-nodes.sqlite" in code
+    )
+    copied = [
+        json_records(execute(copy_code, directory / "copy_node.py", env))[-1] for _ in range(2)
+    ]
+    assert copied[0]["run_id"] == copied[1]["run_id"]
+    assert all(
+        row["state"] == "succeeded" and row["result"] == [1, None, "hello"] for row in copied
+    )
+
+    contract_code = next(
+        code for code in blocks(locale, "testing", "bash") if "--role node-executor" in code
+    )
+    contracts = directory / "node-contracts"
+    contracts.mkdir()
+    run(["bash", "-eu", "-c", contract_code], contracts, env)
+    default = json.loads((contracts / "node-default.json").read_text())
+    assert default["status"] == "not_run" and default["passed"] == 0, default
+    expected_cases = {f"N{number:02}" for number in range(1, 11)}
+    assert default["role"] == "node-executor" and default["profile"] == "core", default
+    assert default["total"] == default["not_verified"] == 10, default
+    assert {case["case_id"] for case in default["cases"]} == expected_cases, default
+    assert all(case["status"] == "not_verified" for case in default["cases"]), default
+    for name in ["node-offline.json", "node-evidence.json"]:
+        report = json.loads((contracts / name).read_text())
+        assert report["role"] == "node-executor" and report["status"] == "passed", report
+        assert report["passed"] == report["total"] == 10 and report["not_verified"] == 0, report
+        assert {case["case_id"] for case in report["cases"]} == expected_cases, report
+        assert all(case["status"] == "passed" for case in report["cases"]), report
+    assert (contracts / "node-evidence-1").is_dir()
+
+    http_code = next(
+        code for code in blocks(locale, "integrations") if "async def build_search_tools" in code
+    )
+    http_probe = (
+        http_code
+        + """
+import asyncio
+async def check_configuration():
+    tools, source = await build_search_tools()
+    try:
+        assert source.identity["method"] == "GET"
+        assert (await source.list_tools())[0].name == "search"
+    finally:
+        await source.aclose()
+asyncio.run(check_configuration())
+print("HTTP configuration PASS; no service request")
+"""
+    )
+    assert "HTTP configuration PASS" in execute(http_probe, directory / "http_config.py", env)
+
+    write_code = next(
+        code for code in blocks(locale, "integrations") if "allow_empty_204=True" in code
+    )
+    write_probe = (
+        write_code
+        + """
+import asyncio
+from relf_agent import ToolRegistry, register_tool_source
+
+async def check_configuration():
+    tools = ToolRegistry()
+    try:
+        await register_tool_source(
+            tools, ticket_status, policies={"set_ticket_status": ticket_policy}
+        )
+        assert ticket_status.identity["method"] == "PATCH"
+        assert ticket_status.identity["allow_empty_204"] is True
+        spec = tools.manifests(("set_ticket_status",))["set_ticket_status"]
+        assert spec["requires_approval"] and spec["effect"] == "idempotent_write"
+        assert set(spec["input_schema"]["properties"]) == {"status"}
+    finally:
+        await ticket_status.aclose()
+
+asyncio.run(check_configuration())
+print("HTTP PATCH configuration PASS; no service request")
+"""
+    )
+    assert "HTTP PATCH configuration PASS" in execute(write_probe, directory / "http_write.py", env)
+
+    policy = next(
+        code
+        for code in blocks(locale, "operations", "toml")
+        if "profiles.components.stream_updates" in code
+    )
+    policy_probe = f"""
+import asyncio
+import tomllib
+from relf_agent import AgentSpec, RuntimeBuilder, RuntimeProfile
+component = tomllib.loads({("[[profiles]]" + chr(10) + policy)!r})["profiles"][0]["components"]
+profile = RuntimeProfile("stream-config", "1", {{"default": {{"adapter": "offline-echo"}}}}, component)
+with RuntimeBuilder().build(profile, ".ralf/stream-policy.sqlite") as runtime:
+    run = runtime.submit(AgentSpec("configured", "Echo"), "hello", command_id="configured-1")
+    assert asyncio.run(runtime.drive(run.run_id)).state == "succeeded"
+print("Stream policy configuration PASS")
+"""
+    assert "Stream policy configuration PASS" in execute(
+        policy_probe, directory / "stream_config.py", env
+    )
+    print(
+        f"{locale}: managed-node approval/reopen/effect replay, identity Profile, N01-N10, "
+        "HTTP GET/PATCH registration and TOML stream policy passed; external services excluded"
+    )
+
+
+def verify_bounded_workflows(locale, directory, sdk, env):
+    recipe = next(
+        code
+        for code in blocks(locale, "workflows", "bash")
+        if ":examples/fan_out_workflow.py" in code
+    )
+    checkout = directory / "bounded-workflows" / "sdk"
+    checkout.mkdir(parents=True)
+    git_dir = subprocess.check_output(
+        ["git", "rev-parse", "--absolute-git-dir"], cwd=ROOT, text=True
+    ).strip()
+    output = run(
+        ["bash", "-eu", "-c", recipe],
+        checkout,
+        {**env, "GIT_DIR": git_dir, "GIT_WORK_TREE": str(sdk)},
+    )
+    rows = json_records(output)
+    assert len(rows) == 6, rows
+    batch, loop = rows[:3], rows[3:]
+    assert batch[0]["requests_total"] == batch[0]["receipts_total"] == 0, batch
+    assert loop[0]["requests_total"] == loop[0]["receipts_total"] == 1, loop
+    assert batch[0]["run_id"] != loop[0]["run_id"]
+    for case, spent, expected in [
+        (
+            batch,
+            4,
+            {"keys": ["map-0000", "map-0001", "map-0002"], "values": [9, 1, 4], "total": 14},
+        ),
+        (loop, 3, {"value": 3, "iteration": 3, "done": True}),
+    ]:
+        paused, completed, replayed = case
+        assert len({row["run_id"] for row in case}) == 1, case
+        assert paused["state"] == "waiting_approval" and paused["pending"], paused
+        for row in (completed, replayed):
+            assert row["state"] == "succeeded" and row["result"] == expected, row
+            assert row["requests_total"] == row["receipts_total"] == row["spent"] == spent, row
+            assert row["receipt_replay_matches"], row
+        assert completed["requests_this_process"] == spent - paused["requests_total"], completed
+        assert replayed["requests_this_process"] == 0, replayed
+    print(f"{locale}: fan-out and bounded iteration approval, recovery and replay passed")
+
+
 with TemporaryDirectory(prefix="relf-website-examples-") as tmp:
     work = Path(tmp)
     sdk = work / "sdk"
@@ -348,6 +547,8 @@ with TemporaryDirectory(prefix="relf-website-examples-") as tmp:
         )
         verify_command_recipes(locale, directory, sdk, env)
         verify_maintenance_recipes(locale, directory, sdk, env)
+        verify_development_recipes(locale, directory, sdk, env)
+        verify_bounded_workflows(locale, directory, sdk, env)
 
 print(
     f"Tutorial examples passed against pinned SDK source {BASELINE[:12]}; online model/embedding probes excluded."

@@ -69,7 +69,12 @@ def test_default_dag_planner_and_all_skipped_result(tmp_path):
         identity = {"kind": "skip", "version": "1"}
 
         async def plan(self, request, caller):
-            return DAGProposal([DAGNode("skip", "one", when=BranchCondition(ValueRef(), "wanted"))])
+            return DAGProposal(
+                [
+                    DAGNode(name, "one", when=BranchCondition(ValueRef(), "wanted"))
+                    for name in ("skip", "also-skip")
+                ]
+            )
 
     with make_engine(tmp_path / "skip.sqlite", planners={"skip": Planner()}) as engine:
         spec = DynamicWorkflowSpec(
@@ -79,6 +84,52 @@ def test_default_dag_planner_and_all_skipped_result(tmp_path):
         result = asyncio.run(engine.drive(handle.run_id))
         assert result.state == "succeeded" and result.result == {}
         assert engine.diagnostics(handle.run_id).budget["spent"] == 0
+        skipped = engine.node_checkpoint(handle.run_id, "skip", plan_revision=0)
+        assert skipped == engine.node_checkpoint(handle.run_id, "also-skip", plan_revision=0)
+        assert {change.node_id for change in skipped.transitions} == {"skip", "also-skip"}
+        assert all(change.state == "skipped" for change in skipped.transitions)
+        assert skipped.result_digests == {}
+
+
+def test_node_checkpoint_retention_preserves_original_node_events(tmp_path):
+    from relf_agent import DAGNode, DAGProposal
+    from relf_agent.errors import NotFound
+
+    class Planner:
+        identity = {"kind": "checkpoint-retention", "version": "1"}
+
+        async def plan(self, request, caller):
+            return DAGProposal(
+                [
+                    DAGNode(
+                        f"step-{index}",
+                        "one",
+                        depends_on=(f"step-{index - 1}",) if index else (),
+                    )
+                    for index in range(10)
+                ]
+            )
+
+    path = tmp_path / "node-checkpoints.sqlite"
+    with make_engine(path, planners={"linear": Planner()}) as engine:
+        spec = DynamicWorkflowSpec(
+            "linear", {"one": AgentSpec("one", "One")}, planner="linear", plan_mode="dag"
+        )
+        handle = engine.submit(spec, "work", command_id="start")
+        assert asyncio.run(engine.drive(handle.run_id)).state == "succeeded"
+    with make_engine(path, planners={"linear": Planner()}) as engine:
+        with pytest.raises(NotFound):
+            engine.node_checkpoint(handle.run_id, "step-1", plan_revision=0)
+        oldest = engine.node_checkpoint(handle.run_id, "step-2", plan_revision=0)
+        latest = engine.node_checkpoint(handle.run_id, "step-9", plan_revision=0)
+        assert set(oldest.result_digests) == {"step-0", "step-1", "step-2"}
+        assert len(latest.result_digests) == 10
+        assert oldest.based_on_revision < latest.based_on_revision
+        assert any(
+            row["node_id"] == "step-1" and row["state"] == "completed"
+            for event in engine.events(handle.run_id)
+            for row in event.data.get("workflow_nodes", ())
+        )
 
 
 def test_dag_patch_cas_replay_and_frozen_dispatched_node(tmp_path):

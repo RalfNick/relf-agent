@@ -91,6 +91,7 @@ class Delivery:
     message: MessageEnvelope
     consumer: str
     binding: str = field(repr=False)
+    claim_generation: int | None = field(default=None, repr=False)
 
 
 def _delivery(scope, topic, group, delivery):
@@ -101,6 +102,32 @@ def _delivery(scope, topic, group, delivery):
     _text(delivery.consumer, "Consumer")
     if not isinstance(delivery.message, MessageEnvelope) or delivery.message.topic != topic:
         raise ValidationError("Delivery topic mismatch")
+    if delivery.claim_generation is not None:
+        _integer(delivery.claim_generation, "Delivery claim generation", 1, 2**53 - 1)
+
+
+def _claim_exclusions(exclude):
+    if not isinstance(exclude, (list, tuple, set, frozenset)) or len(exclude) > 1000:
+        raise ValidationError("Claim exclusions require at most 1000 broker identities")
+    for identity in exclude:
+        _text(identity, "Excluded broker identity")
+    return frozenset(exclude)
+
+
+def _renew_leases(scope, topic, group, consumer, deliveries):
+    _inputs(scope, topic, group, consumer)
+    if not isinstance(deliveries, (list, tuple)):
+        raise ValidationError("Renew requires a batch of deliveries")
+    _integer(len(deliveries), "Renew delivery count")
+    leases = {}
+    for delivery in deliveries:
+        _delivery(scope, topic, group, delivery)
+        if delivery.consumer != consumer:
+            raise ValidationError("Renew requires deliveries owned by the same consumer")
+        if delivery.broker_id in leases:
+            raise ValidationError("Renew requires unique delivery identities")
+        leases[delivery.broker_id] = delivery.claim_generation
+    return leases
 
 
 class MessageBus(Protocol):
@@ -114,6 +141,14 @@ class MessageBus(Protocol):
     ) -> list[Delivery]: ...
     async def ack(self, scope: Scope, topic: str, group: str, delivery: Delivery) -> int: ...
     async def aclose(self): ...
+
+
+class BoundedMessageBus(MessageBus, Protocol):
+    """Fresh delivery admission checked atomically against the group's pending entries."""
+
+    async def receive_bounded(
+        self, scope: Scope, topic: str, group: str, consumer: str, *, max_pending, limit=1
+    ) -> list[Delivery]: ...
 
 
 class InMemoryMessageBus:
@@ -165,15 +200,26 @@ class InMemoryMessageBus:
             raise MessageBusError("Message group has not been created") from exc
 
     async def receive(self, scope, topic, group, consumer, *, limit=1):
+        return await self._receive(scope, topic, group, consumer, limit=limit)
+
+    async def receive_bounded(self, scope, topic, group, consumer, *, max_pending, limit=1):
+        _integer(max_pending, "Pending delivery limit", 1, 1000000)
+        return await self._receive(
+            scope, topic, group, consumer, limit=limit, max_pending=max_pending
+        )
+
+    async def _receive(self, scope, topic, group, consumer, *, limit, max_pending=None):
         _inputs(scope, topic, group, consumer)
         _integer(limit, "Receive limit")
         async with self._lock:
             state = self._group(scope, topic, group)
+            if max_pending is not None:
+                limit = min(limit, max(0, max_pending - len(state["pending"])))
             entries = self._streams.get((scope, topic), [])[
                 state["cursor"] : state["cursor"] + limit
             ]
             result = [
-                Delivery(item.broker_id, item.message, consumer, _binding(scope, topic, group))
+                Delivery(item.broker_id, item.message, consumer, _binding(scope, topic, group), 1)
                 for item in entries
             ]
             state["cursor"] += len(result)
@@ -182,16 +228,32 @@ class InMemoryMessageBus:
             return result
 
     async def claim(self, scope, topic, group, consumer, *, min_idle_ms, limit=1):
+        return await self.claim_excluding(
+            scope, topic, group, consumer, exclude=(), min_idle_ms=min_idle_ms, limit=limit
+        )
+
+    async def claim_excluding(
+        self, scope, topic, group, consumer, *, exclude, min_idle_ms, limit=1
+    ):
         _inputs(scope, topic, group, consumer)
         _integer(limit, "Claim limit")
         _integer(min_idle_ms, "Minimum idle time", 0, 2**31 - 1)
+        ignored = _claim_exclusions(exclude)
         async with self._lock:
             state = self._group(scope, topic, group)
             now = time.monotonic()
             result = []
             for identity, (previous, started) in tuple(state["pending"].items()):
-                if (now - started) * 1000 >= min_idle_ms and len(result) < limit:
-                    item = Delivery(identity, previous.message, consumer, previous.binding)
+                if len(result) == limit:
+                    break
+                if identity not in ignored and (now - started) * 1000 >= min_idle_ms:
+                    item = Delivery(
+                        identity,
+                        previous.message,
+                        consumer,
+                        previous.binding,
+                        previous.claim_generation + 1,
+                    )
                     state["pending"][identity] = (item, now)
                     result.append(item)
             return result
@@ -205,6 +267,23 @@ class InMemoryMessageBus:
                 return 0
             del state["pending"][delivery.broker_id]
             return 1
+
+    async def renew(self, scope, topic, group, consumer, *, deliveries):
+        """Refresh the idle time of deliveries this consumer still owns."""
+        leases = _renew_leases(scope, topic, group, consumer, deliveries)
+        async with self._lock:
+            pending = self._group(scope, topic, group)["pending"]
+            now, renewed = time.monotonic(), []
+            for identity, generation in leases.items():
+                entry = pending.get(identity)
+                if (
+                    entry is not None
+                    and entry[0].consumer == consumer
+                    and entry[0].claim_generation == generation
+                ):
+                    pending[identity] = (entry[0], now)
+                    renewed.append(identity)
+            return tuple(renewed)
 
     async def aclose(self):
         async with self._lock:

@@ -102,10 +102,17 @@ def _expected_nodes(owner):
             if step_manifest(owner["manifest"], index).get("model_history_protocol") == 2
         }
     if kind == "graph":
+        seeds = {}
+        if "graph_fork" in owner["manifest"]:
+            from .workflow_fork import publish
+
+            publish(owner, {})
+            seeds = owner["workflow"]["fork"]["seed_digests"]
         return {
             "graph/nodes/" + node["id"]
             for index, node in enumerate(owner["plan"]["nodes"])
             if node["agent"] is not None
+            and node["id"] not in seeds
             and owner["workflow"]["nodes"][node["id"]]["state"] == "completed"
             and step_manifest(owner["manifest"], index).get("model_history_protocol") == 2
             and "execution" not in owner["workflow"]["nodes"][node["id"]]

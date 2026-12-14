@@ -71,6 +71,9 @@ def test_default_wait_surfaces_child_question_while_real_sibling_is_active(tmp_p
             assert observed.wait_reason == "control_available"
             assert observed.snapshot.state == "running"
             question = (await root.pending())[0]
+            selected = await root.wait_for_control(wait_timeout=0)
+            assert selected.wait_reason == "control_available"
+            assert selected.controls == (question,)
             assert question["kind"] == "input" and question["ref"]["run_id"] != root.ref.run_id
             assert not release.is_set()
             terminal = await root.wait(wait_timeout=0.02, terminal_only=True)
