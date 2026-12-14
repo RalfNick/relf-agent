@@ -253,9 +253,18 @@ def test_public_child_question_observation_and_reply_keep_original_owner(tmp_pat
                     },
                 )
             ).submit("Choose", command_id="start")
-            waiting = await root.wait(wait_timeout=1)
-            assert waiting.snapshot.state == "waiting_input"
-            question = (await root.pending())[0]
+            # The child may publish its question before the parent adopts the pause.
+            async with asyncio.timeout(1):
+                waiting = await root.wait(wait_timeout=1)
+                snapshot = waiting.snapshot
+                if snapshot.state == "running":
+                    assert waiting.wait_reason == "control_available"
+                (question,) = await root.pending()
+                assert question["kind"] == "input"
+                while snapshot.state == "running":
+                    await asyncio.sleep(0.01)
+                    snapshot = await root.status()
+                assert snapshot.state == "waiting_input"
             child = await runtime.aattach(RunRef.from_dict(question["ref"]))
             assert child.ref.run_id != root.ref.run_id
             observer = asyncio.create_task(root.wait(terminal_only=True))
