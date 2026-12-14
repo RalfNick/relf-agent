@@ -79,6 +79,14 @@ class MemoryAdmissionPolicy:
         return FactProposal(**data)
 
 
+def _admission_policy(policy):
+    if policy is None:
+        return MemoryAdmissionPolicy()
+    if not isinstance(policy, MemoryAdmissionPolicy):
+        raise ValidationError("Memory admission requires a host policy")
+    return policy
+
+
 class MemoryExtractor(Protocol):
     identity: dict
 
@@ -89,7 +97,7 @@ class MemoryExtractor(Protocol):
 
 class RuleMemoryExtractor:
     def __init__(self, policy=None):
-        self.policy = policy or MemoryAdmissionPolicy()
+        self.policy = _admission_policy(policy)
 
     @property
     def identity(self):
@@ -106,7 +114,7 @@ class ModelMemoryExtractor:
     """One tool-free managed Run; field selection cannot fabricate fact values."""
 
     def __init__(self, policy=None, *, provider="default", max_context_chars=32768):
-        self.policy = policy or MemoryAdmissionPolicy()
+        self.policy = _admission_policy(policy)
         fields = self.policy.identity["fields"]
         self.agent = AgentSpec(
             "memory-extractor",

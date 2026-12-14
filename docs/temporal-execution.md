@@ -68,9 +68,10 @@ authorization must return `None` after completing its check or raise a typed den
 In the current source, the Worker checks the registered policy object, callable
 and release identity before dispatch, including user-input authorization. Removing
 or replacing a policy requires a new registration. An explicit `policy_identity`
-defines the release identity. When omitted, a custom policy must keep its
-declared `identity` stable. These in-process checks do not verify transitive
-dependencies or code equivalence across Worker deployments.
+requires a callable policy and defines its release identity. Without an explicit
+identity, a custom policy must keep its declared `identity` stable. These
+in-process checks do not verify transitive dependencies or code equivalence
+across Worker deployments.
 
 The default `runtime.manifest` supports this native subset. The explicit
 `runtime.orchestration_release` adds Graph/DAG/Team/nesting and registered RAG,
@@ -161,7 +162,14 @@ Write tools require an EffectJournal. The default
 `await journal.initialize()`, persists dispatch intent and immutable received
 observations. Pass it to TemporalRuntime(journal=journal). The public structural
 EffectJournal port supports replacement with matching atomicity/exclusion contracts.
-PostgreSQL is evidence storage, not a second execution authority.
+Workflow History owns execution. The current source binds each Worker to its
+registered executor and journal. A write that finishes during reconfiguration
+keeps its receipt with the original intent when that journal is still valid.
+If the journal registration changed, the Action remains uncertain. Restore the
+matching Worker and reconcile with the original key. The Worker validates the
+release before adopting a cached receipt or confirming an acknowledgement.
+Recovery rechecks it after reading the journal and before a business query.
+A changed policy, executor or journal cannot redirect that query to a replacement.
 
 Activities use one dispatch attempt, with no automatic write retry after a lost
 reply. Uncertain Actions keep their credit hold. Reconcile by the original key with

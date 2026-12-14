@@ -7,7 +7,7 @@ from dataclasses import asdict
 
 from .errors import DefinitionMismatch, RalfError, ValidationError
 from .memory import memory_call
-from .memory_extraction import MemoryAdmissionPolicy, RuleMemoryExtractor
+from .memory_extraction import RuleMemoryExtractor, _admission_policy
 from .ports import is_async_callable
 from .recall import RecallPage, RecallQuery
 from .task_controls import _binding
@@ -30,10 +30,8 @@ class MemoryPipeline:
     ):
         self.engine = engine
         self.memory = engine.memory if memory is None else memory
-        self.policy = policy or MemoryAdmissionPolicy()
-        self.extractor = extractor or RuleMemoryExtractor(self.policy)
-        if not isinstance(self.policy, MemoryAdmissionPolicy):
-            raise ValidationError("Memory admission requires a host policy")
+        self.policy = _admission_policy(policy)
+        self.extractor = RuleMemoryExtractor(self.policy) if extractor is None else extractor
         if not isinstance(namespace, str) or not namespace.strip() or len(namespace) > 128:
             raise ValidationError("Memory namespace must be bounded text")
         self.namespace = namespace

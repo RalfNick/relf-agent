@@ -251,3 +251,9 @@ def test_scope_with_extra_identity_fields_is_not_reduced_to_a_shared_address():
         r.TemporalEngine(
             StateClient(), task_queue="q", release=worker_runtime().manifest, scope=ExtraScope()
         )
+
+
+@pytest.mark.parametrize("identity", [{"kind": "required", "version": "1"}, {}, False])
+def test_policy_identity_without_authorization_is_refused(identity):
+    with pytest.raises(ValidationError, match="policy"):
+        tool_call([], policy_identity=identity)

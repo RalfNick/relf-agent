@@ -83,9 +83,13 @@ returns the last validated snapshot with its actual `observed_at`. Submission an
 async attachment seed the cache. In the current source, a delayed observation with
 a lower `state_revision` cannot replace a newer snapshot or refresh its timestamp.
 Direct `status()` and `diagnostics()` report their own query results. A zero-timeout
-wait reads the retained snapshot without issuing a query. When the cached revision
-advances during a control query, the wait discards the older prompts and checks
-the new state within the original deadline. Query errors propagate;
+wait reads the retained snapshot without issuing a query. Live handles for the
+same RunRef on one Runtime share validated observations. An applied control
+receipt raises the minimum revision for that Run. A delayed pending query,
+including a child approval, cannot reinstate an older prompt. A wait uses its
+original deadline. If only a pre-command snapshot is available at timeout,
+the result reports `observation_timeout` with that snapshot's original timestamp
+and no actionable controls. Query errors propagate and
 caller cancellation propagates CancelledError and stops only observation.
 Transport/query TimeoutError propagates; only expiration of this wait's own timer
 becomes observation_timeout. Cached/returned values are detached. Timeout never creates a business timed_out
