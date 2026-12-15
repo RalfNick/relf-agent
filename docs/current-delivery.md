@@ -35,6 +35,9 @@ relf-docs --help
 
 ### a22 版本核对
 
+[同提交完整门禁](https://github.com/RalfNick/relf-agent/actions/runs/49495052767)在首次运行中通过全部 12 项作业。Python 3.11、3.12、3.13 的回归和安装检查通过，Ubuntu 七组远程契约通过。两组 Composition 总耗时 36 分 35 秒。
+
+
 查看[发行说明](releases/0.1.0a22.md)和[同版本四份制品摘要](https://github.com/RalfNick/relf-agent/blob/v0.1.0a22/tools/unified_candidate_artifacts.json)。SDK 与资料助手应安装在同一环境中。
 
 ### a21 正式发布与安装验收

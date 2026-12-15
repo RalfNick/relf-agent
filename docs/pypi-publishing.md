@@ -1,13 +1,15 @@
 # SDK PyPI 发布
 
-SDK `relf-agent 0.1.0a21` 已发布到[正式 PyPI](https://pypi.org/project/relf-agent/0.1.0a21/)。资料助手由 [GitHub Release](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a21) 提供。见[安装验收](current-delivery.md#a21-正式发布与安装验收)和[正式发布工作流](https://github.com/RalfNick/relf-agent/actions/runs/47587360462)。
+SDK `relf-agent` 的发布仅使用通过同一轮完整验收的 wheel 和 sdist。
+资料助手留在 [GitHub Release](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a22)，不上传至包索引。
 
-## a21 原包与验收
+## a22 原包与验收
 
 手动工作流为 [alpha21-pypi-publish.yml](../.github/workflows/alpha21-pypi-publish.yml)。
-它从 a21 标签提交 `2e6ede54c17b40787bcbc6d2104b6c1c27e05a35`
-读取冻结清单，使用 [CI 47515321691 的第 1 次运行](https://github.com/RalfNick/relf-agent/actions/runs/47515321691/attempts/1)。
-该次运行的 12 个作业覆盖 Ubuntu 五组远程契约及 Python 3.11–3.13 的完整回归和安装检查。
+TestPyPI 和 PyPI 的 Trusted Publisher 均绑定此文件名，发布版本由校验脚本固定。
+它从 a22 标签提交 `adb6da42c12a545d30b312f14bdb7c129c6eecea`
+读取冻结清单，使用 [CI 49495052767 的第 1 次运行](https://github.com/RalfNick/relf-agent/actions/runs/49495052767/attempts/1)。
+该次运行的 12 个作业覆盖 Ubuntu 七组远程契约及 Python 3.11–3.13 的完整回归和安装检查。
 
 预检确认标签、公开 Release、原 CI 和各作业都对应同一提交，再下载 SDK
 wheel 与 sdist。它复核两份文件的公开元数据、长度和 SHA-256，并运行
@@ -40,20 +42,20 @@ OIDC 所需的 `id-token: write` 只授予上传作业。
    版本和两份 SHA-256，再从 TestPyPI 下载并安装精确版本。SDK 的运行依赖单独从正式
    PyPI 安装，目标 SDK 从 TestPyPI 使用 `--no-deps` 安装。[TestPyPI 指南](https://packaging.python.org/en/latest/guides/using-testpypi/)
 3. TestPyPI 演练通过并取得正式发布授权后，手动选择 `pypi`。上传完成后，从
-   PyPI 匿名安装 `relf-agent==0.1.0a21`，复核两份文件摘要、`pip check`、
+   PyPI 匿名安装 `relf-agent==0.1.0a22`，复核两份文件摘要、`pip check`、
    CLI 与导入版本，并复跑本地审批和恢复。保留发布回执，之后同步索引安装入口。
 
 ## 本地预检
 
-在含 a21 标签提交的仓库中运行。为 `--output` 提供一个尚未存在的目录。
+在含 a22 标签提交的仓库中运行。为 `--output` 提供一个尚未存在的目录。
 
 ```bash
-python3.12 tools/check_alpha21_publication.py --output /tmp/relf-a21-sdk
+python3.12 tools/check_sdk_publication.py --output /tmp/relf-a22-sdk
 python -m twine check --strict \
-  /tmp/relf-a21-sdk/relf_agent-0.1.0a21-py3-none-any.whl \
-  /tmp/relf-a21-sdk/relf_agent-0.1.0a21.tar.gz
+  /tmp/relf-a22-sdk/relf_agent-0.1.0a22-py3-none-any.whl \
+  /tmp/relf-a22-sdk/relf_agent-0.1.0a22.tar.gz
 ```
 
-历史版本见 [a8](pypi-publishing-alpha8.md)、
+历史版本见 [a21](https://github.com/RalfNick/relf-agent/blob/adb6da42c12a545d30b312f14bdb7c129c6eecea/docs/pypi-publishing.md)、[a8](pypi-publishing-alpha8.md)、
 [a7](pypi-publishing-alpha7.md)、[a6](pypi-publishing-alpha6.md)、
 [a5](pypi-publishing-alpha5.md) 和 [a4](pypi-publishing-alpha4.md) 的各自发布流程。

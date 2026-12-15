@@ -1,4 +1,4 @@
-"""Prepare the original, qualified a21 SDK archives for a separate upload job."""
+"""Prepare the original, qualified a22 SDK archives for a separate upload job."""
 
 import argparse
 import hashlib
@@ -12,11 +12,11 @@ from stage_alpha1_candidate import MAX_ASSET_BYTES, AssetRedirect
 
 REPOSITORY = "RalfNick/relf-agent"
 REPOSITORY_ID = 1405169929
-VERSION = "0.1.0a21"
+VERSION = "0.1.0a22"
 TAG = "v" + VERSION
-RELEASE_ID = 470326047
-RELEASE_SHA = "2e6ede54c17b40787bcbc6d2104b6c1c27e05a35"
-RUN_ID = 47515321691
+RELEASE_ID = 482935610
+RELEASE_SHA = "adb6da42c12a545d30b312f14bdb7c129c6eecea"
+RUN_ID = 49495052767
 RUN_ATTEMPT = 1
 RUN_PATH = f"/actions/runs/{RUN_ID}/attempts/{RUN_ATTEMPT}"
 JOBS_PATH = RUN_PATH + "/jobs?per_page=100"
@@ -62,7 +62,7 @@ def verify_gate(run, result):
     if not matches(run, expected_run) or any(
         not matches(run.get(field) or {}, repository) for field in ("repository", "head_repository")
     ):
-        raise RuntimeError("a21_gate_run_mismatch")
+        raise RuntimeError("a22_gate_run_mismatch")
 
     jobs = result.get("jobs", [])
     count = len(REQUIRED_JOBS)
@@ -72,7 +72,7 @@ def verify_gate(run, result):
         or {job["name"] for job in jobs} != REQUIRED_JOBS
         or any(not matches(job, {**completed, "run_id": RUN_ID}) for job in jobs)
     ):
-        raise RuntimeError("a21_gate_jobs_mismatch")
+        raise RuntimeError("a22_gate_jobs_mismatch")
 
 
 def verify_release(tag, release, expected):
@@ -88,11 +88,11 @@ def verify_release(tag, release, expected):
         or not matches(release, identity)
         or not release.get("published_at")
     ):
-        raise RuntimeError("a21_public_release_mismatch")
+        raise RuntimeError("a22_public_release_mismatch")
 
     assets = [asset for asset in release["assets"] if asset.get("name") in expected]
     if len(assets) != len(expected) or {asset["name"] for asset in assets} != set(expected):
-        raise RuntimeError("a21_sdk_asset_set_mismatch")
+        raise RuntimeError("a22_sdk_asset_set_mismatch")
     for asset in assets:
         name, size = asset["name"], asset.get("size")
         if (
@@ -102,13 +102,13 @@ def verify_release(tag, release, expected):
             or type(size) is not int
             or not 0 < size <= MAX_ASSET_BYTES
         ):
-            raise RuntimeError(f"a21_sdk_asset_metadata_mismatch: {name}")
+            raise RuntimeError(f"a22_sdk_asset_metadata_mismatch: {name}")
     return assets
 
 
 def prepare(manifest, fetch_json, download, output):
     if not matches(manifest, {"version": VERSION, "distribution_name": "relf-agent"}):
-        raise RuntimeError("a21_manifest_mismatch")
+        raise RuntimeError("a22_manifest_mismatch")
     expected = {name: manifest["artifacts"][name] for name in SDK_FILES}
     verify_gate(fetch_json(RUN_PATH), fetch_json(JOBS_PATH))
     assets = verify_release(fetch_json(TAG_PATH), fetch_json(RELEASE_PATH), expected)
@@ -117,7 +117,7 @@ def prepare(manifest, fetch_json, download, output):
         name, size = asset["name"], asset["size"]
         blob = download(asset["browser_download_url"], size)
         if len(blob) != size or hashlib.sha256(blob).hexdigest() != expected[name]:
-            raise RuntimeError(f"a21_sdk_asset_bytes_mismatch: {name}")
+            raise RuntimeError(f"a22_sdk_asset_bytes_mismatch: {name}")
         blobs[name] = blob
 
     output.mkdir()
@@ -127,7 +127,7 @@ def prepare(manifest, fetch_json, download, output):
 
 
 def fetch_json(path):
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "relf-a21-publication"}
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "relf-a22-publication"}
     if token := os.environ.get("GITHUB_TOKEN"):
         headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(
@@ -137,12 +137,12 @@ def fetch_json(path):
     with urllib.request.build_opener(AssetRedirect()).open(request, timeout=30) as response:
         data = response.read(limit + 1)
     if len(data) > limit:
-        raise RuntimeError("a21_github_response_too_large")
+        raise RuntimeError("a22_github_response_too_large")
     return json.loads(data)
 
 
 def download(url, size):
-    request = urllib.request.Request(url, headers={"User-Agent": "relf-a21-publication"})
+    request = urllib.request.Request(url, headers={"User-Agent": "relf-a22-publication"})
     with urllib.request.build_opener(AssetRedirect()).open(request, timeout=90) as response:
         return response.read(size + 1)
 
