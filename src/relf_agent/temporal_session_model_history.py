@@ -188,6 +188,7 @@ def frame(state):
         else {"kind": "temporal-run-history", "run_id": state.run_id}
     )
     from .temporal_native_session_fork import NATIVE_RECALL
+    from .temporal_state import _copy_json_tree
 
     inherited, groups = [], []
     for ancestor in state.request.get("session_lineage", {}).get(NATIVE_RECALL, []):
@@ -204,8 +205,9 @@ def frame(state):
     return {
         "version": 1,
         "history": copy.deepcopy(state.messages),
-        "turns": copy.deepcopy(
-            inherited + (native["published"].get(current_stream, []) if native else [])
+        "turns": _copy_json_tree(
+            inherited + (native["published"].get(current_stream, []) if native else []),
+            {},
         ),
         "stream": current_stream,
         "snapshot": snapshot,
