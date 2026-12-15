@@ -2,6 +2,7 @@
 
 import asyncio
 import copy
+import gc
 import json
 import secrets
 
@@ -62,6 +63,27 @@ class SyntheticCredentials:
 
     async def aclose(self):
         self.close_calls += 1
+
+
+def test_connected_peer_is_prepared_after_the_last_rewrite(tmp_path, monkeypatch):
+    from tests import connected_coding_fixture as fixture
+    from tests.coding_cli_fixture import ready_cli
+
+    prepared = []
+
+    def prepare(cli):
+        ready_cli(cli)
+        prepared.append(cli.read_bytes())
+
+    monkeypatch.setattr(fixture, "ready_cli", prepare)
+    engine, runner, journal = application(tmp_path, source=SyntheticCredentials(synthetic_key()))
+    try:
+        assert prepared == [(tmp_path / "codex_rpc_docker_fixture").read_bytes()]
+        assert not (tmp_path / "docker.json").exists()
+    finally:
+        asyncio.run(runner.aclose())
+        journal.close()
+        engine.close()
 
 
 def synthetic_key():
@@ -138,6 +160,7 @@ def test_source_failures_cannot_leak_exception_chain_or_start_native_business(tm
 
 @pytest.mark.parametrize("stop", ["caller_cancel", "runner_close"])
 def test_cancelled_resolution_retires_original_owner_without_auth_or_reread(tmp_path, stop):
+    gc.collect()  # Retire earlier fixtures before the bounded native launch.
     key = synthetic_key()
     source = SyntheticCredentials(key, "blocked")
     engine, runner, journal = application(tmp_path, source=source)

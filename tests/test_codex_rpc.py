@@ -524,8 +524,9 @@ def test_cancelled_start_during_real_pipe_setup_and_shutdown_retains_pid(tmp_pat
                 with open({str(heartbeat)!r}, 'w') as heartbeat:
                     heartbeat.write(str(time.monotonic()))
                 time.sleep(.01)
-        with open({str(identity)!r}, 'w') as identity:
+        with open({str(identity.with_suffix(".tmp"))!r}, 'w') as identity:
             json.dump([os.getpid(), child], identity)
+        os.replace(identity.name, {str(identity)!r})
         time.sleep(10)
     """)
     )

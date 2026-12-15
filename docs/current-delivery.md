@@ -1,11 +1,11 @@
 # 当前交付
 
-## 0.1.0a21
+## 0.1.0a22
 
 | 发行包 | 安装来源 |
 | --- | --- |
-| SDK `relf-agent==0.1.0a21` | [正式 PyPI](https://pypi.org/project/relf-agent/0.1.0a21/) |
-| 资料助手 `relf-local-documents-example==0.1.0a21` | [GitHub Release](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a21)，精确依赖同版本 SDK |
+| SDK `relf-agent==0.1.0a22` | [正式 PyPI](https://pypi.org/project/relf-agent/0.1.0a22/) |
+| 资料助手 `relf-local-documents-example==0.1.0a22` | [GitHub Release](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a22)，精确依赖同版本 SDK |
 
 ### 安装 SDK
 
@@ -14,24 +14,28 @@
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install relf-agent==0.1.0a21
+python -m pip install relf-agent==0.1.0a22
 python -m pip check
 relf --version
 ```
 
-确认 CLI 输出 `Relf-Agent 0.1.0a21` 后，按[快速开始](getting-started.md)运行离线示例。
+确认 CLI 输出 `Relf-Agent 0.1.0a22` 后，按[快速开始](getting-started.md)运行离线示例。
 
 ### 安装资料助手
 
 在已经安装 SDK 的虚拟环境中运行。
 
 ```bash
-python -m pip install 'https://github.com/RalfNick/relf-agent/releases/download/v0.1.0a21/relf_local_documents_example-0.1.0a21-py3-none-any.whl#sha256=1e1217800eaa1e412cf6ec0ba971945f04c9a5a95732e38e80684391ed691b85'
+python -m pip install 'https://github.com/RalfNick/relf-agent/releases/download/v0.1.0a22/relf_local_documents_example-0.1.0a22-py3-none-any.whl#sha256=25e303e17bc89cf04ccc28ebcd7caf4b1952c67c16b672df395cfe78d9ff5e98'
 python -m pip check
 relf-docs --help
 ```
 
 从同一 GitHub Release 下载资料助手 sdist，核对 SHA-256 后解压配置与示例资料。操作见[资料助手教程](../examples/local_documents/README.md)。
+
+### a22 版本核对
+
+查看[发行说明](releases/0.1.0a22.md)和[同版本四份制品摘要](https://github.com/RalfNick/relf-agent/blob/v0.1.0a22/tools/unified_candidate_artifacts.json)。SDK 与资料助手应安装在同一环境中。
 
 ### a21 正式发布与安装验收
 

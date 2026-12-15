@@ -15,7 +15,7 @@ Use Python 3.11–3.13. The commands below use Python 3.12. The offline ticket d
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install relf-agent==0.1.0a21
+python -m pip install relf-agent==0.1.0a22
 relf --db demo.sqlite --format text demo --ticket INC-001
 ```
 

@@ -151,10 +151,11 @@ def test_rejects_mixed_attempts_and_changed_assets(release, evidence, tmp_path, 
 
 
 def test_public_install_commands_use_pypi_sdk_and_frozen_example_wheel():
+    from relf_agent import __version__
+
     manifest = json.loads((ROOT / "tools/unified_candidate_artifacts.json").read_text())
     version = manifest["version"]
-    if version != "0.1.0a21":
-        pytest.skip("a21 is no longer the current installation entry")
+    assert version == __version__
     example = next(
         name
         for name in manifest["artifacts"]

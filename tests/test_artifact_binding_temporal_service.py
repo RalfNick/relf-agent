@@ -218,8 +218,18 @@ def verify_artifact_restart(tmp_path, monkeypatch, kind, backend_kind, *, lose_p
                     )
                     if handle is None:
                         handle = current
-                        done = await engine.drive(handle.run_id, wait_seconds=20)
+                        # A parallel graph can surface one approval while its sibling
+                        # still awaits model dispatch admission on this Worker.
+                        async with asyncio.timeout(20):
+                            done = await engine.drive(handle.run_id, wait_seconds=20)
+                            if kind == "graph":
+                                while done.state == "waiting_approval" and len(done.pending) < 2:
+                                    await asyncio.sleep(0.05)
+                                    done = await engine.status(handle.run_id)
                         await require_state(engine, done, "waiting_approval")
+                        if kind == "graph":
+                            assert len(done.pending) == 2
+                            assert len({item["run_id"] for item in done.pending}) == 2
                         assert not observed, done
                     else:
                         assert current == handle
