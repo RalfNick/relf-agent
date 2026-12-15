@@ -149,14 +149,49 @@ with SQLiteArtifactStore(".ralf/artifacts.sqlite", max_bytes=65536, capacity=128
 ```
 
 ArtifactStore exposes put/get/delete/close; AsyncArtifactStore exposes native
-async equivalents and aclose for user adapters. InMemoryArtifactStore and
-SQLiteArtifactStore implement the sync port with thread-safe operations. A tool
+async equivalents and aclose. InMemoryArtifactStore, SQLiteArtifactStore and
+FileArtifactStore implement the sync port. PostgresArtifactStore implements the
+async port. A tool
 may use these stores explicitly through InvocationContext.scope. A remote
 implementation must enforce the same Scope, immutable reference/content,
 bounded reads, atomic duplicate/capacity and completed lifecycle contract.
-Redis/PostgreSQL/vector adapters implement other data ports; they are not
-ArtifactStore adapters. S3/object storage and automatic thread adapters are
-pending.
+S3/object storage and automatic thread adapters are pending.
+
+### 让 Worker 共用 PostgreSQL Artifact
+
+安装 `relf-agent[postgres]`，并由宿主通过环境变量提供 DSN。下例可放入
+`components.context_assembler`。同一后端声明也可填入每 Agent 的
+`scoped-store` 绑定的 `backend`。Local 和 Temporal 均使用异步装配。
+
+```json
+{
+  "adapter": "managed-data-async",
+  "config": {
+    "namespace": "tool-evidence",
+    "tool_result_chars": 2048,
+    "artifacts": {
+      "adapter": "postgres",
+      "config": {
+        "dsn_env": "RELF_ARTIFACT_DSN",
+        "backend_id": "shared-tool-evidence-v1",
+        "max_bytes": 1048576,
+        "capacity": 1024
+      }
+    }
+  }
+}
+```
+
+首次部署可用 `PostgresArtifactStore.connect(...)` 后调用
+`await store.initialize()`，或在配置中显式设 `initialize: true`。
+日常 Worker 装配默认只查找既有表。由 Profile 或 `connect()` 创建的连接
+由宿主关闭；直接传入 autocommit 的 psycopg 异步连接时默认由调用方管理。
+
+共用数据的 Worker 使用同一个数据库、Schema、`backend_id` 和容量配置。
+每个 Scope 与 namespace 的并发写入在数据库事务中检查重复和容量。
+读取校验原引用、内容摘要与字节限额。过期记录继续占用容量，显式删除后释放。
+Worker 重启沿原 Context 阶段核验已经写入的产物。
+[PostgreSQL 事务级咨询锁](https://www.postgresql.org/docs/16/explicit-locking.html#ADVISORY-LOCKS)
 
 References bind backend, workspace, principal, namespace, SHA256 content, UTF-8
 byte length and finite optional expiry. Identical content/metadata returns the
@@ -172,6 +207,8 @@ FULL WAL, and rejects externally uncommitted transactions.
 
 Content/metadata IDs provide integrity, not authentication or enterprise IAM.
 A trusted host must establish Scope; do not accept arbitrary caller Scope.
+Use [ImageArtifacts](vision-inputs.md#用-artifact-在后续-turn-复用图片)
+to store validated images in a selected namespace and load them into a fixed VisionInput.
 Capacity is per namespace and not a global disk quota. Expired entries remain
 until explicit delete; deletion can break historical Run recovery. Deletion
 success means the logical entry was removed, not secure erasure/backups cleanup.

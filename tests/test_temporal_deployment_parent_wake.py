@@ -25,6 +25,7 @@ def parent(monkeypatch, version=2, *, terminal=False):
     child = {"run_id": "child", "dispatch_started": True, "settled": False}
     state = SimpleNamespace(
         manifest=manifest,
+        kind="graph",
         scope={"workspace": "wake", "principal": "owner"},
         run_id="parent",
         epoch="parent-epoch",

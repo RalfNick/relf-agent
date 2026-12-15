@@ -642,11 +642,12 @@ def adopt_child_stop(state, run_id, evidence):
         if evidence == previous:
             return {"run_id": run_id, "recorded": True}
     call["physical_stop_proof"] = copy.deepcopy(evidence)
+    node_event = {}
     if orchestration_enabled(state.manifest) and hasattr(state, "_adopt_child_result"):
-        state._adopt_child_result(call)
+        node_event = state._adopt_child_result(call) or {}
     state._emit(
         "coding_composition_child_stop_observed",
-        {"run_id": run_id, "physical_stopped": evidence["physical_stopped"]},
+        {"run_id": run_id, "physical_stopped": evidence["physical_stopped"], **node_event},
     )
     refresh_parent_stop(state)
     return {"run_id": run_id, "recorded": True}

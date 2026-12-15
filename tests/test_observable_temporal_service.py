@@ -95,7 +95,8 @@ def test_actual_temporal_middleware_approval_restart_and_resumed_events():
             )
             history = await client.get_workflow_handle(handle.run_id).fetch_history()
             await replay_temporal_history(
-                WorkflowHistory.from_json(handle.run_id, history.to_json())
+                WorkflowHistory.from_json(handle.run_id, history.to_json()),
+                namespace=client.namespace,
             )
 
     asyncio.run(run())

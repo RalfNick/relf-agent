@@ -21,6 +21,71 @@ python -m agent_app query --query 'pool timeout' --command-id answer-first
 relf --db .ralf/runs.sqlite --factory agent_app.runtime:create_engine resume RUN_ID
 ```
 
+## 摄取并引用 CSV 数据行
+
+在支持 CSV 的开发版本中，`ingest` starter 会根据 `.csv` 后缀选择解析器和行分块器。
+将下面的文件替换为你自己的 UTF-8 CSV，然后按表中的词项检索。
+
+```sh
+python -m agent_app ingest /absolute/path/incidents.csv --document-id incidents --command-id import-incidents --expected-version 0
+python -m agent_app query --query 'connection timeout' --command-id answer-incidents
+```
+
+第一行是表头，列名去掉首尾空白后必须非空且唯一。数据行沿原顺序生成，每行
+一个块。引号内的逗号、换行和双引号保留为单元格内容，公式和数字按原字符串
+保存。行号从第一个数据行起按 1 计数，跳过全空物理行，多行单元格仍属于一条
+数据行。引用包含来源 URI、文档版本和形如
+`{"row":2,"values":{"id":"B4","summary":"connection timeout"}}` 的摘录。
+
+SDK 可独立选择两个组件。沿用原知识存储和 `ingest` 调用，将来源的
+`media_type` 设置为 `text/csv`。
+
+```python
+from relf_agent import CsvDocumentParser, CsvRowChunker, IngestionCoordinator
+
+coordinator = IngestionCoordinator(
+    store,
+    parser=CsvDocumentParser(),
+    chunker=CsvRowChunker(),
+)
+```
+
+块元数据的 `_chunk.csv_row` 是逻辑数据行号。摄取回执沿用
+`parsed_character`，记录解析后文本中的块位置及原文件摘要。同一命令在重启后
+可找回首次回执，更新继续使用新命令和当前文档版本。输入上限为 1 MiB、128 列、
+4096 个数据行。每行解析后最多 4096 字符，全文解析后最多 1 MiB 字符。列数不符、
+无效 UTF-8 或超出限制时，整份文件在写入前拒绝。
+
+## 摄取并引用 Excel 工作表行
+
+从包含 XLSX 支持的候选 wheel 安装可选依赖，并用相同的 `ingest` starter
+摄取你选择的工作簿。
+
+```sh
+pip install '/path/to/relf_agent-version-py3-none-any.whl[xlsx]'
+relf init my-sheet-agent --template ingest
+cd my-sheet-agent
+python -m agent_app ingest /absolute/path/incidents.xlsx --document-id incidents --command-id import-incidents --expected-version 0
+python -m agent_app query --query 'connection timeout' --command-id answer-incidents
+```
+
+每个可见工作表的物理第 1 行提供唯一的文本列名。每个非空数据行生成一个块，
+保留 Excel 原始行号。摘录包含 `sheet`、`row` 和 `values`，块元数据记录
+`_chunk.xlsx_sheet` 和 `_chunk.xlsx_row`。跨进程重提可找回原摄取回执，
+更新工作簿使用新命令和当前文档版本。
+
+公式单元格读取 Excel 保存的缓存值，缺少缓存时按空单元格处理。日期和时间转成
+文本，数字和布尔值保留类型。摄取会跳过隐藏工作表，提取可见表中的底层单元格值。
+行列隐藏、筛选、合并和显示格式属于 Excel 展示规则。支持普通无宏表格工作簿，
+上限为 1 MiB 源文件、8 MiB 展开大小、32 张表、每张表 128 列及物理行号 8192。
+整份文件最多生成 4096 个数据块。此入口适合表格知识摄取。
+[openpyxl 只读模式与缓存值](https://openpyxl.readthedocs.io/en/stable/tutorial.html#loading-from-a-file)
+
+SDK 可向 `IngestionCoordinator` 提供 `XlsxDocumentParser()` 与
+`XlsxRowChunker()`。来源的媒体类型使用
+`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`。
+原来源 URI、文件摘要、文档版本和提交原子性沿用既有知识库契约。
+
 ## SDK 默认链路
 
 ```python
@@ -84,11 +149,39 @@ Parser／Chunker 不做 I/O，不能返回 coroutine、generator、contextmanage
 
 取消或网络回复丢失时，事务可能已经提交。使用完全相同的 command ID 和请求查询／重提，恢复原回执；不要自动生成新 ID 盲目重试。Coordinator 借用 Store；宿主负责连接初始化与关闭，不拥有 Run 执行权。内存后端回执仅在进程存活期间存在，SQLite／PostgreSQL 才提供跨进程保存。
 
+## 删除文档并找回原回执
+
+内存、SQLite 和 PostgreSQL 知识库接受显式删除命令。指定当前文档版本和宿主
+生成的 `command_id`。例如 SQLite 先从版本 1 删除，再只读查找原回执：
+
+```python
+deleted_version = store.delete(
+    scope, "runbooks", "pool", expected_version=1, command_id="delete-pool-001"
+)
+receipt = store.deletion_receipt(scope, "runbooks", "delete-pool-001")
+assert receipt.document_id == "pool" and receipt.document_version == deleted_version
+```
+
+PostgreSQL 对应方法使用 `await`，初始化时会添加回执表。删除标记、知识块和
+词项的移除，以及原回执在一次事务中生效。SQLite 与 PostgreSQL 回执可跨进程
+读取。内存实现的回执跟随实例。删除响应丢失时，重提同一命令及原始版本会返回
+原删除版本。已存在更新版本时，重提旧命令仍返回历史版本，同时保留当前内容。
+同一 Scope 和 namespace 下，同一个删除命令更换文档或预期版本会报
+`IdempotencyConflict`。每个 Scope 和 namespace 可保留 4096 份删除回执，
+与摄取回执独立计数。
+
+词法检索在提交后读取最新删除状态。向量检索回读原知识权威，会过滤已经删除或
+版本过时的向量命中。可[按原回执物理清理向量](hybrid-retrieval.md#重建和清理向量索引)。历史 Run 已经保存
+的模型输入、产物和摄取回执仍按各自的保留契约管理。
+
+每次成功的摄取或带命令 ID 的删除也会按原事务顺序记录一条变更。
+应用可通过[知识变更游标](hybrid-retrieval.md#从知识变更续接索引)驱动独立索引进程。
+
 ## 有界输入与向量索引
 
 默认来源最大 1MiB，解析后正文最大 1MiB 字符，单文档最多 4096 块，源／块元数据各最多 64KiB JSON 字符，展开块文本和元数据分别最多 4MiB。每 Scope／namespace 最多保留 4096 摄取回执；满容量拒绝新写入但仍允许原请求重放。没有自动 TTL、回执清理或迁移；保留去重证据的管理策略另行设计。
 
-向量索引是独立派生数据，必须显式调用既有 `VectorRetriever.index_document`。摄取回执不表示向量已经就绪，也不宣称知识库与 Qdrant 之间存在分布式事务：
+向量索引是独立派生数据，可显式[按摄取回执发布](hybrid-retrieval.md#按摄取回执发布向量)，也可调用 `VectorRetriever.index_document` 重建当前版本。摄取回执不表示向量已经就绪，也不宣称知识库与 Qdrant 之间存在分布式事务：
 
 ```python
 # 已初始化的 index 与显式提供的 embedding；宿主拥有它们的生命周期。

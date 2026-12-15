@@ -3,6 +3,7 @@ import asyncio
 import pytest
 
 from relf_agent import AgentSpec, InMemoryMemory, MemoryAdmissionPolicy, ModelResponse
+from relf_agent.model_evidence import ModelOutputSchemaMismatch
 from tests.test_managed_memory_stage import engine
 from tests.test_managed_model_memory import policy
 
@@ -66,7 +67,12 @@ def test_original_run_selects_grounded_fields_once(tmp_path, keys):
 
 @pytest.mark.parametrize(
     "selection",
-    [ModelResponse(output={"keys": ["invented"]}), ModelResponse(), RuntimeError("lost")],
+    [
+        ModelResponse(output={"keys": ["invented"]}),
+        ModelResponse(),
+        ModelOutputSchemaMismatch({"input_tokens": 7}),
+        RuntimeError("lost"),
+    ],
 )
 def test_optional_failure_never_stores_all_fields_or_replays_business(tmp_path, selection):
     p = Provider(selection)
@@ -75,9 +81,13 @@ def test_optional_failure_never_stores_all_fields_or_replays_business(tmp_path, 
         h = local.submit(AgentSpec("a", "Answer"), "q", command_id="s")
         assert asyncio.run(local.drive(h.run_id)).state == "succeeded"
         record = local.memory_stages(h.run_id)[0]
-        unknown = isinstance(selection, Exception)
+        unknown = isinstance(selection, RuntimeError)
         assert record["status"] == ("outcome_unknown" if unknown else "failed")
         assert record["selection"]["status"] == ("outcome_unknown" if unknown else "failed")
+        if isinstance(selection, ModelOutputSchemaMismatch):
+            receipt = record["selection"]["response"]
+            assert receipt["rejection"] == "output_schema_mismatch"
+            assert receipt["usage"] == {"input_tokens": 7}
         assert local.diagnostics(h.run_id).budget == {
             "limit": 32,
             "held": int(unknown),

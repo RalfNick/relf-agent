@@ -32,7 +32,8 @@ def environment(monkeypatch):
         async def acknowledge(self, envelope, observation):
             received.append((envelope, observation))
 
-    runtime.journal = Journal()
+    # Mirror the original journal captured by TemporalRuntime at registration.
+    runtime.journal = runtime._journal_owner = Journal()
     info = SimpleNamespace(
         workflow_id=proof.intent["run_id"],
         workflow_run_id=client.business_epoch,

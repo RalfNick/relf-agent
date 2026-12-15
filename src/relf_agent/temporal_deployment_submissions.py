@@ -254,14 +254,14 @@ def _record(value, *, request, command_id, scope, namespace, policy):
     return detached(value)
 
 
-async def _lookup(handle, scope, command_id, request, namespace, policy):
+async def _lookup(handle, scope, command_id, fingerprint, namespace, policy):
     return await _query(
         handle,
         {
             "kind": "deployment_submission",
             "scope": scope,
             "command_id": command_id,
-            "payload_digest": digest(request),
+            "payload_digest": fingerprint,
             "admission_policy": policy,
             "namespace": namespace,
         },
@@ -270,31 +270,44 @@ async def _lookup(handle, scope, command_id, request, namespace, policy):
 
 def _fresh(request, manifest, scope):
     from .spec_codec import agent_steps
+    from .temporal_absolute_deadlines import PARENT_PROOF, public_workflow
     from .temporal_bindings import validate_bindings
     from .temporal_managed_context import check_scope
     from .temporal_session_tree import require_tree_admission
     from .temporal_state import validate_request, validate_schema_references
 
+    if public_workflow(request, manifest) is not None and PARENT_PROOF in request:
+        _reject()
     check_scope(manifest, scope)
     for step in agent_steps(request["definition"]):
         validate_schema_references(step["output_schema"])
-    validate_request(request, manifest)
+    validate_request(request, manifest, fresh_handoffs=True)
     validate_bindings(request, manifest, scope)
     require_tree_admission(request, manifest)
 
 
-async def _actual_submission(engine, client, record, scope, command_id, namespace, policy):
+async def _actual_submission(
+    engine, client, record, scope, command_id, namespace, policy, *, start=True
+):
     from .temporal import _sdk
+    from .temporal_absolute_deadlines import public_start_request_field, public_workflow
+    from .temporal_deployment_checkpoint_fork import MARKER, PUBLIC_WORKFLOW, validate_request
     from .temporal_parent_state import PARENT_WORKFLOW_NAME
 
     sdk = _sdk()
     submission, root = record["submission"], record["reservation"]["root_admission"]
     request = submission["request"]
-    workflow = (
-        PARENT_WORKFLOW_NAME
-        if request["definition"]["kind"] in {"graph", "team", "dynamic"}
-        else WORKFLOW_NAME
-    )
+    workflow = public_workflow(request, submission["manifest"])
+    if workflow is None:
+        if MARKER in request:
+            validate_request(request, submission["manifest"])
+            workflow = PUBLIC_WORKFLOW
+        else:
+            workflow = (
+                PARENT_WORKFLOW_NAME
+                if request["definition"]["kind"] in {"graph", "team", "dynamic"}
+                else WORKFLOW_NAME
+            )
     handle = client.get_workflow_handle(
         root["run_id"],
         **({"run_id": record["execution_epoch"]} if record["execution_epoch"] else {}),
@@ -302,13 +315,13 @@ async def _actual_submission(engine, client, record, scope, command_id, namespac
     try:
         description = await handle.describe()
     except sdk[6] as exc:
-        if exc.status != sdk[7].NOT_FOUND or record["execution_epoch"] is not None:
+        if exc.status != sdk[7].NOT_FOUND or record["execution_epoch"] is not None or not start:
             raise
         await _recheck(engine, client, scope, namespace, policy)
         accepted = {
             "scope": scope,
             "command_id": command_id,
-            "request": request,
+            public_start_request_field(request, submission["manifest"]): request,
             "manifest": submission["manifest"],
             "activity_timeout": submission["activity_timeout"],
             "deployment_admission": {"version": 1, "root": root, "lineage": []},
@@ -383,32 +396,160 @@ async def _actual_submission(engine, client, record, scope, command_id, namespac
     return epoch, receipt
 
 
-async def submit(engine, spec, input, *, command_id, budget=32, session_id=None):
+def _logical_submission(engine, spec, input, *, budget, session_id=None):
     from .temporal_bindings import normalize_request
 
-    text(command_id, "Command ID")
-    # SDK JSON payloads turn tuple arrays into lists. Keep the logical request
-    # in that same representation before comparing original History envelopes.
+    # SDK JSON payloads turn tuple arrays into lists. Keep the exact logical request.
     if engine.release.get("deployment_admission_protocol", {}).get("version") == 3:
         from .temporal_deployment_coding_bridge import logical_request
 
-        request = logical_request(spec, input, budget=budget, session_id=session_id)
-    else:
-        request = json.loads(
-            canonical(
-                normalize_request(
-                    submission_request(spec, input, budget=budget, session_id=session_id), None
-                )
-            )
+        return logical_request(spec, input, budget=budget, session_id=session_id)
+    return json.loads(
+        canonical(
+            normalize_request(submission_request(spec, input, budget=budget, session_id=session_id))
         )
+    )
+
+
+async def submission_receipt(engine, spec, input, *, command_id, budget):
+    request = _logical_submission(engine, spec, input, budget=budget)
+    return await _submission_receipt(engine, command_id, digest(request))
+
+
+async def submission_binding_for(engine, spec, input, *, budget):
+    from .submission_evidence import temporal_authority
+
+    request = _logical_submission(engine, spec, input, budget=budget)
+    policy, client, scope = _policy(engine), engine.client, asdict(engine.scope)
+    namespace = await _namespace(engine, client, scope, policy)
+    return {
+        "authority": temporal_authority(namespace["id"], engine.command_registry_id, scope),
+        "fingerprint": digest(request),
+    }
+
+
+async def submission_receipt_by_binding(engine, command_id, binding):
+    return await _submission_receipt(
+        engine, command_id, binding["fingerprint"], authority=binding["authority"]
+    )
+
+
+async def _submission_receipt(engine, command_id, fingerprint, *, authority=None):
+    from .submission_evidence import temporal_authority
+    from .temporal import _sdk
+
+    text(command_id, "Command ID")
+    policy, client, scope = _policy(engine), engine.client, asdict(engine.scope)
+    namespace = await _namespace(engine, client, scope, policy)
+    if authority is not None and authority != temporal_authority(
+        namespace["id"], engine.command_registry_id, scope
+    ):
+        return None
+    sdk = _sdk()
+    try:
+        handle = await _registry(engine, client, scope, namespace, policy, start=False)
+        previous = await _lookup(handle, scope, command_id, fingerprint, namespace, policy)
+        await _recheck(engine, client, scope, namespace, policy)
+        if previous is None:
+            return None
+        _exact(previous, _RECORD_FIELDS)
+        saved = previous["submission"]
+        _exact(saved, _SUBMISSION_FIELDS)
+        request = saved["request"]
+        if digest(request) != fingerprint:
+            _reject()
+        record = _record(
+            previous,
+            request=request,
+            command_id=command_id,
+            scope=scope,
+            namespace=namespace,
+            policy=policy,
+        )
+        _, receipt = await _actual_submission(
+            engine, client, record, scope, command_id, namespace, policy, start=False
+        )
+    except sdk[6] as exc:
+        if exc.status == sdk[7].NOT_FOUND:
+            return None
+        raise
+    if record["run_receipt"] is not None and receipt != record["run_receipt"]:
+        _reject()
+    return _receipt(receipt, command_id=command_id, run_id=record["reservation"]["target"])
+
+
+async def submit(engine, spec, input, *, command_id, budget=32, session_id=None, deadline_at=None):
+    from .local_deadlines import epoch
+    from .temporal_absolute_deadlines import PUBLIC_MARKER, registered
+
+    text(command_id, "Command ID")
+    request = _logical_submission(engine, spec, input, budget=budget, session_id=session_id)
     if session_id is not None:
         raise ValidationError("Temporal shared sessions are not supported")
+    if deadline_at is not None:
+        if engine.release["deployment_admission_protocol"]["version"] not in (
+            2,
+            3,
+        ) or not registered(engine.release, public=True):
+            raise ValidationError(
+                "Absolute deadlines require their published public Worker release"
+            )
+        request.update({PUBLIC_MARKER: 1, "deadline_at": epoch(deadline_at)})
+        owner = getattr(engine, "_coding_submission_owner", None)
+        if owner is not None:
+
+            async def accept():
+                return await _submit_request(engine, request, command_id)
+
+            return await owner.execute(
+                accept,
+                scope=asdict(engine.scope),
+                release_digest=digest(engine.release),
+                request_digest=digest(request),
+            )
+    return await _submit_request(engine, request, command_id)
+
+
+async def _submit_request(engine, request, command_id, *, fork_intent=None):
     policy, client, scope = _policy(engine), engine.client, asdict(engine.scope)
     manifest = detached(engine.release)
     timeout, queue = engine.activity_timeout, engine.task_queue
     namespace = await _namespace(engine, client, scope, policy)
     handle = await _registry(engine, client, scope, namespace, policy)
-    previous = await _lookup(handle, scope, command_id, request, namespace, policy)
+    if fork_intent is None:
+        previous = await _lookup(handle, scope, command_id, digest(request), namespace, policy)
+    else:
+        from .temporal_deployment_checkpoint_fork import (
+            prepare_request,
+            validate_intent,
+            validate_request,
+        )
+
+        validate_intent(fork_intent)
+        previous = await handle.query(
+            "deployment_checkpoint_fork",
+            {
+                "scope": scope,
+                "namespace": namespace,
+                "admission_policy": policy,
+                "command_id": command_id,
+                "intent": fork_intent,
+            },
+        )
+        if type(previous) is dict and set(previous) == {"error"}:
+            from .temporal import _raise_code
+
+            _raise_code(previous["error"])
+        await _recheck(engine, client, scope, namespace, policy)
+        if previous is None:
+            request = await prepare_request(engine, fork_intent, manifest)
+        else:
+            _exact(previous, _RECORD_FIELDS)
+            saved = previous["submission"]
+            _exact(saved, _SUBMISSION_FIELDS)
+            request = saved["request"]
+            if validate_request(request, saved["manifest"])["intent"] != fork_intent:
+                _reject()
     await _recheck(engine, client, scope, namespace, policy)
     if previous is None:
         _fresh(request, manifest, scope)
@@ -490,7 +631,7 @@ async def submit(engine, spec, input, *, command_id, budget=32, session_id=None)
         _reject()
     await _recheck(engine, client, scope, namespace, policy)
     observed = _record(
-        await _lookup(handle, scope, command_id, request, namespace, policy),
+        await _lookup(handle, scope, command_id, digest(request), namespace, policy),
         request=request,
         command_id=command_id,
         scope=scope,
@@ -541,7 +682,7 @@ async def recover_retirement(engine, run_id, closure):
     registry = await _registry(engine, client, scope, namespace, policy, start=False)
     command_id, request = proof["command_id"], proof["request"]
     record = _record(
-        await _lookup(registry, scope, command_id, request, namespace, policy),
+        await _lookup(registry, scope, command_id, digest(request), namespace, policy),
         request=request,
         command_id=command_id,
         scope=scope,

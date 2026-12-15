@@ -87,7 +87,7 @@ def test_external_root_projection_is_once_and_distinct_from_private_session():
     assert projected["session_references"] == []  # External root is sourced only once.
 
 
-def test_private_save_request_keeps_accepted_lineage_and_root_snapshot():
+def test_private_save_request_keeps_accepted_lineage_and_root_snapshot(monkeypatch):
     from relf_agent.temporal_session_save_state import prepare
 
     state, _, _ = child()
@@ -122,7 +122,17 @@ def test_private_save_request_keeps_accepted_lineage_and_root_snapshot():
     model.update(
         status="completed", response={"ok": True, "output": "answer", "tool_calls": [], "usage": {}}
     )
-    assert prepare(state, "answer")
+    get_manifest = TemporalRunState.step_manifest.fget
+    projections = []
+
+    def step_manifest(state):
+        projections.append(state.node)
+        return get_manifest(state)
+
+    with monkeypatch.context() as local:
+        local.setattr(TemporalRunState, "step_manifest", property(step_manifest))
+        assert prepare(state, "answer")
+    assert projections == [state.node]
     _, save = state.next_operation()
     assert save["session_lineage"] == state.request["session_lineage"]
     assert save["session_root_snapshot"] == state.request["session_root_snapshot"]

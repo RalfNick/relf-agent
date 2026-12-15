@@ -5,7 +5,10 @@ import re
 from typing import Protocol
 
 from .errors import ValidationError
+from .graph_state import GraphState
 from .recall import _integer
+from .schema_validation import copy_input_schema
+from .team_state import normalize_access
 from .types import _require_text, canonical, credits
 
 
@@ -80,9 +83,26 @@ def _load_definition(cls, value, kind):
             or set(order) != set(members)
         ):
             raise ValidationError("Member order must list each registered member exactly once")
+        if "state" in value:
+            value["state"] = GraphState(**value["state"])
         return cls(members={name: decode_spec(members[name]) for name in order}, **value)
     except (TypeError, KeyError) as exc:
         raise ValidationError("Invalid orchestration declaration fields") from exc
+
+
+def _image_members(names, members):
+    if (
+        not isinstance(names, (list, tuple))
+        or any(
+            type(name) is not str
+            or name not in members
+            or members[name].get("kind", "agent") != "agent"
+            for name in names
+        )
+        or len(set(names)) != len(names)
+    ):
+        raise ValidationError("image_members must name distinct direct Agent members")
+    return {"image_members": sorted(names)} if names else {}
 
 
 class TeamSpec(_JsonValue):
@@ -99,22 +119,90 @@ class TeamSpec(_JsonValue):
         strategy_config=None,
         child_budget=8,
         max_concurrency=1,
+        max_steps=None,
         max_depth=None,
         version="1",
         completion_policy=None,
+        state=None,
+        state_access=None,
+        state_reducer_members=(),
+        turn_history=None,
+        image_members=(),
+        input_schema=None,
     ):
         _require_text(strategy, "Team strategy")
         if completion_policy is not None:
             _require_text(completion_policy, "Parent completion policy")
+        if max_steps is not None:
+            _integer(max_steps, "Team step limit", 1, 256)
+        if turn_history is not None:
+            _integer(turn_history, "Team turn history", 1, 32)
+            if max_steps is None:
+                raise ValidationError("Team turn history requires max_steps")
         config = {} if strategy_config is None else strategy_config
         if not isinstance(config, dict):
             raise ValidationError("Team strategy config must be a JSON object")
+        definition = _definition(name, members, version, child_budget, max_concurrency, max_depth)
+        if state is None and state_access is not None:
+            raise ValidationError("Team state access requires a GraphState declaration")
+        if (
+            type(state_reducer_members) not in (tuple, list)
+            or any(
+                type(member) is not str or member not in definition["members"]
+                for member in state_reducer_members
+            )
+            or len(set(state_reducer_members)) != len(state_reducer_members)
+            or (state_reducer_members and state is None)
+        ):
+            raise ValidationError("Team state reducers require distinct members and declared state")
+        team_state = {}
+        if state is not None:
+            if not isinstance(state, GraphState):
+                raise ValidationError("Team state requires a GraphState declaration")
+            team_state = {
+                "state": state.to_dict(),
+                **(
+                    {"state_reducer_members": sorted(state_reducer_members)}
+                    if state_reducer_members
+                    else {}
+                ),
+                "state_access": normalize_access(
+                    {} if state_access is None else state_access,
+                    definition["members"],
+                    state.reducers,
+                ),
+            }
+        if strategy == "model-selector":
+            from .team_model_selector import validate_selector_definition
+
+            validate_selector_definition(
+                definition["members"],
+                config,
+                team_state.get("state_access", {}),
+                turn_history,
+                max_steps,
+            )
+        if strategy == "agent-tools":
+            from .agent_tool_team import validate_agent_tool_definition
+
+            validate_agent_tool_definition(
+                definition["members"], config, state, turn_history, max_steps
+            )
         self._data_json = canonical(
             {
                 "kind": "team",
-                **_definition(name, members, version, child_budget, max_concurrency, max_depth),
+                **definition,
                 "strategy": strategy,
                 "strategy_config": config,
+                **team_state,
+                **({"max_steps": max_steps} if max_steps is not None else {}),
+                **({"turn_history": turn_history} if turn_history is not None else {}),
+                **_image_members(image_members, definition["members"]),
+                **(
+                    {"input_schema": copy_input_schema(input_schema)}
+                    if input_schema is not None
+                    else {}
+                ),
                 **(
                     {"completion_policy": completion_policy}
                     if completion_policy is not None
@@ -145,6 +233,9 @@ class DynamicWorkflowSpec(_JsonValue):
         version="1",
         completion_policy=None,
         input_policy=None,
+        state=None,
+        image_members=(),
+        input_schema=None,
     ):
         _require_text(planner, "Planner")
         _require_text(verifier, "Plan verifier")
@@ -156,17 +247,27 @@ class DynamicWorkflowSpec(_JsonValue):
         _integer(max_steps, "Plan step limit", 1, 256)
         if plan_mode not in {"flat", "dag"}:
             raise ValidationError("Plan mode must be flat or dag")
+        if state is not None and (plan_mode != "dag" or not isinstance(state, GraphState)):
+            raise ValidationError("Dynamic Workflow state requires a GraphState and DAG mode")
         if plan_mode == "dag" and planner == "rule":
             planner = "dag-rule"
+        definition = _definition(name, members, version, child_budget, max_concurrency, max_depth)
         self._data_json = canonical(
             {
                 "kind": "dynamic",
-                **_definition(name, members, version, child_budget, max_concurrency, max_depth),
+                **definition,
+                **_image_members(image_members, definition["members"]),
+                **(
+                    {"input_schema": copy_input_schema(input_schema)}
+                    if input_schema is not None
+                    else {}
+                ),
                 "planner": planner,
                 "verifier": verifier,
                 "max_revisions": max_revisions,
                 "max_steps": max_steps,
                 **({"plan_mode": "dag"} if plan_mode == "dag" else {}),
+                **({"state": state.to_dict()} if state is not None else {}),
                 **(
                     {"completion_policy": completion_policy}
                     if completion_policy is not None
@@ -186,13 +287,27 @@ class ChildCall(_JsonValue):
 
 
 class TeamRequest(_JsonValue):
-    def __init__(self, task, members, results, config):
+    def __init__(
+        self,
+        task,
+        members,
+        results,
+        config,
+        *,
+        completed_calls=None,
+        state=None,
+        turns=None,
+        max_steps=None,
+    ):
         self._data_json = canonical(
             {
                 "task": task,
                 "members": list(members),
                 "results": results,
                 "config": config,
+                **({"completed_calls": completed_calls} if completed_calls is not None else {}),
+                **({"state": state} if state is not None else {}),
+                **({"turns": turns, "max_steps": max_steps} if turns is not None else {}),
             }
         )
 

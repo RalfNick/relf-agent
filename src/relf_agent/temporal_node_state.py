@@ -1,9 +1,11 @@
 """Pure node proposals over the original History ToolAction and evidence rules."""
 
 from .errors import RalfError, ValidationError
-from .temporal_node_protocol import action_id
+from .temporal_node_protocol import action_id, direct_input
+from .tool_output_policy import tool_result_for_consumer
 from .types import digest
 from .workflow import validate_output
+from .workflow_executors import is_alias
 
 
 def next_operation(state):
@@ -11,7 +13,12 @@ def next_operation(state):
     manifest = state.manifest["tools"][step["tool"]]
     if not state.actions:
         identity = action_id(state.request)
-        arguments = state.request["input"]
+        if is_alias(step["tool"]):
+            arguments = state.request["input"]
+        else:
+            arguments = getattr(state, "direct_tool_arguments", None)
+            if arguments is None:
+                return None
         operation = {
             "run_id": state.run_id,
             "action_id": identity,
@@ -54,9 +61,10 @@ def next_operation(state):
         ):
             return None
         try:
-            node_schema = manifest["config"]["node_executor"]["spec"]["output_schema"]
-            result = validate_output(action["result"], node_schema)
-            result = validate_output(result, step["output_schema"])
+            if is_alias(step["tool"]):
+                node_schema = manifest["config"]["node_executor"]["spec"]["output_schema"]
+                validate_output(action["result"], node_schema)
+            result = validate_output(tool_result_for_consumer(action), step["output_schema"])
         except RalfError as exc:
             state.state, state.error = "failed", {"code": exc.code}
             state._emit("run_failed", state.error)
@@ -69,12 +77,25 @@ def next_operation(state):
         return None
     if action["status"] != "ready":
         raise ValidationError("Invalid original node ToolAction phase")
-    if manifest["requires_approval"] and not action["approved"]:
+    if direct_input(step["tool"], state.manifest):
+        from .temporal_user_input import adopt_tool
+
+        adopt_tool(state, action)
+        return None
+    from .tool_approval import requires_tool_approval
+
+    if requires_tool_approval(manifest, action):
         action["status"], state.state = "waiting_approval", "waiting_approval"
         state._emit("approval_requested", {"action_id": action["id"], "digest": action["digest"]})
         return None
+    from .temporal_mcp_forms import prepare as prepare_forms
+    from .temporal_mcp_forms import resume as resume_forms
+
+    resumed = resume_forms(state, action)
+    if resumed is not None:
+        return resumed
     if not state._reserve(action, manifest["cost"]):
         return None
     from .temporal_tool_execution_state import prepare
 
-    return action, prepare(state, action, state.envelope(action))
+    return action, prepare_forms(state, action, prepare(state, action, state.envelope(action)))

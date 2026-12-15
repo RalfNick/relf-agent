@@ -323,7 +323,7 @@ def test_empty_ack_option_is_a_strict_boolean_at_sdk_construction(option):
 
 
 @pytest.mark.parametrize("method", ["PUT", "PATCH"])
-def test_json_write_methods_cannot_use_get_query_mappings(method):
+def test_json_write_methods_reject_empty_query_mappings(method):
     with pytest.raises(ValidationError):
         r.HTTPToolSource(
             descriptor(),
@@ -332,6 +332,32 @@ def test_json_write_methods_cannot_use_get_query_mappings(method):
             method=method,
             query_parameters={},
         )
+
+
+def test_write_query_and_body_share_the_wire_input_limit():
+    declared = r.ToolDescriptor(
+        "update",
+        "Update record",
+        {"type": "object", "properties": {"q": {"type": "string"}, "value": {"type": "string"}}},
+    )
+
+    async def run(url):
+        source = r.HTTPToolSource(
+            declared,
+            url + "/echo",
+            version="v1",
+            query_parameters={"q": "filter"},
+            max_input_bytes=40,
+        )
+        try:
+            with pytest.raises(ValidationError, match="query and JSON body"):
+                await source.call_tool(declared, {"q": "+" * 8, "value": "abcdefgh"}, context())
+        finally:
+            await source.aclose()
+
+    with endpoint() as (url, calls):
+        asyncio.run(run(url))
+        assert calls == []
 
 
 @pytest.mark.parametrize("method", ["PUT", "PATCH"])

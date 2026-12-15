@@ -8,20 +8,15 @@ from .errors import DefinitionMismatch, ValidationError
 from .ports import is_async_callable
 from .session_types import sha
 from .task_controls import _binding
+from .temporal_context_execution import ContextExecutionOwner
+from .temporal_node_capacity_owner import NodeNotificationOwner
 from .types import canonical, digest
 
 METHODS = ("execute", "wait", "aclose")
 
 
 def notification_identity(*, node_capacity=False):
-    from .temporal_context_execution import ContextExecutionOwner
-
-    owner = ContextExecutionOwner
-    if node_capacity:
-        from .temporal_node_capacity_owner import NodeNotificationOwner
-
-        owner = NodeNotificationOwner
-
+    owner = NodeNotificationOwner if node_capacity else ContextExecutionOwner
     return {
         "max_calls": 256,
         "implementation": {name: executable_digest(getattr(owner, name)) for name in METHODS},

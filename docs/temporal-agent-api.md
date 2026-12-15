@@ -79,17 +79,80 @@ its client polling is zero-duration and Workers keep execution ownership.
 
 wait returns on terminal or human-wait states; `terminal_only=True` waits for a
 terminal state. wait_timeout bounds slow remote queries too. A timed-out query
-returns the last validated snapshot with its actual `observed_at`, rather than
-claiming fresh server state. Handles receive an initial snapshot at submission/
-async attachment; `wait_timeout=0` uses that observation. Query errors propagate;
-caller cancellation propagates CancelledError and stops only observation.
-Transport/query TimeoutError propagates; only expiration of this wait's own timer
-becomes observation_timeout. Cached/returned values are detached. Timeout never creates a business timed_out
-state, cancels Activities or proves external effects have stopped.
+returns the last validated snapshot with its actual `observed_at`. Submission and
+async attachment seed the cache. In the current source, a delayed observation with
+a lower `state_revision` cannot replace a newer snapshot or refresh its timestamp.
+Direct `status()` and `diagnostics()` report their own query results. A zero-timeout
+wait reads the retained snapshot without issuing a query. Live handles for the
+same RunRef on one Runtime share validated observations. An applied control
+receipt raises the minimum revision for that Run. A delayed pending query,
+including a child approval, cannot reinstate an older prompt. A direct `pending()`
+read refreshes once if a newer observation overtakes it. If that refresh is also
+stale, the call returns no controls. `wait_for_control()` keeps polling within its
+original deadline. If only a pre-command snapshot is available at timeout,
+the result reports `observation_timeout` with that snapshot's original timestamp
+and no actionable controls.
+
+Query errors, including a transport `TimeoutError`, propagate to the caller.
+Cancelling the wait raises `CancelledError` and stops only observation. Only the
+wait's own timer produces `observation_timeout`. Cached and returned values are
+detached. A timeout never creates a business `timed_out` state, cancels Activities
+or proves that external effects have stopped.
 
 approve/reject via `approved=False`, cancel and manual reconcile keep existing
 CommandReceipt semantics. Only explicit resume emits drive. Richer reconciliation
 query and DAG patch remain available on the raw TemporalEngine, outside this subset.
+
+## Set an absolute business deadline
+
+Scoped and public deployment protocol 2 or 3 standalone Runs accept `deadline_at`
+through `agent.submit()`, `agent.run()` and `runtime.submit()`. Supported
+definitions include native Agents, sequential Workflows, graphs, Teams and
+dynamic DAGs. Use `build_temporal_worker()` on the original task queue with
+a Temporal Python SDK that supports Worker plugins.
+
+```python
+from time import time
+
+cutoff = time() + 300
+run = await agent.submit("Collect the order details", command_id="order-42", deadline_at=cutoff)
+observed = await run.wait(wait_timeout=2)
+```
+
+The cutoff is a finite positive UTC timestamp in seconds. Save it alongside
+`command_id` and send the same value on a retry. It is part of the durable
+submission identity. The original Worker policy may impose an earlier limit.
+`wait_timeout` limits the client observation.
+
+Scoped standalone Coding Agents and sequential Workflows also accept this input
+on binding protocol 22. The original Action remains open until the Worker
+adopts evidence of the native stop and actual invocation end.
+[Coding deadlines](temporal-coding.md#为-scoped-coding-run-设置绝对期限).
+Scoped Coding graphs, Teams and dynamic DAGs also accept the cutoff on binding
+protocol 23, including nested members. [Coding orchestration deadlines](temporal-coding-orchestration.md#为-scoped-coding-树设置绝对期限)
+Public Coding protocol 3 uses the same bindings and preserves the original
+Registry receipt and retirement checks. [Public Coding deadlines](temporal-deployment-coding.md#为公共-coding-run-设置绝对期限)
+
+The Worker uses Temporal's deterministic clock. If the cutoff has already
+passed when the Worker picks up the Run, the Run can return its admission
+receipt and expire before dispatch. Approvals and new operations are checked
+against the cutoff. In-flight work retains the original cancellation, stop
+and evidence contract. Replace Workers on the original queue to resume the
+same Run and its timers.
+
+A composite Run passes its effective absolute cutoff to each original child,
+including nested graphs and registered Tool nodes. The direct parent identity
+and cutoff are fixed in the child's request. Each child enforces the deadline
+and the parent retains its budget until the original evidence settles.
+
+Deadline submissions use registered Workflow types with their original Run IDs
+and state contracts. Use upgraded Workers on the queue for both root and child
+Workflows. Plain submissions retain their respective Workflow types. See the
+[native acceptance](../architecture/reviews/2026-12-03-temporal-absolute-deadlines.md)
+and [composite acceptance](../architecture/reviews/2026-12-03-temporal-composite-deadlines.md).
+For public admission, the Registry stores the original deadline with the
+submission and holds capacity through physical completion and retirement.
+[Public deployment setup](deployment-admission.md#公共部署-run-的绝对期限)
 
 ## Graph, teams, plans and actual control owners
 
@@ -170,7 +233,15 @@ not inferred to be server failure or nonacceptance. A finished failed RPC can st
 leave a durable server intent, so recovery uses its original command ID.
 
 Capability/refusal checks are explicit: six registered bound roles and registered definition subset.
-External SessionStore selection, queue, deadline_at, input and handoff remain refused.
+External SessionStore selection and queue remain refused. Caller absolute deadlines
+cover [scoped Runs](#set-an-absolute-business-deadline) and
+[History Session Turns](temporal-sessions.md#为-turn-设置绝对业务期限),
+including registered graph, Team and dynamic DAG definitions. The same input
+covers standalone Runs on public deployment protocols 2 and 3 and supported Session
+Turns on public deployment protocol 4. Scoped standalone Coding uses the same
+deadline input on binding protocol 22, and scoped Coding orchestration on
+binding protocol 23. Public Coding Session Turns use the same Turn API and preserve
+the original Coordinator, Registry and Action settlement.
 History Sessions require explicit session_protocol registration; see below. Local Session schema2 and
 legacy releases are unchanged. Full
 H2 and [remaining Harness stages](remaining-work.md) remain incomplete.

@@ -2,6 +2,18 @@
 
 from .model_protocol import json_object, response, token_count
 from .types import ToolCall
+from .vision import data_url
+
+
+def input_content(content):
+    if isinstance(content, list):
+        return [
+            {"type": "input_text", "text": part["text"]}
+            if part["type"] == "text"
+            else {"type": "input_image", "image_url": data_url(part), "detail": "auto"}
+            for part in content
+        ]
+    return content
 
 
 def input_items(messages):
@@ -23,7 +35,7 @@ def input_items(messages):
         if calls and (role != "assistant" or not isinstance(calls, list)):
             raise ValueError("Invalid assistant function calls")
         if message["content"] is not None and (message["content"] or not calls):
-            items.append({"role": role, "content": message["content"]})
+            items.append({"role": role, "content": input_content(message["content"])})
         for call in calls:
             if call.get("type") != "function":
                 raise ValueError("Only client functions are supported")

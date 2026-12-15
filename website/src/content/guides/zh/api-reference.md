@@ -3,10 +3,10 @@ title: API 与 CLI 参考
 description: 查询常用 Local Agent、Runtime、Session 和 CLI 的签名、返回值与恢复契约。
 locale: zh
 slug: api-reference
-sources: [docs/api-reference.md, docs/agent-api.md, docs/session-api.md, docs/user-input.md, docs/sdk-model-tools.md, docs/recovery-guide.md, docs/runtime-assembly.md, docs/getting-started.md, docs/agent-stream-updates.md]
+sources: [docs/api-reference.md, docs/agent-api.md, docs/session-api.md, docs/user-input.md, docs/sdk-model-tools.md, docs/recovery-guide.md, docs/runtime-assembly.md, docs/getting-started.md, docs/agent-stream-updates.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/node-adapter-contracts.md, docs/http-tools.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md, docs/close-diagnostics.md, docs/static-workflows.md, docs/http-run-controls.md]
 ---
 
-本页精选常用 Local 入口，对照 SDK `0.1.0a8` 核验，不是完整的自动生成 API 列表。完整程序从[连续应用教程](/zh/docs/app-tutorial/)开始；Provider 装配见[模型与工具](/zh/docs/models-tools/)。Temporal 和可选后端的独立契约见[运行与部署](/zh/docs/operations/)。
+这里汇总 a21 常用 SDK 和 CLI 入口。完整程序从[连续应用教程](/zh/docs/app-tutorial/)开始，Provider 装配见[模型与工具](/zh/docs/models-tools/)，各后端的契约见[运行与部署](/zh/docs/operations/)。
 
 ## 定义和可运行入口
 
@@ -69,13 +69,15 @@ print(snapshot.state, snapshot.result)
 | `EventCursor.from_token(token)` | 恢复原 Scope／Run 的游标；不使用另一任务或作用域的 token。 |
 | `StreamedModelProvider(base_provider, chunk_chars=128)` | 包装实际支持 `stream` 的 Provider；不先 complete 再重复发出流式调用。 |
 | `StreamUpdatePolicy()` | 显式选择模型文本和工具进度展示；默认每 Attempt 最多 64 条 delta、合计 64 KiB、每条 4 KiB。 |
-| `await emit_tool_delta(json_value)` | 原 async 工具 Attempt 显式报告进度；返回 False 不证明业务未执行，不能据此重做写入。 |
+| `await emit_tool_delta(json_value)` | 从原异步 Tool Attempt 显式报告进度。返回 False 不代表业务无效果，也不能授权重做写操作。 |
+| `handle.stream_tree_updates(after=cursor, follow=False)` | 读取根 Run 和已登记子 Run。每行含 `.path`、`.event`、`.cursor`。用 `RunTreeCursor.from_dict()` 恢复已保存的游标。 |
+| `await handle.workflow_progress()` | 从原 Workflow 读取节点进度和计划修订。 |
 
 `follow=True` 会等待后续事件并穿过审批／输入暂停；有界历史读取使用 `follow=False` 或 `max_events`。`read_timeout` 只限制一次来源读取，整体观察期限用 `asyncio.timeout(...)`。只有成功交付的记录推进游标；提前关闭、超时或取消只停止观察，不隐式取消／恢复业务，不关闭借用 Runtime。
 
-展示默认关闭，须在**新 Run 的固定组件**中选择 `StreamUpdatePolicy`，模型另用 `StreamedModelProvider`，async 工具显式调用 `emit_tool_delta`。共享 Agent 不覆盖 Runtime 的固定策略；当前没有新增内置 JSON／TOML 流工厂。`model_delta`／`tool_delta`／`gap` 不具权威性，`model_end`／`tool_end` 只表示原响应／回执或未知事实已记录；最终结果仍检查 Snapshot 和原效果证据。不是 reasoning、任意 stdout 或逐记录 Workflow 数据流。
+展示默认关闭，须在**新 Run 的固定组件**中选择 `StreamUpdatePolicy`，模型另用 `StreamedModelProvider`，async 工具显式调用 `emit_tool_delta`。共享 Agent 使用 Runtime 的固定策略。可在 JSON／TOML 用 `components.stream_updates` 配置有界策略。需要模型增量时，使用流包装器或注册返回流包装器的 Provider 工厂。`model_delta`／`tool_delta`／`gap` 不具权威性，`model_end`／`tool_end` 只表示原响应／回执或未知事实已记录；最终结果仍检查 Snapshot 和原效果证据。不是 reasoning、任意 stdout 或逐记录 Workflow 数据流。
 
-完整离线代码、重连和流重放见[运行与部署](/zh/docs/operations/)。这些 API 属于固定维护源码，原 a8 归档不包含它们。
+完整离线代码、重连和流重放见[运行与部署](/zh/docs/operations/)。
 
 ## 持久 Session
 
@@ -158,6 +160,7 @@ relf send-input --help
 | `init my-agent --template config` | 在新目录创建离线 starter，随后按其 README 运行。 |
 | `run --spec agent.toml --input hello --command-id hello-1 --budget 32` | 须提供 `--config` 或 `--factory`；提交并推进到完成／暂停。JSON 输入改用 `--input-json`。 |
 | `run ... --submit-only` | 返回序列化 `RunHandle`，不推进。 |
+| `preview --spec graph.json` / `preview --run RUN_ID --compare 0` | 查看声明拓扑，或从 Local SQLite 比较已采纳的动态 DAG 计划。 |
 | `status RUN_ID` | 只读 JSON Snapshot；text 格式改为检查摘要。 |
 | `inspect RUN_ID` | 只读发布、预算、待处理证据和操作提示。 |
 | `events RUN_ID --after 0 --limit 1000` | 只读有序事件页，下一页从最后 `seq` 继续。 |
@@ -167,3 +170,20 @@ relf send-input --help
 | `cancel RUN_ID --command-id CANCEL_ID` | 记录停止决定，不回滚效果。 |
 
 `status`／`inspect`／`events` 直接只读本地 SQLite 权威，不导入工厂，也不是通用 Temporal 检查入口。完整 CLI 操作见[用户输入](/zh/docs/user-input/)或[快速开始](/zh/docs/quickstart/)，回归和协议命令见[测试与评估](/zh/docs/testing/)。更广的可选查询见[仓库 API 索引](repo:docs/api-reference.md)。
+
+## 新增节点、HTTP 与接入检查入口
+
+| 入口 | 契约与使用路径 |
+| --- | --- |
+| `GraphNode(executor=..., config=...)` | 显式选择组件；不得同时声明 Agent、普通 tool 或 transform。见[完整离线流程](/zh/docs/workflows/) |
+| `NodeExecutorSpec`／`NodeExecutorRegistry.register(spec, component)` | 显式 effect、input/config/output Schema、版本、审批与 cost；组件提供非空有限 JSON 对象 identity 和 async execute；queryable_write 必须有 async reconcile，其他效果类别可选 |
+| `execute(input, config, context)` | 完整有限 JSON 输入、独立对象配置、原 InvocationContext；`reconcile` 返回 EffectObservation 或 None，`EffectObservation(None)` 表示已确认 JSON null |
+| `workflow_executors` | LocalEngine／TemporalRuntime 的 SDK 参数，以及 Local／Temporal Profile 的组件角色；默认 adapter 为 `identity` |
+| `HTTPToolSource(method=..., query_parameters=..., allow_empty_204=False)` | 固定 POST／PUT／PATCH JSON 或 GET 查询。空 204 须显式接受且仍校验输出 Schema。见[集成示例](/zh/docs/integrations/) |
+| `FanOutDAGPlanner` | 初始 DAG 为每项分配稳定索引键，支持可选汇总成员。见[编排示例](/zh/docs/workflows/) |
+| `BoundedLoopPolicy` | 同时选择 Planner 与 PlanVerifier，每轮只消费已采纳结果。见[编排示例](/zh/docs/workflows/) |
+| `CloseIncomplete.diagnostics` | 读取 `schema_version`、`stage`、`ownership`、`blockers` 和 `retry_action` 等。见[关闭与重试](/zh/docs/operations/) |
+| `components.stream_updates` | adapter `bounded` 的四个有界字段；[配置与观察](/zh/docs/operations/) |
+| `AdapterContractSuite(role="node-executor")` | core N01–N10；默认不执行、缺少控制不认证；[CLI 与 fixture](/zh/docs/testing/) |
+
+节点注册表借用组件，真实资源按原 owned／borrowed 生命周期收尾。Temporal 受管理节点限于显式无会话组合，不能从同名 SDK 端口推断后端完全对等。更完整的签名与边界见[Local 节点](repo:docs/managed-async-nodes.md)、[Temporal 节点](repo:docs/temporal-managed-nodes.md)和[检查端口](repo:docs/node-adapter-contracts.md)。

@@ -10,15 +10,19 @@ from weakref import WeakKeyDictionary
 
 from .context import ContextAssembler
 from .decisions import validate_decision
-from .errors import DefinitionMismatch, RalfError, ValidationError
+from .errors import AuthorizationDenied, DefinitionMismatch, RalfError, ValidationError
 from .executors import DispatchEnvelope, EffectObservation, PythonToolExecutor
 from .harness import DecisionProposal, ModelRequest, NativeHarness
 from .model_evidence import (
+    ModelOutputSchemaMismatch,
+    snapshot_model_rejection,
     snapshot_model_response,
     validate_model_usage,
     validate_received_response,
 )
 from .ports import is_sync_callable, validate_component_identity
+from .runtime_metrics import metrics_option
+from .telemetry import invocation_span, temporal_model_span, tracing_option
 from .temporal_state import (
     ACK_ACTIVITY,
     MODEL_ACTIVITY,
@@ -29,6 +33,7 @@ from .temporal_state import (
     temporal_capabilities,
     validate_manifest,
 )
+from .tool_selection import prepare_with_task, tool_calls_were_offered, uses_followups
 from .tools import ToolRegistry
 from .types import AgentSpec, InvocationContext, ModelResponse, Scope, ToolCall, canonical, digest
 
@@ -136,6 +141,9 @@ class TemporalRuntime:
         context_builder=None,
         tool_executor=None,
         workflow_executors=None,
+        enable_workflow_tools=False,
+        enable_deployment_workflow_nodes=False,
+        enable_workflow_node_sessions=False,
         journal=None,
         team_strategies=None,
         planners=None,
@@ -149,6 +157,12 @@ class TemporalRuntime:
         recall_policy=None,
         recall_planner=None,
         enable_sessions=False,
+        enable_vision_workflows=False,
+        enable_vision_graphs=False,
+        enable_vision_teams=False,
+        enable_vision_dynamic_workflows=False,
+        enable_vision_session_workflows=False,
+        enable_vision_deployment_sessions=False,
         deployment_sessions=False,
         limits=None,
         verifier=None,
@@ -169,12 +183,16 @@ class TemporalRuntime:
         _deployment_admission_policy=None,
         admission_policy=None,
         stream_updates=None,
+        telemetry=None,
+        metrics=None,
     ):
         from .governance import DeploymentAdmissionPolicy
         from .stream_updates import policy_identity as stream_policy_identity
 
         stream_policy_identity(stream_updates)
         self.stream_updates = stream_updates
+        self._telemetry = tracing_option(telemetry)
+        self._metrics = metrics_option(metrics)
 
         if (
             type(deployment_sessions) is not bool
@@ -321,8 +339,41 @@ class TemporalRuntime:
         from .temporal_node_registration import configure as configure_nodes
         from .temporal_tool_execution import ToolExecutionRegistration
 
+        if type(enable_workflow_tools) is not bool:
+            raise ValidationError("enable_workflow_tools requires an explicit boolean")
+        self._workflow_tools = enable_workflow_tools
+        has_workflow_nodes = workflow_executors is not None or enable_workflow_tools
+        if type(enable_deployment_workflow_nodes) is not bool or (
+            enable_deployment_workflow_nodes
+            and (
+                not has_workflow_nodes
+                or admission_policy is None
+                or deployment_sessions
+                or coding_execution
+            )
+        ):
+            raise ValidationError(
+                "Deployment workflow nodes require explicit public admission and a Workflow node registration"
+                " for stateless execution"
+            )
+        self._deployment_workflow_nodes = enable_deployment_workflow_nodes
+        if type(enable_workflow_node_sessions) is not bool or (
+            enable_workflow_node_sessions
+            and (
+                enable_sessions is not True
+                or not has_workflow_nodes
+                or session_topology is None
+                and (session_store is not None or session_writes)
+                or coding_execution
+                or (self._deployment_admission_identity is not None and not deployment_sessions)
+            )
+        ):
+            raise ValidationError(
+                "Workflow node Sessions require a Workflow node registration and plain History Sessions or an external Session tree"
+            )
+        self._workflow_node_sessions = enable_workflow_node_sessions
         configure_nodes(self, workflow_executors, tools)
-        if workflow_executors is not None and tool_execution is None:
+        if has_workflow_nodes and tool_execution is None:
             from .temporal_node_capacity_owner import NodeCapacityOwner
 
             tool_execution = NodeCapacityOwner()
@@ -333,6 +384,22 @@ class TemporalRuntime:
             from .tool_execution import ToolExecutionOwner
 
             tool_execution = ToolExecutionOwner(version="sandbox-default-1", max_calls=16)
+
+        from .governance import TemporalExecutionPolicy
+        from .temporal_parallel_reads import supports_journal
+
+        if (
+            tool_execution is None
+            and isinstance(execution_policy, TemporalExecutionPolicy)
+            and execution_policy.max_parallel_read_tools > 1
+            and policy is None
+            and supports_journal(journal)
+            and tool_executor is None
+            and admission_policy is None
+        ):
+            from .temporal_node_capacity_owner import NodeCapacityOwner
+
+            tool_execution = NodeCapacityOwner(max_calls=execution_policy.max_parallel_read_tools)
 
         self.tool_execution = self._tool_execution_owner = tool_execution
         self._tool_execution_pin = (
@@ -353,6 +420,28 @@ class TemporalRuntime:
         if type(enable_sessions) is not bool:
             raise ValidationError("enable_sessions requires an explicit boolean")
         self.enable_sessions = enable_sessions
+        if type(enable_vision_workflows) is not bool:
+            raise ValidationError("enable_vision_workflows requires an explicit boolean")
+        self.enable_vision_workflows = enable_vision_workflows
+        if type(enable_vision_graphs) is not bool:
+            raise ValidationError("enable_vision_graphs requires an explicit boolean")
+        self.enable_vision_graphs = enable_vision_graphs
+        if type(enable_vision_teams) is not bool:
+            raise ValidationError("enable_vision_teams requires an explicit boolean")
+        self.enable_vision_teams = enable_vision_teams
+        if type(enable_vision_dynamic_workflows) is not bool:
+            raise ValidationError("enable_vision_dynamic_workflows requires an explicit boolean")
+        self.enable_vision_dynamic_workflows = enable_vision_dynamic_workflows
+        if type(enable_vision_session_workflows) is not bool:
+            raise ValidationError("enable_vision_session_workflows requires an explicit boolean")
+        if enable_vision_session_workflows and (not enable_sessions or deployment_sessions):
+            raise ValidationError("Workflow image Turns require ordinary Temporal Sessions")
+        self.enable_vision_session_workflows = enable_vision_session_workflows
+        if type(enable_vision_deployment_sessions) is not bool:
+            raise ValidationError("enable_vision_deployment_sessions requires an explicit boolean")
+        if enable_vision_deployment_sessions and not deployment_sessions:
+            raise ValidationError("Deployment image Turns require explicit deployment Sessions")
+        self.enable_vision_deployment_sessions = enable_vision_deployment_sessions
         if type(session_writes) is not bool:
             raise ValidationError("Session writes require an explicit boolean")
         self.session_writes = session_writes
@@ -395,10 +484,12 @@ class TemporalRuntime:
             if session_store is not None
             else []
         )
-        if not isinstance(providers, dict) or (not providers and workflow_executors is None):
+        if not isinstance(providers, dict) or (not providers and not has_workflow_nodes):
             raise ValidationError("Temporal requires explicit model providers")
         if not isinstance(tools, ToolRegistry):
             raise ValidationError("Temporal requires an explicit ToolRegistry")
+        if policy is None and policy_identity is not None:
+            raise ValidationError("Temporal policy_identity requires an authorization policy")
         if policy is not None and not is_sync_callable(policy):
             raise ValidationError("Authorization policy must execute synchronously")
         if harness is not None:
@@ -528,8 +619,8 @@ class TemporalRuntime:
             or not default_policy(self.harness)
             or any(k[0] == "decision_policy" for k in self._catalog_objects)
         )
-        self.context = context_builder or ContextAssembler()
-        self.executor = tool_executor or PythonToolExecutor(tools)
+        self.context = ContextAssembler() if context_builder is None else context_builder
+        self.executor = PythonToolExecutor(tools) if tool_executor is None else tool_executor
         self.journal = journal
         self.knowledge = knowledge
         from .temporal_knowledge import KnowledgeRegistration
@@ -546,8 +637,6 @@ class TemporalRuntime:
             for name in ("limit", "max_chars"):
                 if type(getattr(knowledge, name, None)) is not int or getattr(knowledge, name) < 1:
                     raise ValidationError("Knowledge requires positive bounded limits")
-        from .governance import TemporalExecutionPolicy
-
         if execution_policy is not None and not isinstance(
             execution_policy, TemporalExecutionPolicy
         ):
@@ -616,15 +705,78 @@ class TemporalRuntime:
             or any(role == "artifacts" for role, _, _ in self._catalog_objects)
             else []
         )
+        # Local bindings are Worker-owned, never serialized into History.
+        self._policy_owner = policy
+        self._policy_binding = None if policy is None else _method_binding(policy)
+        self._policy_declared = policy is not None and policy_identity is None
         if policy is None:
             self.policy_identity = {"kind": "allow-all", "version": "1"}
         else:
-            self.policy_identity = detached(policy_identity or getattr(policy, "identity", None))
+            self.policy_identity = detached(
+                getattr(policy, "identity", None) if self._policy_declared else policy_identity
+            )
             if not isinstance(self.policy_identity, dict) or not self.policy_identity:
                 raise ValidationError(
                     "Custom Temporal policies require an explicit policy identity"
                 )
         self._manifest = validate_manifest(self._current_manifest())
+        self._executor_owner, self._journal_owner = self.executor, self.journal
+        self._effect_methods = tuple(
+            (owner, name, _method_binding(getattr(owner, name)))
+            for owner, names in (
+                (self.executor, ("execute", "reconcile")),
+                (self.journal, ("begin", "observation", "received", "acknowledge")),
+            )
+            if owner is not None
+            for name in names
+        )
+
+    def _check_effect_ports(self):
+        from .binding_artifacts import _method_matches
+
+        host = getattr(self, "_selected_host", self)
+        if (
+            self.executor is not self._executor_owner
+            or self.journal is not self._journal_owner
+            or host.executor is not self._executor_owner
+            or host.journal is not self._journal_owner
+            or any(
+                not _method_matches(getattr(owner, name, None), pin)
+                for owner, name, pin in self._effect_methods
+            )
+        ):
+            raise DefinitionMismatch("Original Temporal effect registration changed")
+
+    async def _record_observation(self, envelope, observation):
+        # The original intent owns the receipt even if the Worker is reconfigured
+        # while the business operation is in flight. Never redirect that evidence.
+        from .binding_artifacts import _method_matches
+
+        journal = self._journal_owner
+        if journal is None:
+            return
+        if digest(journal.identity) != digest(self._manifest["effect_journal"]) or any(
+            not _method_matches(getattr(owner, name, None), pin)
+            for owner, name, pin in self._effect_methods
+            if owner is journal
+        ):
+            raise DefinitionMismatch("Original Temporal effect journal changed")
+        _completed_none(await journal.received(envelope, observation), "EffectJournal.received")
+        if digest(journal.identity) != digest(self._manifest["effect_journal"]):
+            raise DefinitionMismatch("Original Temporal effect journal changed")
+        self._check_effect_ports()
+
+    def _authorization_policy(self):
+        from .binding_artifacts import _method_matches
+
+        policy = self._policy_owner
+        if (
+            self.policy is not policy
+            or (policy is not None and not _method_matches(policy, self._policy_binding))
+            or self.policy_identity != self._manifest["policy"]
+        ):
+            raise DefinitionMismatch("Original Temporal authorization policy changed")
+        return policy
 
     def _current_manifest(self):
         if self.deployment_sessions is not self._deployment_sessions_pin:
@@ -635,9 +787,20 @@ class TemporalRuntime:
             require_sdk()
         # The registry is deliberately snapshotted in full. Worker queue/release
         # registrations must change when any executable definition changes.
+        from .temporal_journal import PostgresEffectJournal
+        from .temporal_mcp_forms import PROTOCOL as MCP_FORM_PROTOCOL
+        from .tool_sources import mcp_form_config
+
         names = sorted(self.tools._tools)
+        managed_forms = False
         for name in names:
             tool = self.tools.get(name)
+            if mcp_form_config(tool.spec.config) is not None:
+                managed_forms = True
+                if type(self.journal) is not PostgresEffectJournal:
+                    raise ValidationError(
+                        "Temporal MCP form waits require the PostgreSQL EffectJournal"
+                    )
             if tool.spec.effect != "read_only" and self.journal is None:
                 raise ValidationError("Temporal writes require a durable EffectJournal")
         from .temporal_node_registration import publication as node_publication
@@ -660,7 +823,22 @@ class TemporalRuntime:
                 self.journal, ("begin", "received", "observation", "acknowledge")
             ),
         }
+        if managed_forms:
+            result[MCP_FORM_PROTOCOL] = 1
+        if self._workflow_tools:
+            from .temporal_node_protocol import DIRECT_PROTOCOL
+
+            node_metadata[DIRECT_PROTOCOL] = 1
+            node_metadata.setdefault("workflow_node_protocol", 1)
+            node_metadata.setdefault(
+                "workflow_nodes",
+                {"protocol": 1, "tool_executor": result["tool_executor"], "registrations": {}},
+            )
         result.update(node_metadata)
+        if self._deployment_workflow_nodes:
+            from .temporal_node_protocol import DEPLOYMENT_PROTOCOL
+
+            result[DEPLOYMENT_PROTOCOL] = 1
         if self.stream_updates is not None:
             from .stream_updates import policy_identity
 
@@ -672,6 +850,22 @@ class TemporalRuntime:
         if self.enable_sessions:
             result["session_protocol"] = 1
             result["dispatch_admission"] = "history-1"
+        if self.enable_vision_workflows:
+            result["workflow_vision_protocol"] = 1
+        if self.enable_vision_graphs:
+            result["graph_vision_protocol"] = 1
+        if self.enable_vision_teams:
+            result["team_vision_protocol"] = 1
+        if self.enable_vision_dynamic_workflows:
+            result["dynamic_vision_protocol"] = 1
+        if self.enable_vision_session_workflows:
+            from .vision import SESSION_WORKFLOW_VISION_PROTOCOL
+
+            result[SESSION_WORKFLOW_VISION_PROTOCOL] = 1
+        if self.enable_vision_deployment_sessions:
+            from .vision import DEPLOYMENT_SESSION_VISION_PROTOCOL
+
+            result[DEPLOYMENT_SESSION_VISION_PROTOCOL] = 1
         if self._session_read_pins:
             from .temporal_session_data import registration as session_registration
 
@@ -886,6 +1080,10 @@ class TemporalRuntime:
             from .temporal_session_tree_protocol import propose_manifest
 
             result = propose_manifest(result, self._session_topology_pin)
+        if self._workflow_node_sessions:
+            from .temporal_node_protocol import SESSION_PROTOCOL
+
+            result[SESSION_PROTOCOL] = 1
         if self.parent_completion_policies:
             from .temporal_parent_completion import registrations
 
@@ -932,6 +1130,31 @@ class TemporalRuntime:
             )
         from .temporal_deployment_protocol import publish as publish_deployment
 
+        if self.execution_policy is not None and self.execution_policy.max_parallel_read_tools > 1:
+            from .local_parallel_reads import parallel_safe_tool
+            from .temporal_node_capacity import PARALLEL_PROTOCOL
+            from .temporal_node_capacity_owner import NodeCapacityOwner
+            from .temporal_parallel_reads import supports_journal
+            from .tool_execution import ToolExecutionOwner
+
+            if (
+                type(self.tool_execution) in {ToolExecutionOwner, NodeCapacityOwner}
+                and self.tool_execution.identity["max_calls"]
+                >= self.execution_policy.max_parallel_read_tools
+                and type(self.executor) is PythonToolExecutor
+                and self.policy is None
+                and supports_journal(self.journal)
+                and self._deployment_admission_identity is None
+            ):
+                names = [
+                    name
+                    for name in sorted(self.tools._tools)
+                    if parallel_safe_tool(self.tools.get(name))
+                ]
+                if names:
+                    result["parallel_read_tools"] = names
+                    if type(self.tool_execution) is NodeCapacityOwner:
+                        result[PARALLEL_PROTOCOL] = 1
         return publish_deployment(
             result,
             self._deployment_admission_identity,
@@ -966,6 +1189,12 @@ class TemporalRuntime:
         from .task_controls import _binding
         from .temporal_components import orchestration_identity
 
+        self._check_effect_ports()
+        if self._policy_declared and digest(
+            getattr(self._policy_owner, "identity", None)
+        ) != digest(self._manifest["policy"]):
+            raise DefinitionMismatch("Original Temporal authorization identity changed")
+        self._authorization_policy()
         if (
             self._deployment_admission_policy is not self._deployment_admission_policy_pin
             or (
@@ -1052,6 +1281,8 @@ class TemporalRuntime:
                 self.context.check()
                 if self.context.identity != self._manifest["context_builder"]:
                     raise DefinitionMismatch("Selected Artifact Context changed")
+            self._authorization_policy()
+            self._check_effect_ports()
             return self.manifest
         if self.artifact_bindings is not self._artifact_bindings_pin or any(
             not _method_matches(getattr(context, name, None), method)
@@ -1222,6 +1453,8 @@ class TemporalRuntime:
         # callable bindings intact. Check after copying the public result too,
         # without evaluating those identity getters again.
         result = self.manifest
+        self._authorization_policy()
+        self._check_effect_ports()
         check_capability_bindings()
         if self._workflow_nodes_pin is not None:
             from .temporal_node_registration import registered as registered_nodes
@@ -1264,6 +1497,7 @@ class TemporalRuntime:
         if any(
             current is not original
             for current, original in (
+                (self.policy, self._policy_owner),
                 (self._deployment_admission_policy, self._deployment_admission_policy_pin),
                 (self._deployment_public_execution, self._deployment_public_execution_pin),
                 (self._deployment_execution_owner, self._deployment_execution_owner_pin),
@@ -1317,6 +1551,12 @@ class TemporalRuntime:
             return await selected_runtime(self, request).complete_model(
                 request, dispatch_guard=dispatch_guard
             )
+        retry_scope = request.get("_relf_model_retry")
+        if retry_scope is not None:
+            # Transport only. Keep the original dispatch and adoption digests.
+            request = {
+                name: value for name, value in request.items() if name != "_relf_model_retry"
+            }
         dispatched = False
         received = None
         try:
@@ -1324,10 +1564,30 @@ class TemporalRuntime:
 
             reject_runner_descriptor(request.get("step_bindings"), request["runtime_manifest"])
             self.validate_release(request["runtime_manifest"])
+            from .specialist_approval import (
+                validate_specialist_proposal,
+                validate_specialist_request,
+                validate_specialist_review,
+            )
             from .temporal_state import validate_coding_selection
 
-            validate_coding_selection(
-                request["runtime_manifest"], AgentSpec(**request["step"]).tools
+            step = AgentSpec(**request["step"])
+            recent_tool = None
+            if uses_followups(self._manifest["harness"]):
+                recent_tool = request.get("recent_committed_tool")
+                if "recent_committed_tool" not in request or (
+                    recent_tool is not None
+                    and (type(recent_tool) is not str or recent_tool not in step.tools)
+                ):
+                    raise DefinitionMismatch(
+                        "Tool follow-up requires original model dispatch evidence"
+                    )
+            validate_coding_selection(request["runtime_manifest"], step.tools)
+            validate_specialist_review(
+                step.name,
+                step.tools,
+                self._manifest["providers"][step.provider],
+                self._manifest["tools"],
             )
             from .temporal_session_state import validate_context_evidence, validate_history
 
@@ -1350,7 +1610,6 @@ class TemporalRuntime:
                 from .temporal_session_model_history import validate_native_snapshot
 
                 validate_native_snapshot(request["context"], self._manifest, request)
-            step = AgentSpec(**request["step"])
             provider = self.providers[step.provider]
             complete = provider.complete
             if (
@@ -1403,7 +1662,14 @@ class TemporalRuntime:
                 or len(canonical(messages)) > step.max_context_chars
             ):
                 raise ValidationError("Invalid Temporal model context")
-            prepared = self.harness.prepare(step, messages, self.tools.descriptions(step.tools))
+            prepared = prepare_with_task(
+                self.harness,
+                step,
+                messages,
+                self.tools.descriptions(step.tools),
+                history=request["messages"],
+                recent_tool=recent_tool,
+            )
             if not isinstance(prepared, ModelRequest):
                 _close_lazy(prepared)
                 raise ValidationError("Harness.prepare must return ModelRequest")
@@ -1414,6 +1680,7 @@ class TemporalRuntime:
                     raise ValidationError("Pure Harness.prepare requires concrete ModelRequest")
                 validate_prepared_tools(prepared.tools, self.tools.descriptions(step.tools))
             frozen = ModelRequest(prepared.messages, prepared.tools)
+            validate_specialist_request(step.name, request["messages"], frozen.messages)
             if self.model_history is not None:
                 from .temporal_context import protect_history
 
@@ -1422,12 +1689,22 @@ class TemporalRuntime:
                 )
             prepared_evidence = (
                 detached({"messages": frozen.messages, "tools": frozen.tools})
-                if self._manifest.get("decision_protocol") == 1 or self.model_continuation
+                if self._manifest.get("decision_protocol") == 1
+                or self.model_continuation
+                or step.max_argument_corrections
                 else None
             )
             from .temporal_context import validate_prepared
 
             validate_prepared(self.context, frozen.messages, step.max_context_chars)
+            model_messages = frozen.messages
+            if "vision_input" in request:
+                from .vision import prepare_vision_messages
+
+                image_input = request["vision_input"]
+                model_messages = prepare_vision_messages(
+                    provider, model_messages, image_input["text"], image_input["images"]
+                )
             self.validate_release(request["runtime_manifest"])
             if "managed_context" in self._manifest and (
                 self.providers.get(step.provider) is not provider or provider.complete != complete
@@ -1456,12 +1733,47 @@ class TemporalRuntime:
                 self.providers.get(step.provider) is not provider or provider.complete != complete
             ):
                 raise DefinitionMismatch("Executing business provider changed during admission")
+            from .model_retry import model_retry_admission
+
+            retry_handle = None
+            if retry_scope is not None:
+                from temporalio import activity
+
+                if not callable(getattr(activity, "client", None)):
+                    raise ValidationError("Temporal model retry requires temporalio 1.15 or later")
+                info = activity.info()
+                if info.workflow_id != retry_scope["run_id"]:
+                    raise DefinitionMismatch("Model retry requires its original Workflow")
+                retry_handle = activity.client().get_workflow_handle(
+                    info.workflow_id, run_id=info.workflow_run_id
+                )
+
+            async def admit_retry():
+                if (
+                    retry_handle is None
+                    or await retry_handle.query("relf_model_retry_admission", retry_scope)
+                    is not True
+                ):
+                    raise ValidationError("Original Workflow did not authorize model retry")
+
             dispatched = True
-            response = await complete(frozen.messages, frozen.tools)
+            try:
+                with (
+                    temporal_model_span(self._telemetry, request, metrics=self._metrics),
+                    model_retry_admission(admit_retry),
+                ):
+                    response = await complete(model_messages, frozen.tools)
+            except ModelOutputSchemaMismatch as exc:
+                received = snapshot_model_rejection(exc)
+                if self._metrics is not None:
+                    self._metrics._record_tokens("temporal", received["usage"])
+                raise
             if not isinstance(response, ModelResponse):
                 _close_lazy(response)
                 raise ValidationError("ModelProvider.complete must return ModelResponse")
             received = snapshot_model_response(response)
+            if self._metrics is not None:
+                self._metrics._record_tokens("temporal", received["usage"])
             validate_received_response(received)
             usage = validate_model_usage(received["usage"])
             self.validate_release(request["runtime_manifest"])
@@ -1490,6 +1802,7 @@ class TemporalRuntime:
                 raise ValidationError("Pure Harness.propose requires concrete DecisionProposal")
             from .model_continuation import validate_continuation
 
+            validate_specialist_proposal(step.name, request["messages"], proposal)
             continuation = validate_continuation(
                 received,
                 proposal,
@@ -1506,11 +1819,18 @@ class TemporalRuntime:
                 if continuation is not None
                 else None
             )
+            if not tool_calls_were_offered(
+                self._manifest["harness"],
+                (prepared_evidence or {}).get("tools"),
+                (call.name for call in proposal.tool_calls),
+            ):
+                raise AuthorizationDenied("Tool was not offered to the original model request")
+            feedback = self._argument_feedback(step, request, prepared_evidence, received, proposal)
+            if feedback is not None:
+                return feedback
             calls = []
             for call in proposal.tool_calls:
                 if call.name not in step.tools:
-                    from .errors import AuthorizationDenied
-
                     raise AuthorizationDenied("Model proposed undeclared tool")
                 calls.append(
                     ToolCall(
@@ -1555,6 +1875,30 @@ class TemporalRuntime:
                 failure.update(model_evidence_version=2, received_response=received)
             return failure
 
+    def _argument_feedback(self, step, request, prepared, received, proposal):
+        if not step.max_argument_corrections:
+            return None
+        from .tool_argument_feedback import invalid_tool_arguments
+
+        invalid = invalid_tool_arguments(step, proposal, self._manifest["tools"], prepared["tools"])
+        if not invalid:
+            return None
+        self.validate_release(request["runtime_manifest"])
+        selected = detached(asdict(proposal))
+        result = {
+            "ok": True,
+            "model_evidence_version": 2,
+            "received_response": received,
+            **selected,
+            "argument_feedback": {"tools": prepared["tools"], "invalid": invalid},
+            "usage": received["usage"],
+        }
+        if self._manifest.get("decision_protocol") == 1:
+            from .temporal_decision import evidence
+
+            result["decision_evidence"] = evidence(self, request, prepared, received, selected)
+        return result
+
     async def adopt_model(self, request: dict) -> dict:
         """Pure decision processing of a receipt already persisted by original History."""
         from .model_continuation import decode_received_response, validate_continuation
@@ -1589,6 +1933,9 @@ class TemporalRuntime:
             if type(proposal) is not DecisionProposal:
                 _close_lazy(proposal)
                 raise ValidationError("Pure Harness.propose requires concrete DecisionProposal")
+            from .specialist_approval import validate_specialist_proposal
+
+            validate_specialist_proposal(step.name, original["messages"], proposal)
             continuation = validate_continuation(
                 received,
                 proposal,
@@ -1601,11 +1948,20 @@ class TemporalRuntime:
                     "tool_calls": [asdict(call) for call in proposal.tool_calls],
                 }
             )
+            if not tool_calls_were_offered(
+                self._manifest["harness"],
+                (receipt.get("prepared_request") or {}).get("tools"),
+                (call.name for call in proposal.tool_calls),
+            ):
+                raise AuthorizationDenied("Tool was not offered to the original model request")
+            feedback = self._argument_feedback(
+                step, original, receipt["prepared_request"], received, proposal
+            )
+            if feedback is not None:
+                return {**base, **feedback}
             calls = []
             for call in proposal.tool_calls:
                 if call.name not in step.tools:
-                    from .errors import AuthorizationDenied
-
                     raise AuthorizationDenied("Model proposed undeclared tool")
                 calls.append(
                     ToolCall(
@@ -1889,10 +2245,11 @@ class TemporalRuntime:
         ):
             raise DefinitionMismatch("Tool differs from fixed Temporal manifest")
         tool.validate(envelope.arguments)
-        if self.policy is not None:
-            if not is_sync_callable(self.policy):
+        policy = self._authorization_policy()
+        if policy is not None:
+            if not is_sync_callable(policy):
                 raise ValidationError("Authorization policy must execute synchronously")
-            result = self.policy(context.scope, tool.spec, envelope.arguments)
+            result = policy(context.scope, tool.spec, envelope.arguments)
             if result is not None:
                 _close_lazy(result)
                 raise ValidationError("Synchronous authorization policy must return None")
@@ -1925,8 +2282,14 @@ class TemporalRuntime:
 
                 dispatched = True
                 return await execute(self, request, coding_authority)
-            if self.journal is not None:
-                begun = _journal_begin(await self.journal.begin(envelope))
+            journal = self._journal_owner
+            if journal is not None:
+                begun = _journal_begin(await journal.begin(envelope))
+                # A prior intent may already have reached the business service.
+                # Never settle it as undispatched if the registration drifted.
+                dispatched = not begun["execute"] and not begun.get("blocked", False)
+                if not begun["execute"]:
+                    self.validate_release(request["runtime_manifest"])
                 if begun.get("blocked"):
                     return {
                         "ok": False,
@@ -1944,18 +2307,23 @@ class TemporalRuntime:
             dispatched = True
             from .temporal_node_registration import executor as node_executor
 
-            observation = _observation(
-                await node_executor(self, request).execute(envelope), "ToolExecutor.execute"
-            )
+            with invocation_span(
+                self._telemetry,
+                "temporal",
+                "tool",
+                envelope.context.run_id,
+                envelope.context.action_id,
+                envelope.context.attempt_id,
+                metrics=self._metrics,
+            ):
+                value = await node_executor(self, request).execute(envelope)
+            observation = _observation(value, "ToolExecutor.execute")
             if not isinstance(observation, EffectObservation):
                 raise ValidationError("ToolExecutor.execute must return EffectObservation")
             # Preserve genuine evidence even if the executable registration drifted
             # during the handler. Adoption is History-owned; subsequent dispatches
             # still recheck the fixed registration.
-            if self.journal is not None:
-                _completed_none(
-                    await self.journal.received(envelope, observation), "EffectJournal.received"
-                )
+            await self._record_observation(envelope, observation)
             return {"ok": True, "result": observation.result, "source": observation.source}
         except Exception as exc:
             return {"ok": False, "code": _code(exc, "tool_error"), "dispatched": dispatched}
@@ -1963,31 +2331,46 @@ class TemporalRuntime:
     async def reconcile_tool(self, request: dict) -> dict:
         try:
             envelope, tool = self._envelope(request)
-            observation = (
-                None
-                if self.journal is None
-                else _observation(
-                    await self.journal.observation(envelope), "EffectJournal.observation"
-                )
-            )
-            if observation is None:
-                from .temporal_node_registration import executor as node_executor
+            from .temporal_tool_execution_state import requires_native_recovery
 
+            if requires_native_recovery(request["tool_manifest"]):
+                from .claude_temporal_recovery import reconcile
+
+                return await reconcile(self, request, envelope, tool)
+            from .temporal_node_registration import executor as node_executor
+
+            executor = node_executor(self, request)
+            journal = self._journal_owner
+            observation = None
+            if journal is not None:
+                observation = _observation(
+                    await journal.observation(envelope), "EffectJournal.observation"
+                )
+                self.validate_release(request["runtime_manifest"])
+            if observation is None:
                 # Query only. Never execute the original handler for an unknown
                 # read/write, including tools advertised as idempotent.
-                observation = _observation(
-                    await node_executor(self, request).reconcile(envelope), "ToolExecutor.reconcile"
-                )
+                with invocation_span(
+                    self._telemetry,
+                    "temporal",
+                    "reconcile",
+                    envelope.context.run_id,
+                    envelope.context.action_id,
+                    envelope.context.attempt_id,
+                    metrics=self._metrics,
+                ):
+                    value = await executor.reconcile(envelope)
+                observation = _observation(value, "ToolExecutor.reconcile")
+                self.validate_release(request["runtime_manifest"])
             if observation is None:
                 return {"ok": False, "code": "effect_unverified", "dispatched": False}
             if not isinstance(observation, EffectObservation):
                 raise ValidationError(
                     "ToolExecutor.reconcile must return EffectObservation or None"
                 )
-            if self.journal is not None:
-                _completed_none(
-                    await self.journal.received(envelope, observation), "EffectJournal.received"
-                )
+            await self._record_observation(envelope, observation)
+            if journal is not None:
+                self.validate_release(request["runtime_manifest"])
             return {"ok": True, "result": observation.result, "source": observation.source}
         except Exception as exc:
             return {"ok": False, "code": _code(exc, "reconciliation_error"), "dispatched": False}
@@ -2015,11 +2398,12 @@ class TemporalRuntime:
                     request["operation_digest"],
                 )
                 _completed_none(
-                    await self.journal.acknowledge(
+                    await self._journal_owner.acknowledge(
                         envelope, EffectObservation(request["result"], request["source"])
                     ),
                     "EffectJournal.acknowledge",
                 )
+                self.validate_release(request["runtime_manifest"])
             return {"ok": True}
         except Exception as exc:
             return {"ok": False, "code": _code(exc, "effect_journal_error")}
@@ -2087,6 +2471,12 @@ def registered_activities(runtime, client=None):
         return await execute_tool(request)
 
     async def execute_tool(request):
+        from .temporal_mcp_forms import ROUND
+
+        if ROUND in request:
+            from .temporal_mcp_form_activity import execute
+
+            return await execute(runtime, client, request, activity.info(), tree_guard)
         if "tool_execution_protocol" in request["runtime_manifest"]:
             from .temporal_tool_execution_activities import callbacks
 

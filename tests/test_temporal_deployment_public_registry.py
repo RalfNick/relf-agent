@@ -194,3 +194,24 @@ def test_recorded_duplicate_returns_original_before_new_manifest_validation():
     changed = copy.deepcopy(request)
     changed["root_admission"]["submission"]["manifest"]["kernel"] = "invalid-kernel"
     assert state.reserve(changed) == original
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"deadline_at": None},
+        {"deployment_absolute_deadline": True},
+        {"deadline_parent": {"run_id": "another", "execution_epoch": "original"}},
+    ],
+)
+def test_public_deadline_invalid_intent_never_reserves_root(change):
+    from relf_agent.temporal_absolute_deadlines import PUBLIC_MARKER
+
+    state, reserve = setup()
+    request = reserve["root_admission"]["submission"]["request"]
+    request.update({"deadline_at": 30.0, PUBLIC_MARKER: 1, **change})
+    reserve["payload_digest"] = digest(request)
+    with pytest.raises((ValidationError, DefinitionMismatch)):
+        state.reserve(reserve)
+    assert state.deployment_submission(lookup(reserve)) is None
+    assert state.deployment.roots == {}

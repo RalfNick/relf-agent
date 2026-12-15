@@ -76,6 +76,7 @@ def environment(monkeypatch):
     client.descriptions[proof["run_id"]].task_queue = "original-queue"
     state = SimpleNamespace(
         manifest=manifest,
+        request=copy.deepcopy(proof["request"]),
         scope=copy.deepcopy(SCOPE),
         run_id=proof["run_id"],
         epoch=proof["execution_epoch"],

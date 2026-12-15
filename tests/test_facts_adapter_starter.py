@@ -6,6 +6,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -133,7 +134,7 @@ def test_mixed_modes_share_one_actual_dataset_with_distinct_original_commands(tm
         assert actual["result"]["facts"][0]["value"] == "original seeded fact"
         observed.append(actual)
     assert len({item["run_id"] for item in observed}) == 6
-    with sqlite3.connect(project / ".ralf/facts.sqlite") as connection:
+    with closing(sqlite3.connect(project / ".ralf/facts.sqlite")) as connection, connection:
         assert connection.execute("SELECT count(*) FROM facts_resource").fetchone()[0] == 1
         assert (
             connection.execute("SELECT count(*) FROM facts WHERE namespace='reader'").fetchone()[0]

@@ -97,7 +97,17 @@ def valid_adoption(state, action, response):
             )
             for name in state.step["tools"]
         }
-        return len(set(values)) == len(values) and set(values) <= authorized
+        from .tool_selection import tool_calls_were_offered
+
+        return (
+            len(set(values)) == len(values)
+            and set(values) <= authorized
+            and tool_calls_were_offered(
+                state.step_manifest["harness"],
+                tools,
+                (call["name"] for call in response["tool_calls"]),
+            )
+        )
     except (KeyError, TypeError, ValueError, ValidationError):
         return False
 

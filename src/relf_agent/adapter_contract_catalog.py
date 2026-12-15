@@ -89,6 +89,12 @@ NODE_CONTRACT_CASES = (
     ("N09", "approval-budget-and-reopen"),
     ("N10", "cancellation-and-ownership"),
 )
+TOOL_SOURCE_CONTRACT_CASES = (
+    ("T01", "selected-registration"),
+    ("T02", "schema-and-reserved-arguments"),
+    ("T03", "approval-and-reopen"),
+    ("T04", "committed-effect-recovery"),
+)
 _BOOLEAN_OBSERVATIONS = frozenset(
     (
         "runtime_closed",
@@ -325,6 +331,33 @@ _NODE_CORE = AdapterContractCatalog(
     _BOOLEAN_OBSERVATIONS,
     _NODE_COUNTS,
 )
+_TOOL_SOURCE_CORE = AdapterContractCatalog(
+    "tool-source",
+    "1",
+    "core",
+    TOOL_SOURCE_CONTRACT_CASES[:3],
+    _BOOLEAN_OBSERVATIONS,
+    frozenset(("tool_calls", "effect_count", "reconcile_calls")),
+)
+_TOOL_SOURCE_RECEIPTS = AdapterContractCatalog(
+    "tool-source",
+    "1",
+    "receipts",
+    TOOL_SOURCE_CONTRACT_CASES,
+    _TOOL_SOURCE_CORE.boolean_observations,
+    _TOOL_SOURCE_CORE.count_observations,
+)
+_TOOL_SOURCE_TEMPORAL = AdapterContractCatalog(
+    "tool-source",
+    "1",
+    "temporal-receipts",
+    (
+        ("T05", "temporal-approval-worker-replacement"),
+        ("T06", "temporal-effect-recovery-worker-replacement"),
+    ),
+    _TOOL_SOURCE_CORE.boolean_observations,
+    _TOOL_SOURCE_CORE.count_observations | frozenset(("worker_starts", "history_replays")),
+)
 _CATALOGS = MappingProxyType(
     {
         (catalog.role, catalog.contract_version, catalog.profile): catalog
@@ -337,13 +370,24 @@ _CATALOGS = MappingProxyType(
             _MODEL_CORE,
             _MODEL_TOOLS,
             _NODE_CORE,
+            _TOOL_SOURCE_CORE,
+            _TOOL_SOURCE_RECEIPTS,
+            _TOOL_SOURCE_TEMPORAL,
         )
     }
 )
 _CASE_CATALOGS = MappingProxyType(
     {
         case_id: catalog
-        for catalog in (_KNOWLEDGE, _SESSION_RECEIPTS, _FACTS_MANAGED, _MODEL_TOOLS, _NODE_CORE)
+        for catalog in (
+            _KNOWLEDGE,
+            _SESSION_RECEIPTS,
+            _FACTS_MANAGED,
+            _MODEL_TOOLS,
+            _NODE_CORE,
+            _TOOL_SOURCE_RECEIPTS,
+            _TOOL_SOURCE_TEMPORAL,
+        )
         for case_id in catalog.case_ids
     }
 )

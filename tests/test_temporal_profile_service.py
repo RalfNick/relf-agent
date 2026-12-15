@@ -164,7 +164,8 @@ def test_profile_separate_workers_two_turns_restart_and_replay(tmp_path, kind):
                             for read in raw["context_reads"]
                         )
                     await replay_temporal_history(
-                        await client.get_workflow_handle(run_id).fetch_history()
+                        await client.get_workflow_handle(run_id).fetch_history(),
+                        namespace=client.namespace,
                     )
                 if index == 1:
                     await stop()

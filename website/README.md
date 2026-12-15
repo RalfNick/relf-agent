@@ -2,7 +2,9 @@
 
 独立的 Astro 静态官网。当前展示品牌为 **Relf-Agent**：**Reliable and Extensible Lifecycle Framework for Intelligent Agents**，可靠、可扩展的智能体全生命周期框架。定位：灵活构建智能体，可靠运行智能应用。
 
-Relf-Agent 的仓库为 [RalfNick/relf-agent](https://github.com/RalfNick/relf-agent)。官网中英文文档、可执行教程和首页安装演示固定 SDK **0.1.0a8 维护源码**，统一使用 `relf-agent`、`relf_agent` 与 `relf`／`relf-*`。固定提交可检出不等于 SDK 包已公开发行；私有候选制品、平台及发行资格独立核验。旧版任务保留原 SDK、配置和数据环境，Cloudflare 资源名和历史记录保持实际身份。
+Relf-Agent 的仓库为 [RalfNick/relf-agent](https://github.com/RalfNick/relf-agent)。中英文文档与离线教程对应公开 SDK **0.1.0a21**。首页示例与技术来源由 `repository.json` 固定到公开源码。安装指南默认从正式 PyPI 安装 SDK，并从 GitHub Release 安装带 SHA-256 的资料助手 wheel。旧版任务使用原 SDK、配置和数据环境。
+
+2026-11-09 的[独立发布与上线验收](reviews/2026-11-09-framework-docs-deployment.md)记录双语文档发布及当时首次搜索失败的原始证据；后续搜索超时的修复、回归及部署复验见[搜索修复记录](reviews/2026-11-09-search-timeout-fix.md)。
 
 2026-10-31 的[框架文档同步验收](reviews/2026-10-31-framework-docs-sync.md)记录维护源码教程、Agent／事件／展示流、生成应用与 Local Tool 图的双语本地验证。该记录对应本地同步阶段；用户随后授权的推送、Cloudflare 自动部署及线上复验另见[本次上线记录](reviews/2026-10-31-framework-docs-deployment.md)。
 
@@ -39,7 +41,7 @@ npx astro preview status
 npx astro preview stop
 ```
 
-`npm run build` 会输出 32 个页面（3 个首页入口、28 篇双语文档与 404），创建双语 Pagefind 搜索索引，检查本地链接、资源与页内锚点。十四组文档按“开始使用／构建能力／运行与维护／查询与验证”组织，包含连续应用教程、持久用户输入、API 与 CLI 参考、测试与评估。源码教程固定 a8 基版本维护提交；公开 a2 历史归档与当前发行资格分别说明。
+`npm run build` 会输出 32 个页面（3 个首页入口、28 篇双语文档与 404），创建双语 Pagefind 搜索索引，检查本地链接、资源与页内锚点。十四组文档按“开始使用／构建能力／运行与维护／查询与验证”组织，包含连续应用教程、持久用户输入、API 与 CLI 参考、测试与评估。首用和连续教程可用 a21 公开 wheel，需提取仓库示例时使用固定源码。
 
 ## 域名与搜索引擎
 
@@ -104,7 +106,7 @@ GitHub Actions 与 Cloudflare 共用 `npm run verify`：静态检查 → 单元�
 | 运行时版本文件 | `.nvmrc` 为 Node 24，`.python-version` 为已验证的 Python 3.12.7 |
 | 构建监视路径 | `website/*`、`docs/*`、`src/relf_agent/*`、`pyproject.toml`、`README.md`、`.github/workflows/website.yml`（相对仓库根目录；Cloudflare 的 `*` 包含子目录路径） |
 
-`cloudflare-build.sh` 补齐浅克隆历史，安装锁定的 Node 依赖，在独立 `.venv-build` 中安装 SDK 基础依赖，随后运行完整正式验证。Cloudflare 仅在构建命令成功后执行部署命令，上传这次验证生成的 `dist/`。无需在 GitHub 仓库中复制 Cloudflare Token；GitHub 应用仓库权限与 Workers Builds 使用的部署令牌在各自控制台管理。
+`cloudflare-build.sh` 补齐浅克隆历史，并通过 `ensure-docs-source.sh` 获取 `repository.json` 的公开 `publishedRef` 分支与固定提交对象，再安装锁定的 Node 依赖，在独立 `.venv-build` 中安装 SDK 基础依赖，随后运行完整正式验证。Cloudflare 仅在构建命令成功后执行部署命令，上传这次验证生成的 `dist/`。无需在 GitHub 仓库中复制 Cloudflare Token；GitHub 应用仓库权限与 Workers Builds 使用的部署令牌在各自控制台管理。
 
 发布成功后，`cf:verify-live` 使用默认 HTTPS 证书验证，逐项核对本次 `dist/` 的公开页面与资源 SHA-256，并检查自定义 404、尾斜线，以及保留路径和查询参数的 9 组 HTTP／www 跳转。检查采用有限并发和最多三次尝试，结果写入忽略的 `.wrangler/live-acceptance.json`，构建日志同时保留逐项结果。这样也能准确核验每次构建生成的 Pagefind 分块，避免跨构建比较其内容哈希。验收失败会使该次构建显示失败；此时站点已经发布，需根据日志处理故障或回滚到上一部署。
 
@@ -119,15 +121,17 @@ GitHub Actions 与 Cloudflare 共用 `npm run verify`：静态检查 → 单元�
 - `src/lib/site.ts` 的 `brand`：统一展示名、英文全称、中文含义与双语定位；不控制 SDK 或持久化身份。
 - `docs-source-lock.json`：本轮审阅的指南与技术源文件哈希。
 
-搜索通过 Pagefind API 显示当前语言的文档。页面空闲（最迟约 2 秒调度）及搜索入口的指针／键盘意图会提前预热；预热和打开弹窗共享一次初始化。加载期间即可输入或修改关键词，就绪后自动查询当前输入，不必等待输入框解锁。初始化总预算为 30 秒，实际查询预算仍为 12 秒。用正文中必有的“审批／approval”验证索引、WASM 和第一个结果片段，每次查询等待全部匹配片段；后台失败不打断页面，用户打开搜索后仍可明确重试。超时或失效的实例会清理，迟到响应不能恢复旧实例，重试会导入新的模块实例并保留关键词。
+正式构建从 Pagefind 提取实际渲染的文章全文（包含代码），生成每种语言完整的 14 篇文档快照，并随当前语言的页面 HTML 一起提供。浏览器在本地完成查询和摘要，不再为首次搜索加载 Worker、WASM、查询分块或结果片段。中英文数据严格隔离，API 标识中的下划线／连字符保留；多个关键词使用包含关系的 AND 匹配，标题优先排序。该实现不提供词干化或语义搜索。
 
-当前每种语言为两个查询分块。Pagefind 1.5.2 原实现会吞掉部分分块错误，因此 `scripts/strict-pagefind.mjs` 在构建时给主线程与 Worker 的同一个已知 catch 增加重新抛出，防止显示不完整结果。补丁只匹配一个准确位置，版本或实现变化会中止构建，必须重新审阅；单元测试与浏览器故障注入覆盖失败和重试。开发模式没有生成索引时显示重试与文档入口。
+页面空闲及搜索入口的指针／键盘意图会提前准备快照；预热与打开弹窗共享一次初始化。加载时仍可编辑关键词。快照失效时显示重试和文档目录；重试重新读取页面数据，保留关键词并清理旧实例。原 30 秒初始化／12 秒查询的总预算保持，但正式页面的查询路径没有搜索网络请求。快照版本、当前语言、URL 范围、重复条目、覆盖率与 300 KB 未压缩体积上限均有检查；语料增长超出预算时应重新评估数据传输方式。
 
-`repository.json` 集中记录 SDK 版本、固定公开源码提交和验证日期。组件调用 `repositoryUrl()`，Markdown 使用 `[标题](repo:docs/example.md#section)`，由 Sätteri MDAST 插件转换。只有 `[当前交付](current-delivery:docs/current-delivery.md)` 是显式例外，固定映射到 `main` 的该文件；此别名拒绝其他路径、查询参数和片段。教程源码及其余 `repo:` 链接继续固定。构建检查所有生成的仓库链接，使用固定 Git tree 确认教程目标存在，不显示未发布的“编辑本页”。`npm run docs:links -- --remote` 另外只读核验固定提交属于远端 HEAD 的历史，需要网络和对应 Git 对象；CI 使用完整 checkout。英文指向中文的可选资料标注语言，关键操作应提供站内双语路径。
+Pagefind 仍用于构建时提取正文，原分块产物和严格错误补丁保留兼容性检查；正式页面强制使用内嵌快照，损坏时明确报错。构建门禁验证每个可搜索页面具有相同语言的完整快照，并实际执行中英文 API／审批查询。开发模式尚未生成快照时显示重试与文档入口；完整搜索验收使用 build／preview。
+
+`repository.json` 集中记录 SDK 版本、固定公开源码提交和验证日期。组件调用 `repositoryUrl()`，Markdown 使用 `[标题](repo:docs/example.md#section)`，由 Sätteri MDAST 插件转换。只有 `[当前交付](current-delivery:docs/current-delivery.md)` 是显式例外，固定映射到 `main` 的该文件；此别名拒绝其他路径、查询参数和片段。教程源码及其余 `repo:` 链接继续固定。构建检查所有生成的仓库链接，使用固定 Git tree 确认教程目标存在，不显示未发布的“编辑本页”。`npm run docs:links -- --remote` 另外只读核验固定提交属于 `repository.json` 中 `publishedRef` 所选公开分支的历史（未指定时检查远端 HEAD），需要网络和对应 Git 对象；CI 使用完整 checkout。英文指向中文的可选资料标注语言，关键操作应提供站内双语路径。
 
 修改仓库 URL 或 Markdown 链接转换配置后，先运行 `npm exec -- astro sync --force` 清除内容层缓存，再执行 `npm run build`。共享配置变化可能不会使已缓存的 Markdown 链接失效；构建检查会拒绝旧仓库地址，避免仅部分页面使用新链接。
 
-`npm run docs:examples` 需要 Python 3.12 和 SDK 基础依赖（先在虚拟环境安装 SDK）。脚本在临时目录导出固定提交的 SDK，直接提取两种语言的教程代码，验证模型示例改输出 Schema 后的新命令身份、重放、Session、输入、离线应用测试和混合检索。真实模型示例只替换成确定性 Provider 验证装配；不会运行付费模型／Embedding 探针。完整连续应用和评估命令的本轮验证记录见 reviews。
+`npm run docs:examples` 需要 Python 3.12 和 SDK 基础依赖（先在虚拟环境安装 SDK）。脚本在临时目录导出固定提交的 SDK，直接提取两种语言的教程代码，验证模型示例改输出 Schema 后的新命令身份、重放、Session、输入、离线应用测试和混合检索。真实模型示例只替换成确定性 Provider 验证装配；不会运行付费模型／Embedding 探针。教程还覆盖受管理节点、列表分发与有限迭代的跨进程审批和重放、identity Profile、节点 N01–N10 参考、HTTP GET／PATCH 注册和 TOML 展示策略。HTTP 示例只验证声明与注册。独立资料助手依赖私有精确 SDK，网站仅提供安装前提与操作说明，不在该公开源码教程门禁中调用真实模型。完整验证记录见 reviews。
 
 `npm run docs:check` 通过 `git show <repository.json ref>:<sources 路径>` 读取每篇 frontmatter 声明的技术源，始终核对固定教程基线；当前工作树的后续维护不会改变这份来源快照。检查需要包含该提交与文件对象的完整 checkout；对象缺失时明确失败，不回退到工作树，也不自动联网获取。
 

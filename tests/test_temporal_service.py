@@ -168,10 +168,11 @@ def test_real_two_workers_submit_controls_scope_and_history_replay(tmp_path, rep
             with pytest.raises(IdempotencyConflict):
                 await engine.cancel(handle.run_id, command_id="sequence")
             await replay_temporal_history(
-                await engine.client.get_workflow_handle(engine.command_registry_id).fetch_history()
+                await engine.client.get_workflow_handle(engine.command_registry_id).fetch_history(),
+                namespace=engine.client.namespace,
             )
             history = await engine.client.get_workflow_handle(handle.run_id).fetch_history()
-            await replay_temporal_history(history)
+            await replay_temporal_history(history, namespace=engine.client.namespace)
             events = await engine.events(handle.run_id)
             assert [event.seq for event in events] == list(range(1, len(events) + 1))
             diagnostics = await engine.diagnostics(handle.run_id)
@@ -225,7 +226,8 @@ def test_real_approval_survives_worker_restart_and_commands_dedupe(tmp_path, rep
             assert action["effect_key"] == key and len(action["attempts"]) == 1
             assert (await engine.diagnostics(handle.run_id)).budget["spent"] == 3
             await replay_temporal_history(
-                await engine.client.get_workflow_handle(handle.run_id).fetch_history()
+                await engine.client.get_workflow_handle(handle.run_id).fetch_history(),
+                namespace=engine.client.namespace,
             )
 
     asyncio.run(run())
@@ -282,7 +284,8 @@ def test_real_effect_committed_receipt_lost_same_key_query_and_cross_run_guard(t
             )
             assert await cursor.fetchone() == (1, 1)
             await replay_temporal_history(
-                await engine.client.get_workflow_handle(handle.run_id).fetch_history()
+                await engine.client.get_workflow_handle(handle.run_id).fetch_history(),
+                namespace=engine.client.namespace,
             )
 
     asyncio.run(run())
@@ -326,7 +329,8 @@ def test_real_cancel_race_keeps_terminal_and_adopts_late_receipt(tmp_path, repea
             assert diag.budget["spent"] == 2 and diag.workflow["quiescent"]
             assert (await wait_effect(runtime, label))[1] == 1
             await replay_temporal_history(
-                await engine.client.get_workflow_handle(handle.run_id).fetch_history()
+                await engine.client.get_workflow_handle(handle.run_id).fetch_history(),
+                namespace=engine.client.namespace,
             )
 
     asyncio.run(run())
@@ -346,7 +350,8 @@ def test_real_worker_registration_drift_refuses_before_provider_or_tool(tmp_path
                 "TEMPORAL_PROVIDER_CALLED" not in log.read_text() for _, log in workers.processes
             )
             await replay_temporal_history(
-                await engine.client.get_workflow_handle(handle.run_id).fetch_history()
+                await engine.client.get_workflow_handle(handle.run_id).fetch_history(),
+                namespace=engine.client.namespace,
             )
 
     asyncio.run(run())

@@ -169,7 +169,8 @@ def test_independent_workers_resume_original_tree_without_duplicate_io(tmp_path,
                 flow = await engine.diagnostics(run_id)
                 pending.extend(c["run_id"] for c in flow.workflow.get("children", []))
                 await replay_temporal_history(
-                    await client.get_workflow_handle(run_id).fetch_history()
+                    await client.get_workflow_handle(run_id).fetch_history(),
+                    namespace=client.namespace,
                 )
         finally:
             for process in processes:

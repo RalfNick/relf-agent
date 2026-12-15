@@ -123,7 +123,8 @@ def test_session_reads_and_accepted_model_survive_actual_worker_kill(tmp_path, k
                 [["A evidence"]] if kind == "native" else [["A evidence"], ["B evidence"]]
             )
             await replay_temporal_history(
-                await client.get_workflow_handle(handle.run_id).fetch_history()
+                await client.get_workflow_handle(handle.run_id).fetch_history(),
+                namespace=client.namespace,
             )
         finally:
             for process in processes:

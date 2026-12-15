@@ -3,7 +3,7 @@ title: 会话、记忆与 RAG
 description: 区分对话历史、长期事实与知识文档，控制进入模型的内容，并保留可追溯来源。
 locale: zh
 slug: sessions-memory
-sources: [docs/session-api.md, docs/recall-and-rag.md, docs/managed-memory.md, docs/document-ingestion.md, docs/hybrid-retrieval.md, docs/context-artifacts.md, docs/support-journey.md, docs/html-ingestion.md, docs/docx-ingestion.md, docs/pdf-ingestion.md, docs/agent-api.md]
+sources: [docs/session-api.md, docs/recall-and-rag.md, docs/managed-memory.md, docs/document-ingestion.md, docs/hybrid-retrieval.md, docs/context-artifacts.md, docs/support-journey.md, docs/html-ingestion.md, docs/docx-ingestion.md, docs/pdf-ingestion.md, docs/agent-api.md, docs/static-workflows.md]
 ---
 
 ## 先区分四种数据
@@ -108,6 +108,10 @@ python -m agent_app query --query 'pool timeout' --command-id answer-first
 
 默认支持文本与 Markdown；HTML、DOCX、文本 PDF 有各自解析器和限制，PDF 需要可选依赖，图片 OCR 与页面视觉理解不在该文本链路中。详见[文档摄取](repo:docs/document-ingestion.md)及格式专题。
 
+### 从 Excel 摄取可追溯的数据行
+
+安装 `xlsx` extra 后，用 `relf init my-sheet-agent --template ingest` 生成项目，再按[表格摄取教程](repo:docs/document-ingestion.md#摄取并引用-excel-工作表行)导入本地工作簿。每张可见工作表的第一行提供列名，每个非空数据行保留工作表名与原始行号。公式使用文件保存的缓存值。适用于带结构的数据知识库，可从检索结果回到原工作表核对。
+
 ## 从词法到语义检索
 
 | 检索方式 | 适合的起点 | 配置关注点 |
@@ -135,6 +139,8 @@ python -m agent_app query --query 'pool timeout' --command-id answer-first
 ```
 
 应依次得到 `knowledge_committed`、`index_call_completed`，以及包含 `grounded=true` 和 `runbook` 版本／来源的查询结果。修改 `agent_app/runtime.py` 可替换检索组合。默认是 HashEmbedding＋词法候选＋RRF，保留融合后的顺序；散列向量只是词法接入基线，不是语义模型。索引失败不回滚摄取，需显式重试索引。更新文档时使用当前 expected version 和新命令 ID 摄取，再次索引，并以新 ID 查询。
+
+来源可能在异步检索途中到期。固定源码会在向应用交付已选结果前再次检查到期时间。遇到过期错误，核对原作用域、命名空间和来源有效期，再重新摄取或查询有效来源。见[混合检索](repo:docs/hybrid-retrieval.md)。
 
 ### 显式验证语义 Embedding 端点
 

@@ -7,7 +7,7 @@ import os
 import sqlite3
 import subprocess
 import sys
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 import pytest
@@ -34,7 +34,7 @@ class Provider:
     async def complete(self, messages, tools):
         self.calls += 1
         if self.audit:
-            with sqlite3.connect(self.audit) as db:
+            with closing(sqlite3.connect(self.audit)) as db, db:
                 db.execute("INSERT INTO model_calls VALUES (1)")
         if any(m.get("role") == "tool" for m in messages):
             assistant = next(m for m in messages if m.get("model_continuation"))
@@ -216,7 +216,7 @@ def test_true_process_exit_recovery_does_not_redispatch_received_model(tmp_path,
 
 def process_worker(root, window, mode):
     audit = root / "audit.sqlite"
-    with sqlite3.connect(audit) as db:
+    with closing(sqlite3.connect(audit)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS model_calls(n INTEGER)")
         db.execute("CREATE TABLE IF NOT EXISTS effects(value INTEGER, flag INTEGER)")
 
@@ -240,7 +240,7 @@ def process_worker(root, window, mode):
                 self.trigger = True
 
     def write(value: int, flag: bool = True):
-        with sqlite3.connect(audit) as db:
+        with closing(sqlite3.connect(audit)) as db, db:
             db.execute("INSERT INTO effects VALUES (?,?)", (value, flag))
         return {"value": value, "flag": flag}
 
@@ -257,7 +257,7 @@ def process_worker(root, window, mode):
         if mode == "crash":
             raise AssertionError("Crash checkpoint not reached")
         assert asyncio.run(engine.drive(h.run_id)) == result
-        with sqlite3.connect(audit) as db:
+        with closing(sqlite3.connect(audit)) as db, db:
             models = db.execute("SELECT count(*) FROM model_calls").fetchone()[0]
             effects = db.execute("SELECT count(*) FROM effects").fetchone()[0]
         model = engine.store.run(h.run_id)["actions"][0]

@@ -6,6 +6,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -44,7 +45,7 @@ def crash(root, mode):
 
 
 def prepared(root):
-    with sqlite3.connect(root / ".ralf/workspace-writes/journal.sqlite") as conn:
+    with closing(sqlite3.connect(root / ".ralf/workspace-writes/journal.sqlite")) as conn, conn:
         row = conn.execute(
             "SELECT request,evidence FROM workspace_write_effects WHERE effect_key='original'"
         ).fetchone()

@@ -73,6 +73,213 @@ until source exhaustion and rejects extra events. Early consumer close has no af
 response callback and does not fabricate usage/decision. Text fragments remain
 presentation data. Async/lazy hooks and non-Python entry points are refused.
 
+## Trace live invocations with OpenTelemetry
+
+Install the optional API and a host-owned SDK. The base package requires neither.
+
+```sh
+pip install 'relf-agent[telemetry]' 'opentelemetry-sdk>=1.32,<2'
+```
+
+```python
+import asyncio
+
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor, ConsoleSpanExporter
+
+from relf_agent import AgentSpec, OpenTelemetryTracing, RuntimeBuilder, RuntimeProfile
+
+provider = TracerProvider()
+provider.add_span_processor(BatchSpanProcessor(ConsoleSpanExporter()))
+tracing = OpenTelemetryTracing(provider.get_tracer("orders"))
+profile = RuntimeProfile("orders", "1", {"default": {"adapter": "offline-echo"}})
+
+async def main():
+    with RuntimeBuilder().build(profile, "orders.sqlite", telemetry=tracing) as engine:
+        spec = AgentSpec("orders", "Answer questions about orders.")
+        run = engine.submit(spec, "Show open orders.", command_id="orders-demo")
+        print((await engine.drive(run.run_id)).state)
+
+try:
+    asyncio.run(main())
+finally:
+    provider.shutdown()
+```
+
+Pass the same `telemetry=` option to `RuntimeBuilder.abuild`, `LocalEngine`,
+`TemporalRuntime`, or the Worker-side `TemporalRuntimeBuilder.abuild` /
+`abuild_catalog`. Configure the exporter in application code and shut down the
+provider after the execution host drains. Prefer a batch processor for remote
+export because synchronous processor callbacks run in the invocation path.
+Tracing is independent of the versioned Profile and Release, so a replacement
+Worker can enable it when resuming an existing Run.
+[OpenTelemetry Python TracerProvider and processors](https://opentelemetry-python.readthedocs.io/en/stable/sdk/trace.html)
+
+RELF adds spans for actual calls to the business model, tool executor, and
+query-only tool reconciliation. Span attributes carry the backend, operation,
+outcome and available hashed Run, Action and attempt keys. Use
+`OpenTelemetryTracing.run_key(handle.ref, backend="local")` (or `"temporal"`) to
+correlate a Run with its authorized event stream. The adapter emits metadata
+only. It excludes raw IDs, Scope values, prompts, arguments, outputs, and
+exception text. The hashes are correlation keys, so treat them as pseudonymous
+data when exporting.
+
+`returned` describes an adapter call returning. The original events and receipts
+record whether RELF accepted its result. `error` records a raised error and
+`cancelled` records an interrupted invocation. A failure to annotate or end a
+span leaves the business result or exception intact. Approval waiting,
+journal evidence reuse, and History replay emit no invocation spans by
+themselves.
+
+### Follow traces across approval and recovery
+
+Set `propagate_runs=True` on the host adapter to group several execution
+periods in one trace.
+
+```python
+tracing = OpenTelemetryTracing(provider.get_tracer("orders"), propagate_runs=True)
+```
+
+For Local, pass this adapter to the engine or its builder. The first command
+acceptance persists the submission span's `traceparent` with the Run. Each
+later drive, including after closing and reopening SQLite, starts a
+`relf.run.drive` span in the original trace. A duplicate submit returns the
+existing receipt under its original trace. Managed child submissions inherit
+the parent's active trace. Runs created before propagation was enabled can
+still emit invocation and drive spans.
+
+For Temporal, use an SDK Client with the submission interceptor and enable
+propagation on every Worker serving the target task queue. The clients and
+Workers can use separate providers and exporters with their own service names.
+
+```python
+from temporalio.client import Client
+
+client = await Client.connect(
+    address, interceptors=[tracing.temporal_client_interceptor()]
+)
+# Use this client to construct TemporalEngine.
+# Supply tracing as telemetry= on the Worker-side TemporalRuntime or builder.
+```
+
+`relf.run.submit` records the Workflow start RPC. The accepted Workflow
+Header carries its `traceparent` to Activities and child Workflows. A
+replacement Worker restores that Header from History. The Workflow performs
+only deterministic Header forwarding. An approval or query from another
+request keeps the original execution context. Runs accepted without the
+Header can still emit independent invocation spans. For this integration
+only the W3C `traceparent` is persisted in SQLite or Temporal History. Vendor
+`tracestate` and baggage stay in the originating process.
+[Temporal Workflow Interceptor API](https://python.temporal.io/temporalio.worker.WorkflowOutboundInterceptor.html)
+[W3C Trace Context](https://www.w3.org/TR/trace-context/)
+
+Submission and drive spans measure those operations. Run state and
+completion come from the existing events and receipts. Delegated Coding Runner
+calls and auxiliary context, retrieval or memory calls are outside these spans.
+
+## Export runtime metrics
+
+Metrics can be enabled independently of tracing. Use the same `telemetry`
+package extra and a host-owned OpenTelemetry SDK.
+
+```python
+import asyncio
+
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import ConsoleMetricExporter, PeriodicExportingMetricReader
+
+from relf_agent import AgentSpec, OpenTelemetryMetrics, Runtime, RuntimeProfile
+
+reader = PeriodicExportingMetricReader(ConsoleMetricExporter())
+provider = MeterProvider(metric_readers=[reader])
+metrics = OpenTelemetryMetrics(provider.get_meter("orders"))
+profile = RuntimeProfile("orders", "1", {"default": {"adapter": "offline-echo"}})
+
+async def main():
+    async with Runtime.from_profile(profile, "orders.sqlite", metrics=metrics) as runtime:
+        agent = runtime.create_agent(AgentSpec("orders", "Answer questions about orders."))
+        answer = await agent.run("Show open orders.", command_id="orders-metrics-demo")
+        print(answer.snapshot.state)
+
+try:
+    asyncio.run(main())
+finally:
+    provider.shutdown()
+```
+
+For existing Local engines, pass `metrics=` to `LocalEngine` or
+`RuntimeBuilder.build` / `abuild`. The Local facade inherits the engine's meter.
+For Temporal, pass `metrics=` to `TemporalRuntime` or `TemporalRuntimeBuilder`
+on each Worker for invocation and token meters. Pass `metrics=` to
+`Runtime.from_temporal` on the client for wait meters. Each process owns its
+provider, exporter and shutdown. [OpenTelemetry Metrics API](https://opentelemetry.io/docs/specs/otel/metrics/api/)
+
+| Meter | Measures | Dimensions in addition to backend |
+| --- | --- | --- |
+| `relf.invocation.count`, `relf.invocation.duration` | Completed model, tool and query-only reconciliation calls, with duration in seconds | Operation and returned, error or cancelled |
+| `relf.model.tokens` | Provider-reported input and output tokens from physical model calls when each count is present | Input or output |
+| `relf.run.wait.count`, `relf.run.wait.duration` | SDK observation attempts and their elapsed seconds | Wait reason or error/cancelled, and observed Run state when a snapshot returns |
+
+Metrics labels use a fixed set of values. They exclude prompts, Run and
+Action IDs, model names, tool arguments, errors and other provider metadata.
+The host SDK can associate standard OpenTelemetry exemplars according to its
+configuration.
+
+Polling, approval delays, durable receipt adoption and History replay do not
+produce physical invocation measurements. A later physical retry or a
+query-only reconciliation call contributes its own measurement. Wait metrics
+count each SDK waiter, so two observers can report the same Run state.
+Cancelling a waiter leaves the original Run under its execution authority.
+Missing provider token counts are omitted. Metrics are best effort. Durable events and usage receipts supply authoritative business and
+accounting evidence.
+
+### Sample Run timing and admission capacity
+
+Read one Run with `await run.timing()`. The result includes its current state
+and known acceptance and first business terminal timestamps in Unix
+nanoseconds. On Local, SQLite writes these times with the Run record. On
+Temporal, the Worker uses the deterministic clock at initialization and at the
+first terminal transition. Replacement Workers recover the same values from
+History. Elapsed time includes approval pauses in both backends. The elapsed
+value is unavailable for active Runs, Local records written before the timing
+fields existed, Stores without timing evidence, and backwards clock readings.
+[Temporal Workflow context API](https://python.temporal.io/temporalio.workflow.html)
+
+A custom Local ExecutionStore can persist the optional `run_timing_v1`
+object with the Run. Write integer Unix nanoseconds to `accepted_at_ns`
+on acceptance and to `terminal_at_ns` on the first successful terminal
+state commit. Use `None` before completion and preserve both fields when
+saving the same Run again.
+
+```python
+timing = await run.timing()
+print(timing.state, timing.elapsed_seconds)
+
+timings = await runtime.sample_run_metrics([run.ref])
+capacity = await runtime.root_capacity()
+if capacity is not None:
+    print(capacity.held_root_runs, capacity.configured_limit)
+```
+
+`sample_run_metrics` reads the supplied, authorized RunRefs once each. When
+the runtime has a meter, it exports the current size by state, timed terminal
+count by state, and maximum completed duration by state as
+`relf.run.cohort.count`, `relf.run.cohort.timed_count`, and
+`relf.run.cohort.completed_duration.max`. A zero timed count means there is
+no measured completed duration for that state. Successive samples replace the
+values for this cohort. Use distinct meter-provider resources for independently monitored cohorts. Scope the sample by supplying the Runs to
+monitor. Reads across several Runs can observe different revisions.
+
+`root_capacity` reports held root slots for the runtime's Scope and its upper
+bound under the original admission policy. The bound is the per-Scope limit
+when configured and the deployment's limit otherwise. Available slots can
+also depend on total deployment occupancy. Capacity holds can remain after
+business completion while physical work settles. The values produce
+`relf.run.root_capacity.held` and `relf.run.root_capacity.limit` when a meter
+is configured. Unconfigured admission or a Temporal registry that has yet to
+be created yields `None`. Both reads leave execution and admission as governed
+by the original authorities. [OpenTelemetry Gauge API](https://opentelemetry.io/docs/specs/otel/metrics/api/#gauge)
+
 ## Default profile assembly
 
 ```python

@@ -517,14 +517,28 @@ async def deletion_evidence(
                 and payload["manifest"] == submission["manifest"]
             )
             if "accepted_execution_epoch" in saved:
+                from relf_agent.temporal_deployment_checkpoint_fork import (
+                    MARKER,
+                    PUBLIC_WORKFLOW,
+                )
+                from relf_agent.temporal_deployment_checkpoint_fork import (
+                    validate_request as validate_fork,
+                )
+
                 require(epoch == saved["accepted_execution_epoch"])
-                workflow_type = {
-                    "agent": "ralf.temporal.run.v1",
-                    "sequence": "ralf.temporal.run.v1",
-                    "graph": "ralf.temporal.parent.v1",
-                    "team": "ralf.temporal.parent.v1",
-                    "dynamic": "ralf.temporal.parent.v1",
-                }[submission["request"]["definition"]["kind"]]
+                original_request = submission["request"]
+                if MARKER in original_request:
+                    validate_fork(original_request, submission["manifest"])
+                    workflow_type = PUBLIC_WORKFLOW
+                    require(started.workflow_type.name == workflow_type)
+                else:
+                    workflow_type = {
+                        "agent": "ralf.temporal.run.v1",
+                        "sequence": "ralf.temporal.run.v1",
+                        "graph": "ralf.temporal.parent.v1",
+                        "team": "ralf.temporal.parent.v1",
+                        "dynamic": "ralf.temporal.parent.v1",
+                    }[original_request["definition"]["kind"]]
                 require(info.workflow_type == workflow_type and info.namespace == namespace["name"])
                 require(info.task_queue == started.task_queue.name == submission["task_queue"])
                 require(payload["activity_timeout"] == submission["activity_timeout"])

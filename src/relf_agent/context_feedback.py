@@ -1,10 +1,12 @@
-"""Preserve the latest completion correction and its following evidence atomically."""
+"""Preserve the latest correction and its following evidence atomically."""
+
+from .tool_argument_feedback import is_tool_argument_feedback
 
 
 def protect_feedback_tail(groups):
     for index in range(len(groups) - 1, -1, -1):
         group = groups[index]
-        if (
+        if is_tool_argument_feedback(group[0]) or (
             len(group) >= 2
             and group[0].get("role") == "assistant"
             and not group[0].get("tool_calls")

@@ -203,6 +203,21 @@ class PostgresEffectJournal(_PostgresAdapter):
                 else EffectObservation(json.loads(record["result"]), record["source"])
             )
 
+    async def mcp_form_observation(self, envelope):
+        prefix, target = _binding(envelope)
+        async with self._transaction(("temporal-effects", *prefix[:2], target)):
+            record = await self._record(prefix)
+            if record is None:
+                raise ValidationError("MCP continuation has no original journal intent")
+            self._validate_record(record, envelope, target)
+            if record["attempt_id"] != envelope.context.attempt_id:
+                raise ValidationError("MCP continuation differs from the original attempt")
+            return (
+                None
+                if record["result"] is None
+                else EffectObservation(json.loads(record["result"]), record["source"])
+            )
+
     async def acknowledge(self, envelope, observation):
         if not isinstance(observation, EffectObservation):
             raise ValidationError("EffectJournal requires EffectObservation")

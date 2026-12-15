@@ -831,6 +831,56 @@ def test_hosted_deployment_registry_uses_original_known_queue_not_current_alias(
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("outcome", ["ok", "foreign_queue", "post_drift"])
+def test_hosted_registry_signal_checks_original_route_and_namespace(outcome):
+    async def run():
+        from relf_agent.temporal_host_runtime import HostedHandle
+
+        identity = "ralf-temporal-deployment-original"
+        host = SimpleNamespace(
+            _route=("fixture:7233", NAMESPACE["name"]),
+            _queues={"original-queue": object()},
+        )
+        calls = []
+        response = object()
+        request = {"execution_epoch": "original"}
+        metadata = {"request": "reservation"}
+
+        async def check():
+            if outcome == "post_drift" and calls:
+                raise DefinitionMismatch("Namespace drift")
+
+        async def describe():
+            return SimpleNamespace(
+                id=identity,
+                namespace=NAMESPACE["name"],
+                workflow_type=COMMAND_REGISTRY_NAME,
+                task_queue="unknown-queue" if outcome == "foreign_queue" else "original-queue",
+            )
+
+        async def signal(name, arg, *, rpc_metadata):
+            calls.append((name, arg, rpc_metadata))
+            return response
+
+        transport = SimpleNamespace(runtime=SimpleNamespace(_host=host), check=check)
+        handle = HostedHandle(
+            transport, identity, SimpleNamespace(describe=describe, signal=signal)
+        )
+
+        if outcome == "ok":
+            value = await handle.signal("reserve_scoped_command", request, rpc_metadata=metadata)
+            assert value is response
+        else:
+            match = "Original Workflow queue" if outcome == "foreign_queue" else "Namespace drift"
+            with pytest.raises(DefinitionMismatch, match=match):
+                await handle.signal("reserve_scoped_command", request, rpc_metadata=metadata)
+        assert calls == (
+            [] if outcome == "foreign_queue" else [("reserve_scoped_command", request, metadata)]
+        )
+
+    asyncio.run(run())
+
+
 def test_public_facade_refuses_sdk_session_coordinator_before_service_io():
     async def run():
         from relf_agent.temporal import TemporalEngine

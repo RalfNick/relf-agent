@@ -3,10 +3,10 @@ title: API & CLI reference
 description: Find common Local Agent, Runtime, Session and CLI signatures, return values and recovery contracts.
 locale: en
 slug: api-reference
-sources: [docs/api-reference.md, docs/agent-api.md, docs/session-api.md, docs/user-input.md, docs/sdk-model-tools.md, docs/recovery-guide.md, docs/runtime-assembly.md, docs/getting-started.md, docs/agent-stream-updates.md]
+sources: [docs/api-reference.md, docs/agent-api.md, docs/session-api.md, docs/user-input.md, docs/sdk-model-tools.md, docs/recovery-guide.md, docs/runtime-assembly.md, docs/getting-started.md, docs/agent-stream-updates.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/node-adapter-contracts.md, docs/http-tools.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md, docs/close-diagnostics.md, docs/static-workflows.md, docs/http-run-controls.md]
 ---
 
-This is a curated reference for the common Local path, checked against SDK `0.1.0a8`. It is not an exhaustive generated API listing. Start with the [application tutorial](/en/docs/app-tutorial/) for a complete program; use [models and tools](/en/docs/models-tools/) for provider setup. Temporal and optional backends have separate contracts in [operations](/en/docs/operations/).
+These are the common SDK and CLI entry points in a21. Start with the [application tutorial](/en/docs/app-tutorial/) for a complete program, or [models and tools](/en/docs/models-tools/) for provider setup. Backend-specific contracts are linked in [operations](/en/docs/operations/).
 
 ## Definitions and runnable entries
 
@@ -70,12 +70,14 @@ These methods **return closable async subscriptions directly; do not await the c
 | `StreamedModelProvider(base_provider, chunk_chars=128)` | Wrap a Provider that actually supports `stream`; it does not call complete before dispatching a second streaming request. |
 | `StreamUpdatePolicy()` | Explicit text/tool-progress display; defaults per Attempt: 64 deltas, 64 KiB total payload, 4 KiB per delta. |
 | `await emit_tool_delta(json_value)` | Explicit progress from the original async Tool Attempt. False does not prove no business effect and cannot authorize repeating a write. |
+| `handle.stream_tree_updates(after=cursor, follow=False)` | Read the root and registered child Runs. Each row contains `.path`, `.event` and `.cursor`. Deserialize a saved cursor with `RunTreeCursor.from_dict()`. |
+| `await handle.workflow_progress()` | Read current node progress and plan revision from the original Workflow. |
 
 `follow=True` waits for future events through approval/input pauses. Use `follow=False` or `max_events` for bounded history. `read_timeout` limits one source read; use `asyncio.timeout(...)` for an overall observation deadline. Only delivered records advance the cursor. Early close, timeout or cancellation stops observation without implicitly cancelling/resuming business work or closing the borrowed Runtime.
 
-Display is off by default. Select `StreamUpdatePolicy` in the **new Run's fixed components**, wrap the model with `StreamedModelProvider`, and explicitly call `emit_tool_delta` in async tools. Shared Agents cannot override the Runtime's policy; no new built-in JSON/TOML streaming factory is provided. `model_delta`/`tool_delta`/`gap` are nonauthoritative. `model_end`/`tool_end` mean the original response, receipt or unknown-result fact was recorded; inspect the Snapshot and original effect evidence for final outcomes. Reasoning, arbitrary stdout and record-by-record Workflow dataflow are outside this capability.
+Display is off by default. Select `StreamUpdatePolicy` in the **new Run's fixed components**, wrap the model with `StreamedModelProvider`, and explicitly call `emit_tool_delta` in async tools. Shared Agents use the Runtime's fixed policy. Configure the bounded policy with `components.stream_updates` in JSON or TOML. To emit model deltas, supply a streaming wrapper or a registered Provider factory that does so. `model_delta`/`tool_delta`/`gap` are nonauthoritative. `model_end`/`tool_end` mean the original response, receipt or unknown-result fact was recorded; inspect the Snapshot and original effect evidence for final outcomes. Reasoning, arbitrary stdout and record-by-record Workflow dataflow are outside this capability.
 
-See [runtime and deployment](/en/docs/operations/) for complete offline code, reconnect and replay. These APIs belong to the pinned maintenance source; original a8 archives lack them.
+See [runtime and deployment](/en/docs/operations/) for offline examples, reconnect and replay.
 
 ## Durable Sessions
 
@@ -158,6 +160,7 @@ relf send-input --help
 | `init my-agent --template config` | Writes an offline starter to a new directory. Follow its README. |
 | `run --spec agent.toml --input hello --command-id hello-1 --budget 32` | Requires `--config` or `--factory`; submits and drives to completion/pause. `--input-json` selects JSON input instead. |
 | `run ... --submit-only` | Returns serialized `RunHandle`; does not drive. |
+| `preview --spec graph.json` / `preview --run RUN_ID --compare 0` | Read a declaration's topology or compare adopted dynamic DAG plans from Local SQLite. |
 | `status RUN_ID` | JSON snapshot; read-only. Text format uses the inspection summary. |
 | `inspect RUN_ID` | Read-only release, budget, pending evidence and command hints. |
 | `events RUN_ID --after 0 --limit 1000` | Read-only ordered event page. Resume pagination after the last `seq`. |
@@ -167,3 +170,20 @@ relf send-input --help
 | `cancel RUN_ID --command-id CANCEL_ID` | Records a stop decision; does not roll back effects. |
 
 `status`/`inspect`/`events` read the local SQLite authority without importing a factory. They do not provide generic Temporal inspection. For an end-to-end CLI exercise use [user input](/en/docs/user-input/) or [quickstart](/en/docs/quickstart/). For regression and protocol commands use [testing and evaluation](/en/docs/testing/). The broader [repository API index (Chinese)](repo:docs/api-reference.md) is optional deeper reading.
+
+## New node, HTTP and adapter-check entry points
+
+| Entry point | Contract and usage |
+| --- | --- |
+| `GraphNode(executor=..., config=...)` | Explicit component selection, mutually exclusive with Agent, ordinary tool and transform declarations. See the [complete offline flow](/en/docs/workflows/) |
+| `NodeExecutorSpec` / `NodeExecutorRegistry.register(spec, component)` | Explicit effect, input/config/output schemas, version, approval and cost; component supplies a nonempty finite JSON object identity and async execute; async reconcile is required for queryable_write and optional for other effects |
+| `execute(input, config, context)` | Complete finite JSON input, separate object config and original InvocationContext; reconcile returns EffectObservation or None, with `EffectObservation(None)` confirming JSON null |
+| `workflow_executors` | SDK argument on LocalEngine/TemporalRuntime and a component role in Local/Temporal Profiles; default adapter `identity` |
+| `HTTPToolSource(method=..., query_parameters=..., allow_empty_204=False)` | Fixed POST/PUT/PATCH JSON or GET queries. Empty 204 responses are opt-in and still pass output schema validation. See the [integration examples](/en/docs/integrations/) |
+| `FanOutDAGPlanner` | Initial DAG with stable index keys and an optional reducer member. See the [workflow examples](/en/docs/workflows/) |
+| `BoundedLoopPolicy` | Select it as both Planner and PlanVerifier. Each round consumes adopted results only. See the [workflow examples](/en/docs/workflows/) |
+| `CloseIncomplete.diagnostics` | Inspect fields including `schema_version`, `stage`, `ownership`, `blockers` and `retry_action`. See [shutdown and retry](/en/docs/operations/) |
+| `components.stream_updates` | Four bounded settings on adapter `bounded`; [configuration and observation](/en/docs/operations/) |
+| `AdapterContractSuite(role="node-executor")` | core N01–N10; no default execution or certification for missing controls; [CLI and fixture](/en/docs/testing/) |
+
+The node registry borrows components; actual resources retain their original owned/borrowed lifecycle. Temporal managed nodes are limited to explicitly enabled stateless combinations. Shared SDK port names do not imply complete backend parity. Full signatures and boundaries are in the [Local node](repo:docs/managed-async-nodes.md), [Temporal node](repo:docs/temporal-managed-nodes.md) and [contract-port](repo:docs/node-adapter-contracts.md) guides (Chinese).

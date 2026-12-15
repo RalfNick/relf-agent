@@ -1,5 +1,7 @@
 # RALF AgentHarness 目标架构
 
+[交互式 Agent 与 Coding 委托](interactive-agent-and-coding.md)结合 Codex 与 Claude Code 的公开实现和协议，规划 SDK／CLI 的交互闭环、外部 Runner 的能力边界及分批验收。
+
 dev102 增加[保留 Coding 环境与共享 PG 启动证据](../../docs/codex-coding-environment.md)，保留原容器、workspace／状态、真实命令 owner 和整容器停止检查。共享日志借用原 EffectJournal，纯规则不调度或决定 Run 终态；Harness／ModelProvider 不运行外部循环。最终受影响源码 301 项零跳过、P1／P2 已实际复验闭环，安装证据见[本批登记](../reviews/2026-10-14-codex-environment-journal.md)。原 Action／Local／Temporal 准入、History 与旧 grant 失效待接入，完整 G3／G5／G7／G8／R13 未关闭；原始 argv 可重启已停容器，lease／generation 不证明 fence，dev99 保持冻结。
 
 dev101 追加[固定原生配置和控制检查](../../docs/codex-coding-preflight.md)及有限命令环境证据。[委托 Coding Action 集成契约](../specs/delegated-coding-action-contract.md)继续复用原审批、效果与唯一执行权威；控制读回不获业务执行许可，完整原生工具／认证／恢复继续开放。

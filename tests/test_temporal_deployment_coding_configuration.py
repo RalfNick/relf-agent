@@ -78,6 +78,24 @@ def test_registered_sdk_sandbox_accepts_the_original_coding_root_with_fixed_guar
             context.is_runtime = False
 
 
+@pytest.mark.parametrize("parent", [False, True])
+def test_public_coding_deadline_requires_its_versioned_start_envelope(parent):
+    from temporalio.exceptions import ApplicationError
+
+    from relf_agent.temporal_absolute_deadline_workflow import (
+        TemporalCodingDeadlineParentWorkflow,
+        TemporalCodingDeadlineWorkflow,
+    )
+    from relf_agent.temporal_absolute_deadlines import PUBLIC_MARKER
+
+    workflow_type = (
+        TemporalCodingDeadlineParentWorkflow if parent else TemporalCodingDeadlineWorkflow
+    )
+    with pytest.raises(ApplicationError, match="Coding deadline start") as denied:
+        workflow_type({"request": {PUBLIC_MARKER: 1, "deadline_at": 123.0}})
+    assert denied.value.type == "definition_mismatch" and denied.value.non_retryable
+
+
 def test_public_sdk_reaches_native_resource_check_and_private_sdk_stays_refused():
     args = {"providers": {"default": Provider()}, "tools": ToolRegistry(), "coding_execution": True}
     with pytest.raises(ValidationError, match="registered|PostgreSQL"):
@@ -89,8 +107,13 @@ def test_public_sdk_reaches_native_resource_check_and_private_sdk_stays_refused(
 def test_complete_public_coding_assembly_publishes_both_original_inventories(tmp_path, monkeypatch):
     from relf_agent import Scope
     from relf_agent.runtime_lifecycle import BuildContext
+    from relf_agent.temporal_absolute_deadlines import PUBLIC_PROTOCOL
     from relf_agent.temporal_coding_factories import build
-    from relf_agent.temporal_deployment_protocol import CODING_SOURCE_FILES, PUBLIC_SOURCE_FILES
+    from relf_agent.temporal_deployment_protocol import (
+        CODING_SOURCE_FILES,
+        PUBLIC_DEADLINE_SOURCE_FILES,
+        PUBLIC_SOURCE_FILES,
+    )
     from relf_agent.temporal_journal import PostgresEffectJournal
     from tests.test_temporal_coding_factories import Connection, entry, publish_initialization
 
@@ -111,8 +134,9 @@ def test_complete_public_coding_assembly_publishes_both_original_inventories(tmp
         try:
             release = runtime.manifest
             assert release["deployment_admission_protocol"]["version"] == 3
+            assert release[PUBLIC_PROTOCOL] == 1
             assert set(release["deployment_admission_protocol"]["implementation"]) == set(
-                CODING_SOURCE_FILES
+                CODING_SOURCE_FILES + PUBLIC_DEADLINE_SOURCE_FILES + ("temporal_worker_entry.py",)
             )
             assert set(PUBLIC_SOURCE_FILES) <= set(
                 release["deployment_admission_protocol"]["implementation"]

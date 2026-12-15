@@ -5,9 +5,12 @@ and terminal decisions are replayed exclusively from Temporal History.
 """
 
 import copy
+import hashlib
+import json
 
 from jsonschema import Draft202012Validator
 
+from .approval_feedback import MODEL_FEEDBACK, rejection_message, tool_pending
 from .decisions import final_output, validate_call_ids, validate_decision
 from .errors import (
     AgentLimitExceeded,
@@ -19,17 +22,22 @@ from .errors import (
 from .governance import TemporalExecutionPolicy
 from .harness import DecisionProposal
 from .model_evidence import settlement_usage, validate_model_usage, validate_received_response
+from .run_listing import STATUS_TIMESTAMP_KEY
 from .temporal_artifact_bindings import validate_protocol as validate_artifacts
 from .temporal_facts_state import validate_protocol as validate_facts_protocol
 from .temporal_facts_state import validate_snapshot as validate_facts_snapshot
 from .temporal_knowledge_state import validate_protocol as validate_knowledge_protocol
 from .temporal_knowledge_state import validate_snapshot as validate_knowledge_snapshot
+from .temporal_parallel_reads import enabled as parallel_reads_enabled
+from .temporal_parallel_reads import pending_tools, retry_read
+from .temporal_parallel_reads import validate_registration as validate_parallel_reads
 from .temporal_session_data_state import validate_protocol as validate_session_data_protocol
 from .temporal_session_data_state import validate_snapshot as validate_session_snapshot
 from .temporal_session_model_history import freeze as freeze_native_history
 from .temporal_session_save_state import validate_protocol as validate_session_save_protocol
 from .temporal_session_state import validate_history as validate_session_history
 from .temporal_session_state import validate_protocol as validate_session_protocol
+from .tool_selection import recent_committed_tool, uses_followups
 from .tools import ToolSpec
 from .types import AgentSpec, ToolCall, canonical, credits, digest
 
@@ -46,7 +54,34 @@ CONTEXT_ACTIVITY = "ralf.temporal.context.v1"
 
 def detached(value):
     canonical(value)
-    return copy.deepcopy(value)
+    return _copy_json_tree(value, {})
+
+
+def _copy_json_tree(value, memo):
+    # Most History evidence is made of native JSON containers. Keep their
+    # order and shared references, and delegate Python-specific values such
+    # as tuples and subclasses to the original copy implementation.
+    kind = type(value)
+    if value is None or kind is str or kind is int or kind is bool or kind is float:
+        return value
+    identity = id(value)
+    previous = memo.get(identity, memo)
+    if previous is not memo:
+        return previous
+    if kind is list:
+        items = []
+        memo[identity] = items
+        for item in value:
+            items.append(_copy_json_tree(item, memo))
+        return items
+    if kind is dict:
+        fields = {}
+        memo[identity] = fields
+        for key, item in value.items():
+            copied = _copy_json_tree(item, memo)
+            fields[_copy_json_tree(key, memo)] = copied
+        return fields
+    return copy.deepcopy(value, memo)
 
 
 def text(value, label):
@@ -110,6 +145,22 @@ def validate_manifest(manifest):
         "temporal-3",
     }:
         raise DefinitionMismatch("Unsupported Temporal runtime release")
+    if "workflow_vision_protocol" in manifest and (
+        type(manifest["workflow_vision_protocol"]) is not int
+        or manifest["workflow_vision_protocol"] != 1
+    ):
+        raise DefinitionMismatch("Unsupported Temporal Workflow image protocol")
+    if "graph_vision_protocol" in manifest and (
+        type(manifest["graph_vision_protocol"]) is not int or manifest["graph_vision_protocol"] != 1
+    ):
+        raise DefinitionMismatch("Unsupported Temporal Graph Workflow image protocol")
+    from .vision import MEMBER_VISION_PROTOCOLS
+
+    for protocol in MEMBER_VISION_PROTOCOLS.values():
+        if protocol in manifest and (
+            type(manifest[protocol]) is not int or manifest[protocol] != 1
+        ):
+            raise DefinitionMismatch(f"Unsupported Temporal image protocol: {protocol}")
     if "stream_updates" in manifest:
         from .stream_updates import StreamUpdatePolicy
 
@@ -218,6 +269,9 @@ def validate_manifest(manifest):
     from .temporal_user_input import validate_protocol as validate_inputs
 
     validate_inputs(manifest)
+    from .temporal_mcp_forms import validate as validate_mcp_forms
+
+    validate_mcp_forms(manifest)
     if "workspace_binding_protocol" in manifest:
         if type(manifest["workspace_binding_protocol"]) is not int or manifest[
             "workspace_binding_protocol"
@@ -270,6 +324,7 @@ def validate_manifest(manifest):
             validate_schema_references(spec.input_schema)
         except (KeyError, TypeError, ValueError) as exc:
             raise ValidationError("Invalid Temporal tool manifest") from exc
+    validate_parallel_reads(manifest)
     canonical(manifest)
     return detached(manifest)
 
@@ -285,7 +340,7 @@ def validate_coding_selection(manifest, names):
             )
 
 
-def validate_request(request, manifest):
+def validate_request(request, manifest, *, fresh_handoffs=False, session_binding=False):
     validate_session_history(request, manifest)
     credits(request["budget"])
     if request.get("session_id") is not None:
@@ -293,6 +348,39 @@ def validate_request(request, manifest):
     definition = request["definition"]
     from .temporal_node_protocol import MARKER, is_node_request, validate_node_request
 
+    lineage = request.get("session_lineage")
+    if isinstance(lineage, dict) and "image_digest" in lineage and "vision_images" not in request:
+        raise DefinitionMismatch("Session lineage lost the original image snapshot")
+    if "vision_images" in request:
+        from .vision import (
+            MEMBER_VISION_PROTOCOLS,
+            WORKFLOW_VISION_PROTOCOLS,
+            VisionInput,
+            require_image_session_release,
+            validate_image_definition,
+            vision_prompt,
+        )
+
+        kind = definition["kind"]
+        if is_node_request(request):
+            raise ValidationError("Image input requires an Agent or orchestration definition")
+        validate_image_definition(definition)
+        protocol = WORKFLOW_VISION_PROTOCOLS.get(kind)
+        if protocol is not None and manifest.get(protocol) != 1:
+            raise ValidationError("Image Workflow requires a supported release")
+        if (
+            (kind != "agent" or manifest.get("session_deployment_protocol") == 1)
+            and "session_turn" in request
+            or "session_lineage" in request
+            or "session_observer" in request
+        ):
+            require_image_session_release(kind, manifest)
+        prompt = request["input"]
+        if kind == "agent" and any(
+            manifest.get(name) == 1 for name in MEMBER_VISION_PROTOCOLS.values()
+        ):
+            prompt = vision_prompt(prompt)
+        VisionInput.from_parts(prompt, request["vision_images"])
     if is_node_request(request):
         validate_node_request(request, manifest)
         policy = (
@@ -321,6 +409,10 @@ def validate_request(request, manifest):
 
         value = validate_definition_tree(definition)
         decode_spec(value)
+        if not session_binding:
+            from .schema_validation import validate_workflow_input
+
+            validate_workflow_input(definition, request["input"])
         stack = [(definition, 0)]
         planner_agents = []
         while stack:
@@ -337,8 +429,27 @@ def validate_request(request, manifest):
                 validate_graph(graph, request, manifest)
                 for node in graph.nodes:
                     validate_schema_references(node.output_schema)
-                validate_schema_references(graph.to_dict()["output_schema"])
+                graph_value = graph.to_dict()
+                from .workflow_compensation import validate_compensation_tools
+                from .workflow_join import validate_alternative_tools
+
+                validate_alternative_tools(graph_value["nodes"], manifest["tools"])
+                validate_compensation_tools(graph_value["nodes"], manifest["tools"])
+                if "workflow_nodes" in manifest:
+                    from .workflow_state_reducer import validate_reducer_nodes
+
+                    validate_reducer_nodes(graph_value, manifest["tools"])
+                validate_schema_references(graph_value["output_schema"])
+                validate_schema_references(graph_value.get("state", {}).get("schema"))
             elif kind in {"team", "dynamic"}:
+                if "state" in current:
+                    validate_schema_references(current["state"].get("schema"))
+                if (
+                    kind == "team"
+                    and current.get("max_steps") is not None
+                    and current["max_steps"] > policy.max_children
+                ):
+                    raise ValidationError("Team step limit exceeds execution policy")
                 if current.get("input_policy") is not None and (
                     manifest.get("user_input_protocol") != 1
                     or current["input_policy"] not in manifest.get("user_input_policies", {})
@@ -353,15 +464,36 @@ def validate_request(request, manifest):
                 for field, registry in fields:
                     if current[field] not in registries[registry]:
                         raise DefinitionMismatch("Orchestration component unavailable")
+                if kind == "team":
+                    from .teams import ReducerTeam
+                    from .workflow_state_reducer import validate_team_reducer_members
+
+                    if registries["teams"][current["strategy"]]["identity"] == ReducerTeam.identity:
+                        ReducerTeam.validate_definition(current)
+                    if current.get("state_reducer_members"):
+                        validate_team_reducer_members(current, manifest["tools"])
+                if fresh_handoffs and kind == "team":
+                    from .team_handoff import HandoffTeam, validate_handoff_schemas
+
+                    if registries["teams"][current["strategy"]]["identity"] == HandoffTeam.identity:
+                        validate_handoff_schemas(current)
                 if current.get("completion_policy") is not None:
                     name = current["completion_policy"]
                     if manifest.get("parent_completion_protocol") != 1 or name not in manifest.get(
                         "parent_completion_policies", {}
                     ):
                         raise DefinitionMismatch("Parent completion policy unavailable")
-                    stage = manifest["parent_completion_policies"][name]["effective_agent_release"]
-                    if stage is not None:
-                        planner_agents.append(stage["step"])
+                    registration = manifest["parent_completion_policies"][name]
+                    if registration["stage_registration"] is not None:
+                        if kind == "team" and current.get("max_steps") == policy.max_children:
+                            raise ValidationError(
+                                "Team step limit must leave a child slot for its verifier"
+                            )
+                        executor = registration.get("effective_executor_release")
+                        if executor is None:
+                            planner_agents.append(registration["effective_agent_release"]["step"])
+                        else:
+                            stack.append((executor["definition"], depth + 1))
                 if kind == "dynamic":
                     planner = registries["planners"][current["planner"]]
                     if planner.get("agent") is not None:
@@ -374,6 +506,10 @@ def validate_request(request, manifest):
         if not isinstance(definition.get("steps"), list) or not definition["steps"]:
             raise ValidationError("Temporal requires at least one native Agent step")
         steps = definition["steps"]
+        if not session_binding:
+            from .schema_validation import validate_workflow_input
+
+            validate_workflow_input(definition, request["input"])
     resolved_topology = False
     if request.get("agent_bindings"):
         from .binding_paths import agent_paths
@@ -434,6 +570,7 @@ def validate_request(request, manifest):
                 raise ValidationError("Agent cannot select private Workflow node tools")
         validate_coding_selection(manifest, spec.tools)
         validate_schema_references(spec.output_schema)
+        validate_schema_references(spec.input_schema)
         if spec.provider not in manifest["providers"]:
             raise DefinitionMismatch(f"Model provider not configured: {spec.provider}")
         for name in spec.tools:
@@ -498,7 +635,10 @@ class TemporalRunState:
         self.receipts, self.command_digests, self.event_log = {}, {}, []
         self.reservations, self.pending_acks = {}, []
         self.active_action, self.remote_uncertain = None, False
+        self.active_read_tools = ()
+        self.parallel_read_sequence = False
         self.tool_end_evidence_version = 0  # Workflow patch preserves old History replay.
+        self.mcp_form_round_evidence = False
         self.reconcile_requests = []
         self.active_reconciliation = None
         self.active_evidence_ack = None
@@ -591,10 +731,36 @@ class TemporalRunState:
         }
 
     def _emit(self, kind, data=None, *, bump=True):
+        if kind == "plan_revision_adopted" and self.kind == "dynamic":
+            # Query projection only. Replay records the same event and commands.
+            from collections import deque
+
+            from .workflow_plan_revision import _RETAINED_REVISIONS, topology
+
+            if not hasattr(self, "_plan_revisions"):
+                self._plan_revisions = deque(maxlen=_RETAINED_REVISIONS)
+            self._plan_revisions.append((self.plan_revision, topology(self.dag["proposal"])))
+        timing = getattr(self, "run_timing_v1", None)
+        if timing is not None:
+            just_closed = self.state in TERMINAL and timing["terminal_at_ns"] is None
+            if bump or just_closed:
+                stamp = self.run_timing_clock()
+                timing[STATUS_TIMESTAMP_KEY] = stamp
+                if just_closed:
+                    timing["terminal_at_ns"] = stamp
         if "stream_updates" in self.manifest:
             from .temporal_stream_updates import decorate_fact
 
             data = decorate_fact(self, kind, data or {})
+        if (
+            bump
+            and data
+            and data.get("workflow_nodes")
+            and getattr(self, "kind", None) in {"dynamic", "graph"}
+        ):
+            from .workflow_node_checkpoint import capture_temporal
+
+            capture_temporal(self, data)
         if bump:
             self.revision += 1
         self.event_log.append(
@@ -705,10 +871,27 @@ class TemporalRunState:
                 or type(payload.get("approved")) is not bool
             ):
                 raise ValidationError("Approval does not match the pending operation")
-            action["approved"] = payload["approved"]
-            action["status"] = "ready" if payload["approved"] else "failed"
-            self.state = "running" if payload["approved"] else "failed"
-            if not payload["approved"]:
+            approved = payload["approved"]
+            feedback = (
+                not approved
+                and self.request["definition"]["kind"] != "executor"
+                and self.step_manifest["tools"][action["tool"]].get("approval_rejection")
+                == MODEL_FEEDBACK
+            )
+            if feedback:
+                message = rejection_message(action)
+                if self.step_manifest.get("model_history_protocol") == 2:
+                    action["native_history_message"] = {
+                        "order": len(self.messages),
+                        "message": detached(message),
+                    }
+                self.messages.append(message)
+                self.state, self.error = "running", None
+            else:
+                action["approved"] = approved
+                action["status"] = "ready" if approved else "failed"
+                self.state = "running" if approved else "failed"
+            if not approved and not feedback:
                 self.error = {"code": "approval_rejected"}
             self._emit(
                 "approval_applied", {"action_id": action["id"], "approved": action["approved"]}
@@ -720,6 +903,12 @@ class TemporalRunState:
             or action["status"] not in {"outcome_unknown", "completed"}
         ):
             raise ValidationError("No unknown tool effect to reconcile")
+        if (
+            parallel_reads_enabled(self)
+            and action["status"] == "outcome_unknown"
+            and (self.active_read_tools or next(pending_tools(self))["id"] != action["id"])
+        ):
+            raise ValidationError("Resolve the earlier read before confirming this outcome")
         if payload.get("query", False):
             if action["status"] == "completed":
                 return {"reason": "already_confirmed", "state_revision": self.revision}
@@ -730,6 +919,10 @@ class TemporalRunState:
             return {"state_revision": self.revision, "evidence_pending": True}
         if "result" not in payload:
             raise ValidationError("Manual reconciliation requires explicit evidence")
+        from .temporal_tool_execution_state import requires_native_recovery
+
+        if requires_native_recovery(self.manifest["tools"][action["tool"]]):
+            raise ValidationError("This Action requires original native recovery with query=True")
         self.accept_tool(
             action["id"],
             {
@@ -749,8 +942,16 @@ class TemporalRunState:
         return (
             coding_stopped(self)
             and self.active_action is None
+            and not self.active_read_tools
             and not self.remote_uncertain
             and not any(a.get("execution_unconfirmed", False) for a in self.actions)
+            and not (
+                self.mcp_form_round_evidence
+                and any(
+                    a["status"] == "outcome_unknown" and a["id"] in self.mcp_form_intents
+                    for a in self.actions
+                )
+            )
             and all(value["execution_stopped"] for value in self.tool_executions.values())
             and (
                 self.manifest["kernel"] != "temporal-3"
@@ -758,14 +959,14 @@ class TemporalRunState:
             )
         )
 
-    def snapshot(self):
+    def snapshot(self, *, include_result=True, include_actions=True):
         from .temporal_user_input import pending as pending_inputs
 
         return {
             "run_id": self.run_id,
             "state": self.state,
             "state_revision": self.revision,
-            "result": detached(self.result),
+            "result": detached(self.result) if include_result else None,
             "error": detached(self.error),
             "pending": [
                 {
@@ -778,7 +979,7 @@ class TemporalRunState:
                 if a["status"] == "waiting_approval" and self.state not in TERMINAL
             ]
             + pending_inputs(self),
-            "actions": detached(self.actions),
+            "actions": detached(self.actions) if include_actions else [],
             "consistency": "authoritative",
         }
 
@@ -790,7 +991,7 @@ class TemporalRunState:
             "budget": self.budget,
             **(
                 {"input_requests": detached(self.input_requests)}
-                if self.manifest.get("user_input_protocol") == 1
+                if hasattr(self, "input_requests")
                 else {}
             ),
             **(
@@ -835,6 +1036,11 @@ class TemporalRunState:
                 "quiescent": self.quiescent,
                 "remote_stop_confirmed": self.quiescent,
                 "active_action": self.active_action,
+                **(
+                    {"active_read_tools": list(self.active_read_tools)}
+                    if "parallel_read_tools" in self.manifest
+                    else {}
+                ),
                 "unknown_remote_execution": self.remote_uncertain,
                 "reconciliation_pending": bool(
                     self.reconcile_requests or self.active_reconciliation
@@ -945,6 +1151,9 @@ class TemporalRunState:
             return None
         if self.state == "waiting_input":
             return None
+        read = retry_read(self)
+        if read is not None:
+            return read
         if any(not value["execution_stopped"] for value in self.tool_executions.values()):
             return None
         if self.request["definition"]["kind"] == "executor":
@@ -974,26 +1183,41 @@ class TemporalRunState:
         pending = [
             a
             for a in self.actions
-            if a["node"] == self.node and a["kind"] == "tool" and a["status"] != "completed"
+            if a["node"] == self.node and a["kind"] == "tool" and tool_pending(a)
         ]
         if pending:
             action = pending[0]
+            from .temporal_node_capacity import retry_operation
+
+            retry = retry_operation(self, action)
+            if retry is not None:
+                return retry
             if action["status"] in {"outcome_unknown", "waiting_approval", "blocked"}:
                 return None
+            from .tool_approval import requires_tool_approval
+
             manifest = self.step_manifest["tools"][action["tool"]]
-            if manifest["requires_approval"] and not action["approved"]:
+            if requires_tool_approval(manifest, action):
                 action["status"], self.state = "waiting_approval", "waiting_approval"
                 self._emit(
                     "approval_requested", {"action_id": action["id"], "digest": action["digest"]}
                 )
                 return None
+            from .temporal_mcp_forms import prepare as prepare_forms
+            from .temporal_mcp_forms import resume as resume_forms
+
+            resumed = resume_forms(self, action)
+            if resumed is not None:
+                return resumed
             if not self._reserve(action, manifest["cost"]):
                 return None
             from .temporal_coding_state import prepare as prepare_coding
             from .temporal_tool_execution_state import prepare
 
-            return action, prepare(
-                self, action, prepare_coding(self, action, self.envelope(action))
+            return action, prepare_forms(
+                self,
+                action,
+                prepare(self, action, prepare_coding(self, action, self.envelope(action))),
             )
         if self.decisions >= self.step["max_decisions"]:
             self.state, self.error = "failed", {"code": "decision_limit"}
@@ -1017,7 +1241,7 @@ class TemporalRunState:
             signature = self.context_cache_signature()
             if signature != self.context_signature:
                 context_id = f"{self.run_id}:context:{self.node}:{self.decisions + 1}"
-                retry = getattr(self, "unadmitted_context_retries", {}).get(
+                retry = getattr(self, "context_read_retries", {}).get(
                     f"{self.node}:{self.decisions}:context", 0
                 )
                 if retry:
@@ -1079,7 +1303,19 @@ class TemporalRunState:
             "step": detached(self.step),
             "messages": detached(self.messages),
         }
-        if "session_data" in self.step_manifest:
+        step_manifest = self.step_manifest
+        if uses_followups(step_manifest["harness"]):
+            request["recent_committed_tool"] = recent_committed_tool(
+                self.actions, self.messages, self.node
+            )
+        if self.node == 0 and "vision_images" in self.request:
+            from .vision import vision_prompt
+
+            request["vision_input"] = {
+                "text": vision_prompt(self.request["input"]),
+                "images": detached(self.request["vision_images"]),
+            }
+        if "session_data" in step_manifest:
             request["session_data_node"] = self.node
         if "session_history" in self.request:
             request["session_history"] = detached(self.request["session_history"])
@@ -1098,30 +1334,41 @@ class TemporalRunState:
         if self.manifest["kernel"] == "temporal-3":
             request.update(step_bindings=self.step_bindings, scope=self.scope)
         if self.context_snapshot is not None and (
-            self.step_manifest.get("session_data") is not None
-            or self.step_manifest.get("facts_context") is not None
-            or self.step_manifest.get("knowledge_context") is not None
-            or self.step_manifest.get("context_registration") is not None
+            step_manifest.get("session_data") is not None
+            or step_manifest.get("facts_context") is not None
+            or step_manifest.get("knowledge_context") is not None
+            or step_manifest.get("context_registration") is not None
             or bool(self.request.get("session_history"))
-            or self.step_manifest.get("model_history_protocol") == 2
+            or step_manifest.get("model_history_protocol") == 2
             or self.request.get("session_root_snapshot") is not None
         ):
             request.update(context=detached(self.context_snapshot), scope=self.scope)
-        if (
+        admit_dispatch = (
             self.manifest["kernel"] == "temporal-3"
             or self.manifest.get("dispatch_admission") == "history-1"
-            or self.step_manifest.get("managed_context", {}).get("dispatch_admission")
-            == "history-1"
-        ):
+            or step_manifest.get("managed_context", {}).get("dispatch_admission") == "history-1"
+        )
+        if admit_dispatch:
             request.update(
                 run_id=self.run_id,
                 action_id=action["id"],
                 release_digest=self.release_digest,
                 scope=self.scope,
             )
-            action["dispatch_request_digest"] = digest(request)
         if self.manifest.get("model_continuation_protocol") == 1:
-            action["dispatch_request"] = detached(request)
+            # Both the digest and the independently retained request describe
+            # the same JSON sent over the Activity boundary.
+            encoded = canonical(request).encode()
+            retained = json.loads(encoded)
+            if retained != request:
+                # Direct state callers may still supply Python tuples before
+                # the SDK's JSON conversion. Preserve their exact values.
+                retained = _copy_json_tree(request, {})
+            action["dispatch_request"] = retained
+            if admit_dispatch:
+                action["dispatch_request_digest"] = hashlib.sha256(encoded).hexdigest()
+        elif admit_dispatch:
+            action["dispatch_request_digest"] = digest(request)
         return action, request
 
     def session_context_fields(self):
@@ -1151,49 +1398,52 @@ class TemporalRunState:
             self._emit("context_failed", {"action_id": action_id})
             return
         canonical(response)
+        step = self.step
         if (
             not isinstance(response.get("references"), list)
             or not isinstance(response.get("messages"), list)
-            or len(canonical(response["messages"])) > self.step["max_context_chars"]
+            or len(canonical(response["messages"])) > step["max_context_chars"]
         ):
             raise ValidationError("Invalid received model context")
-        validate_facts_snapshot(response, self.step_manifest)
-        validate_knowledge_snapshot(response, self.step_manifest, self.scope)
+        step_manifest = self.step_manifest
+        context_fields = self.session_context_fields()
+        validate_facts_snapshot(response, step_manifest)
+        validate_knowledge_snapshot(response, step_manifest, self.scope)
         from .temporal_session_state import validate_context_evidence
 
-        validate_context_evidence(response, {**self.request, **self.session_context_fields()})
+        validate_context_evidence(response, {**self.request, **context_fields})
         validate_session_snapshot(
             response,
-            self.step_manifest,
+            step_manifest,
             {
                 "scope": self.scope,
                 "run_id": self.run_id,
                 "session_data_node": self.node,
-                "step": self.step,
-                **self.session_context_fields(),
+                "step": step,
+                **context_fields,
             },
         )
         from .temporal_session_tree_reads import adopt
 
         adopt(self, response)
-        if self.step_manifest.get("model_history_protocol") == 2:
+        if step_manifest.get("model_history_protocol") == 2:
             from .session_model_history import validate_model_history_frame
             from .temporal_session_model_history import frame
 
             validate_model_history_frame(
                 frame(self),
                 response["messages"],
-                allow_tool_result_projection=self.step_manifest["model_history"]["identity"].get(
+                allow_tool_result_projection=step_manifest["model_history"]["identity"].get(
                     "allow_tool_result_projection", False
                 ),
             )
-        elif self.step_manifest.get("model_history_protocol") == 1:
+        elif step_manifest.get("model_history_protocol") == 1:
             from .model_history import validate_model_history
 
             validate_model_history(
                 self.messages,
                 response["messages"],
-                allow_tool_result_projection=self.step_manifest["model_history"]["identity"].get(
+                allow_tool_result_projection=step_manifest["model_history"]["identity"].get(
                     "allow_tool_result_projection", False
                 ),
             )
@@ -1201,7 +1451,7 @@ class TemporalRunState:
 
         validate_native_snapshot(
             response,
-            self.step_manifest,
+            step_manifest,
             {
                 **self.request,
                 "scope": self.scope,
@@ -1246,7 +1496,7 @@ class TemporalRunState:
 
         return admit_history(self, payload)
 
-    def operation_unknown(self, action_id, code):
+    def operation_unknown(self, action_id, code, *, execution_stopped=False):
         action = next(a for a in self.actions if a["id"] == action_id)
         from .temporal_tool_execution_state import unknown
 
@@ -1255,14 +1505,16 @@ class TemporalRunState:
 
         coding_unknown(self, action_id)
         action["status"], action["attempts"][0]["status"] = "outcome_unknown", "unknown"
-        if (
-            getattr(self, "tool_end_evidence_version", 0) == 1
-            and action["kind"] == "tool"
-            and "tool_execution_protocol" not in self.manifest
-        ):
-            action["execution_unconfirmed"] = True
+        if not execution_stopped:
+            if (
+                getattr(self, "tool_end_evidence_version", 0) == 1
+                and action["kind"] == "tool"
+                and "tool_execution_protocol" not in self.manifest
+            ):
+                action["execution_unconfirmed"] = True
+            self.remote_uncertain = True
         self.reservations[action["attempts"][0]["id"]]["status"] = "unknown"
-        self.active_action, self.remote_uncertain = None, True
+        self.active_action = None
         if action_id in self.tool_executions:
             from .temporal_tool_execution_state import refresh
 
@@ -1328,7 +1580,7 @@ class TemporalRunState:
 
         return accept_stop(self, action_id, response)
 
-    def accept_failure(self, action_id, response):
+    def accept_failure(self, action_id, response, *, undispatched_usage=None):
         from .temporal_stream_updates import remember_observation
 
         remember_observation(self, action_id, response)
@@ -1336,7 +1588,7 @@ class TemporalRunState:
             self.operation_unknown(action_id, response.get("code", "activity_failed"))
             return
         action = next(a for a in self.actions if a["id"] == action_id)
-        self._settle(action, undispatched=True)
+        self._settle(action, undispatched_usage, undispatched=True)
         if response.get("blocked"):
             action["status"] = "blocked"
             if self.state not in TERMINAL:
@@ -1365,6 +1617,72 @@ class TemporalRunState:
         from .temporal_decision_state import accept_adoption
 
         return accept_adoption(self, action_id, response)
+
+    def _accept_tool_argument_feedback(self, action, response, received):
+        from .model_continuation import validate_continuation
+        from .tool_argument_feedback import feedback_message, invalid_tool_arguments
+
+        if self.state == "cancelling":
+            self._emit("late_model_evidence", {"action_id": action["id"]})
+            return
+        marker = response["argument_feedback"]
+        if type(marker) is not dict or set(marker) != {"tools", "invalid"}:
+            raise ValidationError("Invalid tool argument feedback evidence")
+        prepared = action.get("model_receipt", response.get("decision_evidence", {})).get(
+            "prepared_request"
+        )
+        spec = AgentSpec(**self.step)
+        manifests = self.manifest["tools"]
+        if prepared is None:
+            # The default Harness passes these descriptions and the response through.
+            offered = [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": name,
+                        "description": manifests[name]["description"],
+                        "parameters": manifests[name]["input_schema"],
+                    },
+                }
+                for name in spec.tools
+            ]
+            if any(response.get(key) != received[key] for key in ("output", "tool_calls")):
+                raise ValidationError("Tool argument feedback changed the original native decision")
+        else:
+            offered = prepared["tools"]
+        if marker["tools"] != offered:
+            raise ValidationError("Tool argument feedback changed the original offered tools")
+        calls = response.get("tool_calls")
+        try:
+            if type(calls) is not list or "output" not in response:
+                raise TypeError
+            proposal = DecisionProposal(
+                response["output"], tuple(ToolCall(**call) for call in calls)
+            )
+        except TypeError:
+            raise ValidationError("Malformed tool argument feedback proposal") from None
+        validate_continuation(
+            received,
+            proposal,
+            self.step_manifest.get("provider_continuations", {}).get(spec.provider),
+            enabled=self.manifest.get("model_continuation_protocol") == 1,
+        )
+        invalid = invalid_tool_arguments(spec, proposal, manifests, offered)
+        if not invalid or invalid != marker["invalid"]:
+            raise ValidationError("Tool argument feedback differs from the original Schemas")
+        message = feedback_message(self.actions, self.node, self.decisions, spec, invalid)
+        action.update(
+            status="rejected",
+            decision_error={"code": "validation_error"},
+            argument_feedback=invalid,
+        )
+        if self.step_manifest.get("model_history_protocol") == 2:
+            action["native_history_message"] = {
+                "order": len(self.messages),
+                "message": detached(message),
+            }
+        self.messages.append(message)
+        self._emit("tool_argument_feedback", {"action_id": action["id"], "tools": invalid})
 
     def _accept_model_decision(self, action_id, response, *, already_received=False):
         decision_required = self.manifest.get("decision_protocol") == 1
@@ -1407,6 +1725,9 @@ class TemporalRunState:
                         raise ValidationError(
                             "Decision evidence differs from original request or registration"
                         )
+                if "argument_feedback" in response:
+                    self._accept_tool_argument_feedback(action, response, received)
+                    return
                 proposal = validate_decision(
                     AgentSpec(**self.step),
                     DecisionProposal(
@@ -1577,6 +1898,14 @@ class TemporalRunState:
             return
         self._emit("node_completed", {"node": self.node, "result_digest": digest(result)})
         if self.node + 1 < len(self.request["definition"]["steps"]):
+            from .schema_validation import validate_agent_input
+
+            try:
+                validate_agent_input(self.request["definition"]["steps"][self.node + 1], result)
+            except ValidationError as exc:
+                self.state, self.error = "failed", {"code": exc.code}
+                self._emit("run_failed", self.error)
+                return
             self.node += 1
             self.completion_task = detached(result)
             self.current_task = detached(result)
@@ -1656,6 +1985,10 @@ class TemporalRunState:
         self._emit("run_failed", self.error)
 
     def accept_tool(self, action_id, response, *, reconciled=False):
+        from .temporal_mcp_forms import adopt as adopt_forms
+
+        if self.manifest.get("mcp_form_protocol") == 1 and adopt_forms(self, action_id, response):
+            return
         from .temporal_stream_updates import remember_observation
 
         remember_observation(self, action_id, response)
@@ -1732,14 +2065,23 @@ class TemporalRunState:
             "effect_reconciled" if reconciled else "tool_result_committed",
             {"action_id": action_id, "source": response.get("source", "tool-handler")},
         )
+        from .tool_output_policy import publish_tool_result
+
+        public, blocked = publish_tool_result(
+            action, self.manifest["tools"][action["tool"]], result
+        )
         if self.state not in TERMINAL and self.state != "cancelling":
+            if blocked:
+                self.state, self.error = "failed", {"code": "guardrail_rejected"}
+                self._emit("run_failed", self.error)
+                return
             self.state, self.error = "running", None
             if self.request["definition"]["kind"] == "executor":
                 return
             message = {
                 "role": "tool",
                 "tool_call_id": action["call_id"],
-                "content": canonical(result),
+                "content": canonical(public),
             }
             if self.step_manifest.get("model_history_protocol") == 2:
                 action["native_history_message"] = {

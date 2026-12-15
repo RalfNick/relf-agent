@@ -9,6 +9,7 @@
 | `version` | `"1"` | 非空版本文本，参与不可变策略身份 |
 | `run_timeout_seconds` | `null` | 首次接受起的相对 Run 期限；有限正数，最多 86400 秒，拒绝 bool |
 | `approval_timeout_seconds` | `null` | 首次等待审批起的相对期限；同样要求有限正数且最多 86400 秒 |
+| `max_parallel_read_tools` | `1` | 原生 Agent 或顺序 Workflow 当前步骤的并发只读工具上限，需逐工具显式启用。适用于 Session Turn 和受管理的顺序子 Run。[接入说明](managed-tools.md#local-agent-并发读取) |
 
 省略整个策略且未指定 `deadline_at`、未继承父期限时，保留旧提交请求、Profile、Manifest 和默认 Schema 1。显式选择 `LocalExecutionPolicy()` 仍固定策略身份并启用期限协议；两个时间字段为 `null` 表示不额外增加相对计时。策略不包含部署容量、调用者认证或费用上限，也不能代替工具授权、效果核验及真实处理器生命周期。
 
@@ -44,7 +45,7 @@ snapshot = await engine.drive(handle.run_id)
 
 相对策略属于首次接受解析的发布；`deadline_at` 属于调用方请求身份。重试相同 `command_id` 时复用原 epoch 值，不能重新计算 `time.time() + duration`。同一请求先返回原回执，默认配置别名移动也不能重新计时；改变调用方时间属于不同请求，会产生幂等冲突。
 
-Local Facade 的 `capabilities.deadline` 按原 Store 的可选期限能力声明；具备该能力时，stateless 提交接受 `deadline_at`，缺失能力时提前拒绝。配置的相对策略也适用于原 Session／Turn 创建的 Run，但 Session 的手动 `deadline_at` 输入不在本批新增范围。
+Local Facade 的 `capabilities.deadline` 根据原 Store 的可选期限能力声明。具备该能力时，独立 Run 与 [Local Session Turn](session-api.md#set-a-business-deadline-for-a-turn) 都接受 `deadline_at`。会话提交将调用方时间计入原命令身份，Run 沿原事务固定有效期限和发布。
 
 Local Facade 同样接受 `deadline_at`：
 

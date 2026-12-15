@@ -87,4 +87,7 @@ a7 后维护源码在校验失败后先接管原候选，再读取关闭接口�
 
 配置可由 abuild 装配，但同步 ProfiledEngine 和 CLI --config/--factory 不支持异步工厂；build 选择已注册异步工厂时在创建数据库前拒绝。模板使用自己的 async Python 入口及原 Profile 选择；未交付通用 AsyncProfiledEngine。CLI inspect/status/events 仍可只读观察 SQLite。
 
+内置 `streamed` Provider 采用异步装配。关闭时先清理它持有的流迭代器，再清理底层
+工厂已登记的 owned 客户端。配置、重连和关闭方式见[模型增量 Profile](agent-stream-updates.md#在-profile-中启用模型增量)。
+
 dev13 提供可复用的生命周期。dev14 的[真实 Redis/PostgreSQL/Qdrant 适配器](remote-data.md)使用这一入口并通过原批次实际服务测试；后续分布式执行与Worker装配的所选支持范围见[Temporal配置](temporal-profiles.md)和[当前状态](implementation-status.md)。本指南的客户端生命周期不提供配置热监听、后台自动清理或强制终止外部调用。

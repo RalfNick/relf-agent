@@ -28,13 +28,14 @@ with workflow.unsafe.imports_passed_through():
         temporal_deployment_lifecycle_transport,
         temporal_deployment_release_state,
         temporal_execution_end_transport,
+        temporal_graph_fork,
         temporal_node_capacity,
         temporal_node_protocol,
         temporal_node_state,
         temporal_startup_options,
     )
     from . import temporal_deployment_execution_state as deployment_state
-    from .errors import RalfError
+    from .errors import NodeInputError, RalfError
     from .orchestration_types import ChildCall
     from .temporal_deployment_protocol import public_selected as public_deployment
     from .temporal_deployment_protocol import selected as deployment_selected
@@ -50,6 +51,7 @@ with workflow.unsafe.imports_passed_through():
     from .temporal_session_save_state import ACTIVITY as SESSION_SAVE_ACTIVITY
     from .temporal_state import TERMINAL, WORKFLOW_NAME, detached
     from .temporal_workflow import TemporalRunWorkflow
+    from .workflow import declares_array_binding
 
 
 @workflow.defn(name=PARENT_WORKFLOW_NAME)
@@ -66,6 +68,7 @@ class TemporalParentWorkflow(TemporalRunWorkflow):
             info.run_id,
             accepted.get("depth", 0),
         )
+        self._initialize_timing()
         self.wake_revision = 0
         self._check_session_parent(info)
         if self.state.manifest.get("deployment_admission_protocol", {}).get("version") == 4:
@@ -367,6 +370,16 @@ class TemporalParentWorkflow(TemporalRunWorkflow):
         self.state.parent_completion_enabled = (
             self.state.parent_completion_enabled and workflow.patched("ralf-parent-completion-v1")
         )
+        self.state.recovered_parent_evidence = (
+            self.state.parent_completion_enabled
+            and workflow.patched("ralf-recovered-parent-evidence-v1")
+        )
+        self.state.settled_node_output_routes = self.state.kind in {"graph", "dynamic"} and (
+            workflow.patched("ralf-settled-node-output-routes-v1")
+        )
+        self.state.stream_node_transitions = self.state.kind in {"graph", "dynamic"} and (
+            workflow.patched("ralf-workflow-node-transitions-v1")
+        )
         timeout = timedelta(seconds=accepted["activity_timeout"])
         deadline = self.state.policy.run_timeout_seconds
         if deadline is not None:
@@ -543,8 +556,16 @@ class TemporalParentWorkflow(TemporalRunWorkflow):
                 try:
                     calls = self.state.next_calls()
                 except ValidationError as exc:
-                    self.state.state, self.state.error = "failed", {"code": exc.code}
-                    self.state._emit("parent_failed")
+                    error, event = {"code": exc.code}, None
+                    if (
+                        isinstance(exc, NodeInputError)
+                        and (evidence := exc.evidence) is not None
+                        and workflow.patched("ralf-node-input-diagnostics-v1")
+                    ):
+                        error["node_input"] = evidence
+                        event = error
+                    self.state.state, self.state.error = "failed", error
+                    self.state._emit("parent_failed", event)
                     calls = []
                 for call in calls:
                     registered = await self._control("register", call, timeout)
@@ -660,6 +681,44 @@ class TemporalParentWorkflow(TemporalRunWorkflow):
                         else None,
                         "planner_snapshot": snapshot,
                     }
+                    if kind == "team" and self.state.team_max_steps is not None:
+                        completed = [
+                            child
+                            for child in self.state.children
+                            if child["state"] == "succeeded" and child.get("settled")
+                        ]
+                        request["completed_calls"] = [
+                            {"id": child["call_id"], "member": child["member"]}
+                            for child in completed
+                        ]
+                    try:
+                        if kind == "team" and self.state.team_shared_state:
+                            request["team_state"], request["results"] = self.state.team_projection()
+                        if kind == "team" and "turn_history" in self.state.definition:
+                            request["turns"] = self.state.team_turns(completed)
+                    except ValidationError as exc:
+                        self.state.state, self.state.error = "failed", {"code": exc.code}
+                        self.state._emit("parent_failed")
+                        continue
+                    if kind == "verify" and self.state.dag is not None:
+                        dag = self.state.dag
+                        bound = workflow.patched("ralf-dag-completion-result-v1")
+                        if bound:
+                            self.state.dag_completion_frozen = True
+                            if self.state.definition.get("plan_mode", "flat") == "flat":
+                                # Flat plans lower to an internal DAG in Temporal. Their
+                                # public default still comes from the original Plan verifier.
+                                bound = not workflow.patched("ralf-flat-plan-completion-result-v1")
+                        if (
+                            bound
+                            or "state" in self.state.definition
+                            or dag["plan"]["schema_version"] in (5, 6)
+                            or (
+                                declares_array_binding(dag["plan"]["output"])
+                                and workflow.patched("ralf-dag-array-result-v1")
+                            )
+                        ):
+                            request["dag_result"] = dag["result"]
                     if composition:
                         request.update(
                             scope=self.state.scope,
@@ -777,3 +836,10 @@ class TemporalParentWorkflow(TemporalRunWorkflow):
     @workflow.query(name="view")
     def view(self, request: dict) -> dict:
         return super().view(request)
+
+    @workflow.query(name="graph_fork_source")
+    def graph_fork_source(self, request: dict) -> bytes | dict:
+        try:
+            return temporal_graph_fork.project_source(self.state, request, workflow.info())
+        except RalfError as exc:
+            return {"error": exc.code}

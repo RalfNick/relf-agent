@@ -39,8 +39,9 @@ def _configured(config):
         _name(name, "User input tool", 128)
         if (
             type(selection) is not dict
-            or set(selection) != {"policy"}
-            or type(selection["policy"]) is not str
+            or set(selection) - {"policy", "workflow_node"}
+            or type(selection.get("workflow_node", False)) is not bool
+            or type(selection.get("policy")) is not str
             or selection["policy"] not in policies
         ):
             raise ValidationError("Input tool requires an available named policy")
@@ -59,7 +60,12 @@ def configured_user_input(config, context):
         raise ValidationError("User input tools require the existing ToolRegistry")
     staged = ToolRegistry()
     for name, selection in selections.items():
-        register_user_input(staged, name=name, policy=policies[selection["policy"]])
+        register_user_input(
+            staged,
+            name=name,
+            policy=policies[selection["policy"]],
+            workflow_node=selection.get("workflow_node", False),
+        )
     # register_many checks all collisions before publishing any marker. Custom
     # factories stay opaque during pure preflight and retain their tools here.
     context.tools.register_many(
@@ -76,21 +82,10 @@ def preflight_user_input(profile):
     tools = profile.components.get("tools")
     if tools is None:
         return
-    # Known source adapters declare tool names. No custom factory is invoked
-    # merely to discover names before resource construction.
-    config = tools["config"]
-    known = set()
-    declarations = config.get("tools", []) if tools["adapter"] in {"http-json", "cli-json"} else []
-    for item in declarations if type(declarations) is list else []:
-        if type(item) is dict:
-            name = item.get("name")
-            descriptor = item.get("descriptor")
-            if name is None and type(descriptor) is dict:
-                name = descriptor.get("name")
-            if type(name) is str:
-                prefix = item.get("prefix", "")
-                if type(prefix) is str:
-                    known.add(prefix + name)
+    from .tool_bundle import ADAPTER, bundle_sources, declared_tool_names
+
+    sources = bundle_sources(tools) if tools["adapter"] == ADAPTER else [tools]
+    known = set().union(*(declared_tool_names(source) for source in sources))
     if known & selections.keys():
         raise ValidationError("User input tool collides with a declared tool")
 
@@ -109,7 +104,25 @@ def validate_user_input_controls(engine, tools, *, policies_selected=False):
         raise ValidationError("Selected user input requires synchronous send_input controls")
 
 
+def _configured_provider(config):
+    from .user_input import UserInputProvider
+
+    if type(config) is not dict or set(config) - {"tool_name", "prompt"}:
+        raise ValidationError("Unknown human input provider options")
+    return UserInputProvider(**config)
+
+
+def _validate_provider_config(config):
+    _configured_provider(config)
+
+
 def register_user_input_factories(registry):
+    registry.register(
+        "provider",
+        "user-input",
+        lambda config, context: _configured_provider(config),
+        validator=_validate_provider_config,
+    )
     registry.register(
         "user_input_policies",
         "configured",

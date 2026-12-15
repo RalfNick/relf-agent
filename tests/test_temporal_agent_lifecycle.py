@@ -294,3 +294,137 @@ def test_lazy_owned_close_does_not_confirm_resource_cleanup(monkeypatch):
         assert (await runtime.aclose()).state == "closed"
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("read", ["status", "diagnostics", "wait", "wait_for_control"])
+def test_delayed_observation_cannot_restore_an_approved_prompt(monkeypatch, read):
+    import copy
+
+    from .temporal_agent_fixture import StateHandle
+
+    async def scenario():
+        raw = engine(monkeypatch)
+        async with r.Runtime.from_temporal(raw) as runtime:
+            run = await runtime.create_agent(r.AgentSpec("a", "A", ("lookup",))).submit(
+                "q", command_id="s"
+            )
+            (item,) = await run.pending()
+            started, release = asyncio.Event(), asyncio.Event()
+            query = StateHandle.query
+
+            # Delay the second query for a control wait: the status observation
+            # succeeds, but the pending approval list arrives after approval.
+            delay_index = 2 if read == "wait_for_control" else 1
+            observations = 0
+
+            async def delayed(handle, name, value):
+                nonlocal observations
+                result = await query(handle, name, value)
+                if value.get("kind") == "diagnostics":
+                    observations += 1
+                if observations == delay_index and not started.is_set():
+                    result = copy.deepcopy(result)
+                    started.set()
+                    await release.wait()
+                return result
+
+            monkeypatch.setattr(StateHandle, "query", delayed)
+            early = asyncio.create_task(getattr(run, read)())
+            await asyncio.wait_for(started.wait(), 1)
+            try:
+                await run.approve(item["action_id"], item["digest"], command_id="approve")
+                latest = await run.wait(wait_timeout=1)
+                assert latest.snapshot.state == "succeeded"
+            finally:
+                release.set()
+            late = await early
+            cached = await run.wait(wait_timeout=0)
+            assert cached == latest
+            if read == "wait":
+                assert late == latest
+            if read == "wait_for_control":
+                assert late.snapshot == latest.snapshot
+                assert late.controls == ()
+            assert raw.client.tool_calls == 1
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("read", ["wait", "wait_for_control", "pending"])
+@pytest.mark.parametrize("refresh", ["receipt_only", "pending", "reattached"])
+def test_applied_receipt_supersedes_inflight_prompt_without_an_extra_status(
+    monkeypatch, read, refresh
+):
+    import copy
+
+    from .temporal_agent_fixture import StateHandle
+
+    async def scenario():
+        raw = engine(monkeypatch)
+        async with r.Runtime.from_temporal(raw) as runtime:
+            run = await runtime.create_agent(r.AgentSpec("a", "A", ("lookup",))).submit(
+                "q", command_id="s"
+            )
+            (item,) = await run.pending()
+            owner = await runtime.aattach(run.ref) if refresh == "reattached" else run
+            original = StateHandle.query
+            entered, resume = asyncio.Event(), asyncio.Event()
+            remaining = 2 if read == "wait_for_control" else 1
+
+            async def delayed(handle, name, value):
+                nonlocal remaining
+                result = await original(handle, name, value)
+                if value.get("kind") == "diagnostics":
+                    remaining -= 1
+                    if remaining == 0:
+                        result = copy.deepcopy(result)
+                        entered.set()
+                        await resume.wait()
+                return result
+
+            monkeypatch.setattr(StateHandle, "query", delayed)
+            observer = asyncio.create_task(getattr(run, read)())
+            try:
+                await asyncio.wait_for(entered.wait(), 1)
+                receipt = await owner.approve(item["action_id"], item["digest"], command_id="ok")
+                assert receipt.apply_state == "applied"
+                if refresh == "pending":
+                    assert await run.pending() == []
+                    assert (await run.wait(wait_timeout=0)).snapshot.state == "succeeded"
+            finally:
+                resume.set()
+            result = await asyncio.wait_for(observer, 1)
+            if read == "pending":
+                assert result == []
+            else:
+                assert result.wait_reason == "state_reached"
+                assert result.snapshot.state == "succeeded"
+                assert not getattr(result, "controls", ())
+            assert raw.client.tool_calls == 1
+
+    asyncio.run(scenario())
+
+
+def test_receipt_does_not_fabricate_fresh_state_or_extend_wait_timeout(monkeypatch):
+    async def scenario():
+        raw = engine(monkeypatch)
+        async with r.Runtime.from_temporal(raw) as runtime:
+            run = await runtime.create_agent(r.AgentSpec("a", "A", ("lookup",))).submit(
+                "q", command_id="s"
+            )
+            (item,) = await run.pending()
+            await run.approve(item["action_id"], item["digest"], command_id="ok")
+            raw.client.query_gate = asyncio.Event()
+            try:
+                prior = await asyncio.wait_for(run.wait(wait_timeout=0), 0.5)
+                assert prior.wait_reason == "observation_timeout"
+                assert prior.snapshot.state == "waiting_approval"
+                observed = await asyncio.wait_for(run.wait_for_control(wait_timeout=0.02), 0.5)
+                assert observed.wait_reason == "observation_timeout"
+                assert observed.controls == () and observed.observed_at == prior.observed_at
+            finally:
+                raw.client.query_gate.set()
+            assert (await run.wait(wait_timeout=1)).snapshot.state == "succeeded"
+            assert raw.client.tool_calls == 1
+
+    asyncio.run(scenario())

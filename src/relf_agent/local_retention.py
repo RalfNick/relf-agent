@@ -3,6 +3,8 @@
 from .capacity_rules import capacity_obligations
 from .coordinator import FileCoordinator, InProcessCoordinator
 from .errors import ValidationError
+from .run_listing import STATUS_TIMESTAMP_KEY, valid_timestamp
+from .run_timing import TIMING_KEY
 from .storage import SQLiteStore
 from .types import canonical, digest
 
@@ -24,6 +26,9 @@ _FIELDS = frozenset(
         "messages",
         "session_id",
         "message_compaction",
+        STATUS_TIMESTAMP_KEY,
+        TIMING_KEY,
+        "trace_parent",
     }
 )
 
@@ -53,6 +58,7 @@ def _store(engine):
 def _safe(engine, store, run):
     if (
         set(run) - _FIELDS
+        or not valid_timestamp(run.get(STATUS_TIMESTAMP_KEY, 0))
         or run.get("state") != "succeeded"
         or run.get("definition", {}).get("kind") != "agent"
         or run.get("session_id") != run["id"]

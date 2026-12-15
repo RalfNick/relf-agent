@@ -33,6 +33,27 @@ def parts(tmp_path):
     return root, journal
 
 
+def test_frozen_connection_accepts_only_the_original_class_capture():
+    from relf_agent.codex_connected_runner import _connection_method_digest
+    from relf_agent.codex_model_connection import CodexModelConnection
+
+    def compiled_setter(cls):
+        __class__ = cls
+
+        def setter(self, name, value):
+            return __class__
+
+        return setter
+
+    class ForeignConnection:
+        pass
+
+    method = compiled_setter(CodexModelConnection)
+    assert len(_connection_method_digest("__setattr__", method)) == 64
+    with pytest.raises(ValidationError, match="compiler capture changed"):
+        _connection_method_digest("__setattr__", compiled_setter(ForeignConnection))
+
+
 def test_connected_constructor_and_identity_never_resolve_credentials(tmp_path, monkeypatch):
     cls = runner_type()
     root, journal = parts(tmp_path)

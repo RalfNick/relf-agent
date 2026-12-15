@@ -3,6 +3,7 @@
 import asyncio
 import os
 import uuid
+from contextlib import AsyncExitStack
 
 import pytest
 
@@ -52,7 +53,12 @@ def test_actual_read_protocol_two_turns_original_compositions_and_replay(tmp_pat
         )
         host = Runtime.from_temporal(engine)
         try:
-            async with build_temporal_worker(client, task_queue=queue, runtime=execution):
+            async with (
+                build_temporal_worker(client, task_queue=queue, runtime=execution),
+                AsyncExitStack() as cleanup,
+            ):
+                cleanup.push_async_callback(execution.close_session_execution, wait_timeout=3)
+                cleanup.push_async_callback(execution.close_context_execution, wait_timeout=3)
                 session = await host.open_session(definition(kind), "chat", command_id="open")
                 for index in (1, 2):
                     turn = await session.submit("question", command_id=f"turn-{index}", budget=64)
@@ -83,7 +89,7 @@ def test_actual_read_protocol_two_turns_original_compositions_and_replay(tmp_pat
                             history = await client.get_workflow_handle(run_id).fetch_history()
                         assert raw["budget"]["reserved"] == raw["budget"]["unknown"] == 0
                         assert raw["workflow"]["quiescent"] is True
-                        await replay_temporal_history(history)
+                        await replay_temporal_history(history, namespace=client.namespace)
                     assert original
                     assert source.read(engine.scope, session.ref.key.storage_key)[0] == index * (
                         2 if kind == "sequence" else 1
@@ -94,8 +100,6 @@ def test_actual_read_protocol_two_turns_original_compositions_and_replay(tmp_pat
                 )
                 assert await execution.wait_context_executions(wait_timeout=3)
         finally:
-            await execution.close_context_execution(wait_timeout=3)
-            await execution.close_session_execution(wait_timeout=3)
             await host.aclose()
             await engine.aclose()
             source.store.close()
@@ -205,11 +209,13 @@ def test_actual_cancel_or_timeout_keeps_reader_turn_until_original_end(kind, man
                     assert len(source.pages) == (2 if kind == "team" else 1)
                     assert execution.providers["default"].messages == []
                     await replay_temporal_history(
-                        await client.get_workflow_handle(reader_id).fetch_history()
+                        await client.get_workflow_handle(reader_id).fetch_history(),
+                        namespace=client.namespace,
                     )
                     if reader_id != root_id:
                         await replay_temporal_history(
-                            await client.get_workflow_handle(root_id).fetch_history()
+                            await client.get_workflow_handle(root_id).fetch_history(),
+                            namespace=client.namespace,
                         )
                 finally:
                     release.set()

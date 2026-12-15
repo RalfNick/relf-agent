@@ -3,7 +3,7 @@ title: Capabilities overview
 description: Choose agents, tools, memory, knowledge and execution patterns for your task, then compose them gradually.
 locale: en
 slug: overview
-sources: [docs/basic-capabilities.md, docs/concepts.md, docs/support-journey.md, docs/agent-stream-updates.md, docs/agent-api.md, docs/managed-tools.md]
+sources: [docs/basic-capabilities.md, docs/concepts.md, docs/support-journey.md, docs/agent-stream-updates.md, docs/agent-api.md, docs/managed-tools.md, docs/http-tools.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/node-adapter-contracts.md, docs/local-documents-assistant.md, docs/current-delivery.md, docs/record-streams.md, docs/static-workflows.md, docs/vision-inputs.md]
 ---
 
 ## What Relf-Agent helps you build
@@ -12,11 +12,11 @@ Relf-Agent is an open-source Python agent framework. You define models, business
 
 The name expands to **Reliable and Extensible Lifecycle Framework for Intelligent Agents**. **Build intelligent agents. Run them reliably.** Model reasoning, planning and member collaboration provide intelligence; replaceable components support customization; durable execution handles approval and recovery.
 
-Relf-Agent lives at `RalfNick/relf-agent`. These tutorials pin the **0.1.0a8** maintenance source with that base version and use `relf-agent`, `relf_agent`, and `relf` / `relf-*` throughout. Prepare its matching environment in [installation](/en/docs/installation/); public release, platform and old-run recovery qualifications are separate checks.
+Relf-Agent lives at `RalfNick/relf-agent`. The current public SDK and companion document assistant are **0.1.0a21 Alpha**. The website uses the same SDK version for its tutorials and links to fixed source. Start with [installation](/en/docs/installation/) for the released wheels or a source checkout.
 
 A ticket flow might read a ticket, retrieve a runbook, propose a change, wait for approval, execute a tool and inspect the result. Start with one agent. Compose fixed steps into a workflow, then add plans or teams when the task needs delegation.
 
-Complete the [offline quickstart](/en/docs/quickstart/) first. It uses Python 3.11+ and local SQLite, with no model key, Redis, Temporal or Docker required.
+Complete the [offline quickstart](/en/docs/quickstart/) first. It uses Python 3.11–3.13 and local SQLite, with no model key, Redis, Temporal or Docker required.
 
 ## Choose capabilities by task
 
@@ -34,12 +34,24 @@ Complete the [offline quickstart](/en/docs/quickstart/) first. It uses Python 3.
 
 ## Where the framework improvements help
 
-- **A smaller application entry:** start with `Agent(model=..., tools=...)`, then wait, inspect and control through `AgentRun`. Shared Runtime entries retain resource ownership. See [models and tools](/en/docs/models-tools/) and [API](/en/docs/api-reference/).
-- **Installed application development:** the default template supplies `agent_app.journey` and `customize` for Sessions, RAG, Facts and Workflows, with model, async-tool and memory replacement points. See the [application tutorial](/en/docs/app-tutorial/).
-- **Bounded observation and reconnect:** `subscribe_events` reads durable facts; opt-in `stream_updates` displays model text and async-tool progress using the original cursor. See [runtime and observation](/en/docs/operations/).
-- **Business flows without a placeholder model:** the graph template's `agent_app.tool_graph` runs async Tool nodes with explicit `providers={}`, retaining budgets, approvals and receipts. See [workflows](/en/docs/workflows/).
+- **A lighter application entry:** start with `Agent(model=..., tools=...)`, then wait, observe and control through AgentRun. Shared Runtimes retain original resource ownership. See [models and tools](/en/docs/models-tools/).
+- **Continuous application development:** generated `agent_app.journey`/`customize` connects Sessions, RAG, Facts, Workflows and component replacement. See the [application tutorial](/en/docs/app-tutorial/).
+- **Fixed HTTP business endpoints:** Map GET parameters for reads or select POST, PUT or PATCH for JSON writes. Approval and effect reconciliation follow the original policy. See [integrations](/en/docs/integrations/).
+- **Fan out a batch or iterate within a limit:** Expand a list into bounded parallel work, optionally aggregate adopted results, or check results one round at a time. See [workflows](/en/docs/workflows/).
+- **Complete JSON async business nodes:** `GraphNode(executor=...)` receives complete input and separate config. Local and explicitly enabled stateless Temporal subsets retain the original execution protocol. See [workflows](/en/docs/workflows/).
+- **Bounded observation and adapter checks:** `subscribe_events`/`stream_updates` use original cursors; JSON/TOML can select display policy. `node-executor/core` supplies N01–N10 checks with no default execution. See [runtime configuration](/en/docs/operations/) and [testing](/en/docs/testing/).
+- **Local document assistant.** Install the two public a21 wheels together. Query Markdown or TXT with source citations, and approve a new report before saving it. See the [companion application](/en/docs/app-tutorial/).
 
-These maintenance capabilities belong to the pinned commit. The original archives sharing base version `0.1.0a8` do not necessarily contain them. A wait timeout, failed close or display-stream end does not establish completed business work.
+Use the [release record](current-delivery:docs/current-delivery.md) for checks on the published artifacts. Verify your own model, external services and recovery scenarios before deploying. A wait timeout or end of a display stream is separate from business completion.
+
+### What you can do in a21
+
+| Task | Start here |
+| --- | --- |
+| Inspect nodes, conditions and dependencies before submission, or process records from a cursor | [Workflow preview and record streams](/en/docs/workflows/) |
+| Follow parent and child Runs in one view and find steps that need a decision | [Run tree observation](/en/docs/operations/) |
+| Try another path from a settled graph checkpoint | [Approval and recovery](/en/docs/recovery/) |
+| Send an image to a designated agent or ingest citable rows from Excel | [Image input](/en/docs/models-tools/) · [Sessions, memory and RAG](/en/docs/sessions-memory/) |
 
 ## How the pieces fit
 

@@ -5,6 +5,7 @@ import asyncio
 import json
 import sys
 
+from .coding_view import coding_progress
 from .errors import RalfError
 from .event_records import EventCursor
 from .event_stream import RunEventSubscription
@@ -27,6 +28,10 @@ async def _watch(args):
     )
     try:
         async for event in stream:
+            if args.coding:
+                event = coding_progress(event)
+                if event is None:
+                    continue
             text = (
                 event.to_sse()
                 if args.sse
@@ -47,6 +52,9 @@ def main(argv=None):
     parser.add_argument("--after-cursor")
     parser.add_argument("--follow", action="store_true")
     parser.add_argument("--sse", action="store_true")
+    parser.add_argument(
+        "--coding", action="store_true", help="Show only safe Coding progress facts"
+    )
     parser.add_argument("--page-size", type=int, default=100)
     parser.add_argument("--max-events", type=int, default=1000)
     parser.add_argument("--poll-interval", type=float, default=0.1)

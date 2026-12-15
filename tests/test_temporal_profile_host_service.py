@@ -251,7 +251,8 @@ def test_all_versions_restart_default_switch_original_receipt_and_session_rebind
                     while (await resumed.status()).busy:  # noqa: ASYNC110
                         await asyncio.sleep(0.05)
             await replay_temporal_history(
-                await client.get_workflow_handle(original_ref.run_id).fetch_history()
+                await client.get_workflow_handle(original_ref.run_id).fetch_history(),
+                namespace=client.namespace,
             )
             with sqlite3.connect(tmp_path / "audit.sqlite") as connection:
                 assert (

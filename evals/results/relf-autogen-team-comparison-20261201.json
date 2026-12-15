@@ -1,0 +1,717 @@
+{
+  "schema_version": 1,
+  "scope": "offline_local_team_routing_and_clean_process_resume",
+  "date": "2026-12-01",
+  "sqlite": "3.53.3",
+  "wheels": {
+    "relf-agent": {
+      "filename": "relf_agent-0.1.0a8+unified.20261201.1.modelselectorr2diag-py3-none-any.whl",
+      "sha256": "02673a3fc800c6f455b910bed1cbbaa67c175733a292de5d7a7d1d1e28291bcf"
+    },
+    "autogen-agentchat": {
+      "filename": "autogen_agentchat-0.7.5-py3-none-any.whl",
+      "sha256": "d19ca8ec26cb15e071a56c4269140aea2bf3c718bdc7e06f6677af9a905815ba"
+    },
+    "autogen-core": {
+      "filename": "autogen_core-0.7.5-py3-none-any.whl",
+      "sha256": "4f4a0d3b88a36da75b2ef0d40be2d5e3a207cae7f7d951511e498ad1d68f8ef4"
+    }
+  },
+  "fixture_requirements_sha256": "b3f88a2e309e6bcbf99a0d8f50469c282ecf1b15584ed618dc5e501963d156c1",
+  "source_team_regression": {
+    "passed": 42,
+    "skipped_missing_temporal": 5
+  },
+  "independent_audit": {
+    "runs_by_framework": {
+      "relf": 9,
+      "autogen": 9
+    },
+    "child_processes": 30
+  },
+  "python": "3.12.7",
+  "os": "Darwin",
+  "architecture": "arm64",
+  "versions": {
+    "relf-agent": "0.1.0a8+unified.20261201.1.modelselectorr2diag",
+    "autogen-agentchat": "0.7.5",
+    "autogen-core": "0.7.5"
+  },
+  "fixture_sha256": {
+    "__main__.py": "493b7d20d6ccc28a1537c77d07e3c623625b3185bbc3d347ee23c261415b906f",
+    "autogen_team.py": "a03e6f3d60d0e3e7d1c1c1d084f6f24633371b8dfb60fb75a35468cee5197eb6",
+    "fixture.py": "7e79a490935885b31c594d02c9b0999ab7271dc1b09d52ebd1e74eab3120a6f4",
+    "relf_team.py": "d1c012961b8de112aec040eea3b16d821a155a380968ee7928d209ffe24d7cb3"
+  },
+  "repetitions": 3,
+  "passed": 18,
+  "total": 18,
+  "rows": [
+    {
+      "id": "1-relf-round-robin-revision",
+      "framework": "relf",
+      "mode": "round-robin",
+      "task": "revision",
+      "first_phase": "waiting_approval",
+      "fresh_process_resume": true,
+      "turns": [
+        {
+          "member": "writer",
+          "result": {
+            "status": "draft",
+            "target": "staging",
+            "evidence": false
+          }
+        },
+        {
+          "member": "reviewer",
+          "result": {
+            "status": "revise",
+            "reason": "missing_evidence"
+          }
+        },
+        {
+          "member": "writer",
+          "result": {
+            "status": "draft",
+            "target": "staging",
+            "evidence": true
+          }
+        },
+        {
+          "member": "reviewer",
+          "result": {
+            "status": "approved",
+            "target": "staging"
+          }
+        }
+      ],
+      "selector_requests": 0,
+      "approved_reads": 1,
+      "duplicate_approval_same_receipt": true,
+      "status": "passed"
+    },
+    {
+      "id": "1-autogen-round-robin-revision",
+      "framework": "autogen",
+      "mode": "round-robin",
+      "task": "revision",
+      "first_phase": "state_saved",
+      "fresh_process_resume": true,
+      "turns": [
+        {
+          "member": "writer",
+          "result": {
+            "status": "draft",
+            "target": "staging",
+            "evidence": false
+          }
+        },
+        {
+          "member": "reviewer",
+          "result": {
+            "status": "revise",
+            "reason": "missing_evidence"
+          }
+        },
+        {
+          "member": "writer",
+          "result": {
+            "status": "draft",
+            "target": "staging",
+            "evidence": true
+          }
+        },
+        {
+          "member": "reviewer",
+          "result": {
+            "status": "approved",
+            "target": "staging"
+          }
+        }
+      ],
+      "selector_requests": 0,
+      "approved_reads": 0,
+      "duplicate_approval_same_receipt": false,
+      "status": "passed"
+    },
+    {
+      "id": "1-relf-model-selector-revision",
+      "framework": "relf",
+      "mode": "model-selector",
+      "task": "revision",
+      "first_phase": "waiting_approval",
+      "fresh_process_resume": true,
+      "turns": [
+        {
+          "member": "writer",
+          "result": {
+            "status": "draft",
+            "target": "staging",
+            "evidence": false
+          }
+        },
+        {
+          "member": "reviewer",
+          "result": {
+            "status": "revise",
+            "reason": "missing_evidence"
+          }
+        },
+        {
+          "member": "writer",
+          "result": {
+            "status": "draft",
+            "target": "staging",
+            "evidence": true
+          }
+        },
+        {
+          "member": "reviewer",
+          "result": {
+            "status": "approved",
+            "target": "staging"
+          }
+        }
+      ],
+      "selector_requests": 5,
+      "approved_reads": 1,
+      "duplicate_approval_same_receipt": true,
+      "status": "passed"
+    },
+    {
+      "id": "1-autogen-model-selector-revision",
+      "framework": "autogen",
+      "mode": "model-selector",
+      "task": "revision",
+      "first_phase": "state_saved",
+      "fresh_process_resume": true,
+      "turns": [
+        {
+          "member": "writer",
+          "result": {
+            "status": "draft",
+            "target": "staging",
+            "evidence": false
+          }
+        },
+        {
+          "member": "reviewer",
+          "result": {
+            "status": "revise",
+            "reason": "missing_evidence"
+          }
+        },
+        {
+          "member": "writer",
+          "result": {
+            "status": "draft",
+            "target": "staging",
+            "evidence": true
+          }
+        },
+        {
+          "member": "reviewer",
+          "result": {
+            "status": "approved",
+            "target": "staging"
+          }
+        }
+      ],
+      "selector_requests": 4,
+      "approved_reads": 0,
+      "duplicate_approval_same_receipt": false,
+      "status": "passed"
+    },
+    {
+      "id": "1-relf-model-selector-missing-target",
+      "framework": "relf",
+      "mode": "model-selector",
+      "task": "missing-target",
+      "first_phase": "succeeded",
+      "fresh_process_resume": false,
+      "turns": [
+        {
+          "member": "clarifier",
+          "result": {
+            "status": "needs_input",
+            "fields": [
+              "target"
+            ]
+          }
+        }
+      ],
+      "selector_requests": 2,
+      "approved_reads": 0,
+      "duplicate_approval_same_receipt": false,
+      "status": "passed"
+    },
+    {
+      "id": "1-autogen-model-selector-missing-target",
+      "framework": "autogen",
+      "mode": "model-selector",
+      "task": "missing-target",
+      "first_phase": "succeeded",
+      "fresh_process_resume": false,
+      "turns": [
+        {
+          "member": "clarifier",
+          "result": {
+            "status": "needs_input",
+            "fields": [
+              "target"
+            ]
+          }
+        }
+      ],
+      "selector_requests": 1,
+      "approved_reads": 0,
+      "duplicate_approval_same_receipt": false,
+      "status": "passed"
+    },
+    {
+      "id": "2-relf-round-robin-revision",
+      "framework": "relf",
+      "mode": "round-robin",
+      "task": "revision",
+      "first_phase": "waiting_approval",
+      "fresh_process_resume": true,
+      "turns": [
+        {
+          "member": "writer",
+          "result": {
+            "status": "draft",
+            "target": "staging",
+            "evidence": false
+          }
+        },
+        {
+          "member": "reviewer",
+          "result": {
+            "status": "revise",
+            "reason": "missing_evidence"
+          }
+        },
+        {
+          "member": "writer",
+          "result": {
+            "status": "draft",
+            "target": "staging",
+            "evidence": true
+          }
+        },
+        {
+          "member": "reviewer",
+          "result": {
+            "status": "approved",
+            "target": "staging"
+          }
+        }
+      ],
+      "selector_requests": 0,
+      "approved_reads": 1,
+      "duplicate_approval_same_receipt": true,
+      "status": "passed"
+    },
+    {
+      "id": "2-autogen-round-robin-revision",
+      "framework": "autogen",
+      "mode": "round-robin",
+      "task": "revision",
+      "first_phase": "state_saved",
+      "fresh_process_resume": true,
+      "turns": [
+        {
+          "member": "writer",
+          "result": {
+            "status": "draft",
+            "target": "staging",
+            "evidence": false
+          }
+        },
+        {
+          "member": "reviewer",
+          "result": {
+            "status": "revise",
+            "reason": "missing_evidence"
+          }
+        },
+        {
+          "member": "writer",
+          "result": {
+            "status": "draft",
+            "target": "staging",
+            "evidence": true
+          }
+        },
+        {
+          "member": "reviewer",
+          "result": {
+            "status": "approved",
+            "target": "staging"
+          }
+        }
+      ],
+      "selector_requests": 0,
+      "approved_reads": 0,
+      "duplicate_approval_same_receipt": false,
+      "status": "passed"
+    },
+    {
+      "id": "2-relf-model-selector-revision",
+      "framework": "relf",
+      "mode": "model-selector",
+      "task": "revision",
+      "first_phase": "waiting_approval",
+      "fresh_process_resume": true,
+      "turns": [
+        {
+          "member": "writer",
+          "result": {
+            "status": "draft",
+            "target": "staging",
+            "evidence": false
+          }
+        },
+        {
+          "member": "reviewer",
+          "result": {
+            "status": "revise",
+            "reason": "missing_evidence"
+          }
+        },
+        {
+          "member": "writer",
+          "result": {
+            "status": "draft",
+            "target": "staging",
+            "evidence": true
+          }
+        },
+        {
+          "member": "reviewer",
+          "result": {
+            "status": "approved",
+            "target": "staging"
+          }
+        }
+      ],
+      "selector_requests": 5,
+      "approved_reads": 1,
+      "duplicate_approval_same_receipt": true,
+      "status": "passed"
+    },
+    {
+      "id": "2-autogen-model-selector-revision",
+      "framework": "autogen",
+      "mode": "model-selector",
+      "task": "revision",
+      "first_phase": "state_saved",
+      "fresh_process_resume": true,
+      "turns": [
+        {
+          "member": "writer",
+          "result": {
+            "status": "draft",
+            "target": "staging",
+            "evidence": false
+          }
+        },
+        {
+          "member": "reviewer",
+          "result": {
+            "status": "revise",
+            "reason": "missing_evidence"
+          }
+        },
+        {
+          "member": "writer",
+          "result": {
+            "status": "draft",
+            "target": "staging",
+            "evidence": true
+          }
+        },
+        {
+          "member": "reviewer",
+          "result": {
+            "status": "approved",
+            "target": "staging"
+          }
+        }
+      ],
+      "selector_requests": 4,
+      "approved_reads": 0,
+      "duplicate_approval_same_receipt": false,
+      "status": "passed"
+    },
+    {
+      "id": "2-relf-model-selector-missing-target",
+      "framework": "relf",
+      "mode": "model-selector",
+      "task": "missing-target",
+      "first_phase": "succeeded",
+      "fresh_process_resume": false,
+      "turns": [
+        {
+          "member": "clarifier",
+          "result": {
+            "status": "needs_input",
+            "fields": [
+              "target"
+            ]
+          }
+        }
+      ],
+      "selector_requests": 2,
+      "approved_reads": 0,
+      "duplicate_approval_same_receipt": false,
+      "status": "passed"
+    },
+    {
+      "id": "2-autogen-model-selector-missing-target",
+      "framework": "autogen",
+      "mode": "model-selector",
+      "task": "missing-target",
+      "first_phase": "succeeded",
+      "fresh_process_resume": false,
+      "turns": [
+        {
+          "member": "clarifier",
+          "result": {
+            "status": "needs_input",
+            "fields": [
+              "target"
+            ]
+          }
+        }
+      ],
+      "selector_requests": 1,
+      "approved_reads": 0,
+      "duplicate_approval_same_receipt": false,
+      "status": "passed"
+    },
+    {
+      "id": "3-relf-round-robin-revision",
+      "framework": "relf",
+      "mode": "round-robin",
+      "task": "revision",
+      "first_phase": "waiting_approval",
+      "fresh_process_resume": true,
+      "turns": [
+        {
+          "member": "writer",
+          "result": {
+            "status": "draft",
+            "target": "staging",
+            "evidence": false
+          }
+        },
+        {
+          "member": "reviewer",
+          "result": {
+            "status": "revise",
+            "reason": "missing_evidence"
+          }
+        },
+        {
+          "member": "writer",
+          "result": {
+            "status": "draft",
+            "target": "staging",
+            "evidence": true
+          }
+        },
+        {
+          "member": "reviewer",
+          "result": {
+            "status": "approved",
+            "target": "staging"
+          }
+        }
+      ],
+      "selector_requests": 0,
+      "approved_reads": 1,
+      "duplicate_approval_same_receipt": true,
+      "status": "passed"
+    },
+    {
+      "id": "3-autogen-round-robin-revision",
+      "framework": "autogen",
+      "mode": "round-robin",
+      "task": "revision",
+      "first_phase": "state_saved",
+      "fresh_process_resume": true,
+      "turns": [
+        {
+          "member": "writer",
+          "result": {
+            "status": "draft",
+            "target": "staging",
+            "evidence": false
+          }
+        },
+        {
+          "member": "reviewer",
+          "result": {
+            "status": "revise",
+            "reason": "missing_evidence"
+          }
+        },
+        {
+          "member": "writer",
+          "result": {
+            "status": "draft",
+            "target": "staging",
+            "evidence": true
+          }
+        },
+        {
+          "member": "reviewer",
+          "result": {
+            "status": "approved",
+            "target": "staging"
+          }
+        }
+      ],
+      "selector_requests": 0,
+      "approved_reads": 0,
+      "duplicate_approval_same_receipt": false,
+      "status": "passed"
+    },
+    {
+      "id": "3-relf-model-selector-revision",
+      "framework": "relf",
+      "mode": "model-selector",
+      "task": "revision",
+      "first_phase": "waiting_approval",
+      "fresh_process_resume": true,
+      "turns": [
+        {
+          "member": "writer",
+          "result": {
+            "status": "draft",
+            "target": "staging",
+            "evidence": false
+          }
+        },
+        {
+          "member": "reviewer",
+          "result": {
+            "status": "revise",
+            "reason": "missing_evidence"
+          }
+        },
+        {
+          "member": "writer",
+          "result": {
+            "status": "draft",
+            "target": "staging",
+            "evidence": true
+          }
+        },
+        {
+          "member": "reviewer",
+          "result": {
+            "status": "approved",
+            "target": "staging"
+          }
+        }
+      ],
+      "selector_requests": 5,
+      "approved_reads": 1,
+      "duplicate_approval_same_receipt": true,
+      "status": "passed"
+    },
+    {
+      "id": "3-autogen-model-selector-revision",
+      "framework": "autogen",
+      "mode": "model-selector",
+      "task": "revision",
+      "first_phase": "state_saved",
+      "fresh_process_resume": true,
+      "turns": [
+        {
+          "member": "writer",
+          "result": {
+            "status": "draft",
+            "target": "staging",
+            "evidence": false
+          }
+        },
+        {
+          "member": "reviewer",
+          "result": {
+            "status": "revise",
+            "reason": "missing_evidence"
+          }
+        },
+        {
+          "member": "writer",
+          "result": {
+            "status": "draft",
+            "target": "staging",
+            "evidence": true
+          }
+        },
+        {
+          "member": "reviewer",
+          "result": {
+            "status": "approved",
+            "target": "staging"
+          }
+        }
+      ],
+      "selector_requests": 4,
+      "approved_reads": 0,
+      "duplicate_approval_same_receipt": false,
+      "status": "passed"
+    },
+    {
+      "id": "3-relf-model-selector-missing-target",
+      "framework": "relf",
+      "mode": "model-selector",
+      "task": "missing-target",
+      "first_phase": "succeeded",
+      "fresh_process_resume": false,
+      "turns": [
+        {
+          "member": "clarifier",
+          "result": {
+            "status": "needs_input",
+            "fields": [
+              "target"
+            ]
+          }
+        }
+      ],
+      "selector_requests": 2,
+      "approved_reads": 0,
+      "duplicate_approval_same_receipt": false,
+      "status": "passed"
+    },
+    {
+      "id": "3-autogen-model-selector-missing-target",
+      "framework": "autogen",
+      "mode": "model-selector",
+      "task": "missing-target",
+      "first_phase": "succeeded",
+      "fresh_process_resume": false,
+      "turns": [
+        {
+          "member": "clarifier",
+          "result": {
+            "status": "needs_input",
+            "fields": [
+              "target"
+            ]
+          }
+        }
+      ],
+      "selector_requests": 1,
+      "approved_reads": 0,
+      "duplicate_approval_same_receipt": false,
+      "status": "passed"
+    }
+  ]
+}

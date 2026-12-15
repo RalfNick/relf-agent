@@ -16,7 +16,7 @@ The dev119 zero-cost write and ACK recovery windows used a test-only SQLite effe
 
 The private Worker-only v1 mode retains its held-only contract; public Engine rejects v1, and an existing v1 Registry is not replaced or silently upgraded. The dev119 selected deployment mode refused Coding and SDK Session-coordinator Turns. Dev120 adds the selected Coding chain; SDK Session-coordinator Turns remain refused and required next work. Ordinary non-Coding managed Session writes retain their original stage contracts. Batch 2, the third phase and complete R01–R26 remain open. The dev119 increment adds no model-quality claim and was delivered with a local commit, with no push.
 
-Current dev65: [Temporal automatic memory and per-Agent bindings](temporal-memory-bindings.md) adds the opt-in temporal-3 protocol. [Facts namespace selection and bounded recall](temporal-facts.md) and [Knowledge namespace selectors](temporal-knowledge-bindings.md) extend the original Context History. Opt-in [History Sessions](temporal-sessions.md) provide durable serial Turns with actual Namespace UUID identities. [Agent limits](temporal-agent-limits.md) add pure replaceable policy proposals and pinned per-node caps. Default-off protocol identities remain unchanged. Full external SessionStore writes/persistent routing and remaining environment roles are unsupported; dev65 supports stateless native/sequence bounded Session reads only.
+[Temporal automatic memory and per-Agent bindings](temporal-memory-bindings.md) adds the opt-in temporal-3 protocol. [Facts namespace selection and bounded recall](temporal-facts.md) and [Knowledge namespace selectors](temporal-knowledge-bindings.md) extend the original Context History. Opt-in [History Sessions](temporal-sessions.md) provide durable serial Turns with actual Namespace UUID identities. [Agent limits](temporal-agent-limits.md) add pure replaceable policy proposals and pinned per-node caps. Default-off protocol identities remain unchanged. The original dev65 Session data protocol covers bounded stateless reads. See [Session data modes](#session-data-modes) for the separate write and tree protocols.
 [Completion verification](temporal-completion-verification.md) pins pure policies and current-node receipts; original History accepts, rejects or retries before memory/completion.
 
 `TemporalEngine` implements the public AsyncExecutionEngine/AsyncRuntimeDiagnostics
@@ -64,10 +64,21 @@ or deployment-version management service.
 
 Native Agent and sequential Workflow are supported with the default NativeHarness
 and History context. Provider and ToolExecutor ports are replaceable; synchronous
-policy must return None after completed authorization, or raise a typed denial.
+authorization must return `None` after completing its check or raise a typed denial.
+In the current source, the Worker checks the registered policy object, callable
+and release identity before dispatch, including user-input authorization. Removing
+or replacing a policy requires a new registration. An explicit `policy_identity`
+requires a callable policy and defines its release identity. Without an explicit
+identity, a custom policy must keep its declared `identity` stable. These
+in-process checks do not verify transitive dependencies or code equivalence
+across Worker deployments.
+
 The default `runtime.manifest` supports this native subset. The explicit
 `runtime.orchestration_release` adds Graph/DAG/Team/nesting and registered RAG,
-as described in [distributed composition](temporal-composition.md). New source can additionally publish the opt-in [managed-node protocol](temporal-managed-nodes.md) through the same release; its stateless restrictions and separate acceptance apply. The opt-in temporal-3 release adds catalog routing and bounded Facts/Knowledge reads. `enable_sessions=True` adds History-owned shared Sessions. Session binding selection, external SessionStore routing and custom Harness remain refused.
+as described in [distributed composition](temporal-composition.md). New source can additionally publish the opt-in [managed-node protocol](temporal-managed-nodes.md) through the same release; its stateless restrictions and separate acceptance apply. The opt-in temporal-3 release adds catalog routing and bounded Facts/Knowledge reads. `enable_sessions=True` adds History-owned shared Sessions. A host can register a
+pure [DecisionPolicy](temporal-decision-policy.md) with `harness=` or select one
+per Agent through the `decision_policy` binding. It proposes decisions while the
+original Workflow accepts them and records the evidence.
 Do not assume LocalEngine feature parity.
 
 Scoped command IDs are checked across Runs/control kinds by a History-backed
@@ -85,6 +96,65 @@ Runner 绑定和 owned 停止／关闭。PG／History 固定 readonly 配置 bin
 专用原生认证和真实 Coding 任务质量继续开放，最终证据见
 [本批登记](../architecture/reviews/2026-10-14-temporal-coding-delegation.md)。
 
+## Temporal Agent 同轮并发读取
+
+在原生 Temporal Agent 的执行策略中显式指定 `max_parallel_read_tools`。
+顺序 Workflow 的每个 Agent 步骤也可使用同一配置，包含在 scoped Session 中
+提交的 Turn。每一批读取限当前步骤，前一步的结果采纳及审批完成后才开始下一步。
+工具通过 `ToolSpec.config` 或 `register_function(..., config=...)` 声明
+`{"relf_parallel_safe": True}`，并使用普通异步只读 Python handler。
+SDK 使用 `TemporalExecutionPolicy(max_parallel_read_tools=2)`。Profile
+可以使用现有的 `bounded` 工厂。
+
+```toml
+[profiles.components.execution_policy]
+adapter = "bounded"
+
+[profiles.components.execution_policy.config]
+max_parallel_read_tools = 2
+```
+
+上限为 1–32，默认 1。支持的 release 会公布 `parallel_read_tools`，
+并沿既有 Tool owner 保存每次派发许可和实际结束证明。
+同一批按模型原调用顺序采纳，已经收到的后序结果可在原 History 中等待
+前序未知结果核验。调用 `reconcile` 时先处理最早未解决的读取。
+取消回执接受后，通过 `diagnostics.workflow["remote_stop_confirmed"]`
+观察原 handler 是否实际结束。
+
+默认 Tool owner 的槽位由同一 Worker 上的 Run 共享。容量满时，原 History
+验证未启动证明后在原 Activity 总期限内等待，并保持同一 Action、Attempt、
+效果键和预算预留。仅未启动的传输可再次派发，已收到的后序结果继续按原
+调用顺序采纳。取消等待中的 Action 不启动 handler，并结算未使用额度。
+使用旧并发 Release 恢复原 Run 时，可显式装配原
+`ToolExecutionOwner(version="parallel-reads-1", max_calls=原并发上限)`。
+
+scoped 原生 Agent 使用内置 Python 执行器时，可把并发读取和审批写入放进
+同一轮调用。写入继续使用现有的 PostgreSQL EffectJournal 配置。
+
+```toml
+[profiles.components.effect_journal]
+adapter = "postgres"
+
+[profiles.components.effect_journal.config]
+dsn_env = "RELF_EFFECT_JOURNAL_DSN"
+backend_id = "business-effects"
+```
+
+两条读取可同时运行，各自的 PostgreSQL 日志事务通过原连接锁管理。
+需要审批的写入仍按原调用顺序等待批准，采用原效果键核验，同一动作的重复
+批准复用原回执。
+自定义 EffectJournal、ToolSource、自定义授权、自定义执行器及公共部署
+沿其原调度执行。此设置形成新 release。延续旧 Run 时仍使用其原 release
+和 task queue。
+
+顺序 Workflow 在原 History 中记录启用并发读取的补丁。升级前已运行的
+Workflow 按原串行规则回放；新 Run 需要支持此补丁的 Worker。
+Session Turn 取消后仍占用会话，直到原读取实际结束，额度和回执结算完成。
+上下文读取超时也保留原 Turn 的占用，直到 History 收到已获准读取的结束证据。
+当前源码中的独立 Run 若为选定的 Artifact 资源准备上下文，原规划读取超时后
+仅可重试一次。原 History 必须先确认该读取从未获准，或收到其实际结束证据，
+再为重试登记新的 Action。此规则不涉及摘要模型调用和 Artifact 写入。
+
 ## External effects
 
 Write tools require an EffectJournal. The default
@@ -92,7 +162,14 @@ Write tools require an EffectJournal. The default
 `await journal.initialize()`, persists dispatch intent and immutable received
 observations. Pass it to TemporalRuntime(journal=journal). The public structural
 EffectJournal port supports replacement with matching atomicity/exclusion contracts.
-PostgreSQL is evidence storage, not a second execution authority.
+Workflow History owns execution. The current source binds each Worker to its
+registered executor and journal. A write that finishes during reconfiguration
+keeps its receipt with the original intent when that journal is still valid.
+If the journal registration changed, the Action remains uncertain. Restore the
+matching Worker and reconcile with the original key. The Worker validates the
+release before adopting a cached receipt or confirming an acknowledgement.
+Recovery rechecks it after reading the journal and before a business query.
+A changed policy, executor or journal cannot redirect that query to a replacement.
 
 Activities use one dispatch attempt, with no automatic write retry after a lost
 reply. Uncertain Actions keep their credit hold. Reconcile by the original key with
@@ -102,11 +179,18 @@ Workflow History adopts evidence and acknowledges the journal. Received evidence
 alone cannot clear the guard. Cancellation stops new dispatch; late observations
 remain evidence and cannot replace a cancelled terminal result.
 
-History persists model/tool evidence before decision/result adoption. History can
-be downloaded from the Client and checked with
-`replay_temporal_history(history, namespace=client.namespace)`. Preserve the original
-namespace: execution-end and other scoped proofs intentionally refuse a different
-namespace, including the SDK Replayer's default test namespace.
+History persists model/tool evidence before decision/result adoption. Download it
+from the Client and use the package-level replay entry point, which selects the
+implementation registered for the recorded Workflow type.
+
+```python
+from relf_agent import replay_temporal_history
+
+history = await handle.fetch_history()
+await replay_temporal_history(history, namespace=client.namespace)
+```
+
+Preserve the original namespace. Execution-end and other scoped proofs require it.
 Real worker kills after external commit, lost-receipt reconciliation and repeat
 controls are acceptance probes. They establish these tested boundaries, not
 arbitrary external exactly-once execution.
@@ -138,10 +222,17 @@ Dev21 registers pure custom ContextBuilders through an additive release and a
 separate History snapshot; default native context remains compatible. See
 [custom context](temporal-custom-context.md).
 
-[DecisionPolicy](temporal-decision-policy.md) adds host/per-Agent pure Harness selection with original request/response/proposal evidence. No new state authority; external Session stores remain pending.
+## Session data modes
 
+| Mode | Worker registration | Scope |
+| --- | --- | --- |
+| [History conversation](temporal-sessions.md) | `enable_sessions=True` | History coordinates Turns and stores the conversation by default. |
+| [Bounded external reads](temporal-session-data-reads.md) | Register `session_store` or a `session` binding with writes off | Stateless native Agent or sequential Workflow. |
+| [External save-v1](temporal-session-data-writes.md) | Register the data source and enable both `enable_sessions` and `session_writes` | Native Agent or sequential Workflow with one fixed source and namespace. |
+| [Composite tree-v1 / save-v2](temporal-session-trees.md) | Also register `session_topology=CompositeSessionTopology()` | Supported root and member addresses on the orchestration release. |
 
-dev65 [Session data reads](temporal-session-data-reads.md) adds opt-in fixed bounded reads for stateless native/sequence only; external durable Session writes and advanced addressing remain unsupported.
+External stores provide data. The original Workflow History owns admission,
+ordering and recovery. Registering a store alone does not enable durable writes.
 
 ## Control failure diagnostics
 

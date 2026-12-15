@@ -167,11 +167,11 @@ async def run():
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(signum, stopped.set)
-    try:
-        async with build_temporal_worker(client, task_queue=queue, runtime=execution):
+    async with build_temporal_worker(client, task_queue=queue, runtime=execution):
+        try:
             print("TEMPORAL_MODEL_HISTORY_READY", flush=True)
             await stopped.wait()
-    finally:
-        await execution.close_context_execution(wait_timeout=5)
-        await provider_client.aclose()
-        (root / ("worker-closed-" + os.environ["RALF_HISTORY_MODE"])).write_text("closed")
+        finally:
+            await execution.close_context_execution(wait_timeout=5)
+    await provider_client.aclose()
+    (root / ("worker-closed-" + os.environ["RALF_HISTORY_MODE"])).write_text("closed")

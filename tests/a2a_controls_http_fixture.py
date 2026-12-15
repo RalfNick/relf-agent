@@ -13,8 +13,13 @@ from tests.test_a2a_run_controls import hosted
 
 
 async def main():
-    directory, fd, uncertain = Path(sys.argv[1]), int(sys.argv[2]), sys.argv[3] == "uncertain"
-    async with hosted(directory, uncertain=uncertain) as (service, engine, _, _):
+    directory, fd, mode = Path(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
+    async with hosted(
+        directory,
+        uncertain=mode.endswith("uncertain"),
+        composite=mode.startswith("nested-"),
+        image_input=mode == "image-team",
+    ) as (service, engine, _, _):
 
         async def observed(scope, receive, send):
             async def acknowledge(message):

@@ -59,7 +59,7 @@ class StreamAttempt:
         self.published += kind != "gap"
         return True
 
-    async def emit(self, payload):
+    async def emit(self, payload, *, kind=None):
         if self.closed or self.disabled or asyncio.get_running_loop() is not self.loop:
             return False
         async with self.lock:
@@ -85,7 +85,7 @@ class StreamAttempt:
                 return False
             self.count += 1
             self.size += size
-            return await self._publish(self.operation + "_delta", payload)
+            return await self._publish(self.operation + "_delta" if kind is None else kind, payload)
 
 
 @contextmanager
@@ -112,11 +112,31 @@ async def emit_tool_delta(payload):
     return await current.emit(payload)
 
 
+def tool_deltas_enabled():
+    current = _ACTIVE.get()
+    return current is not None and current.operation == "tool" and not current.closed
+
+
 async def emit_model_delta(text):
     current = _ACTIVE.get()
     if current is None or current.operation != "model":
         return False
     return await current.emit({"text": text})
+
+
+def model_tool_deltas_enabled():
+    current = _ACTIVE.get()
+    return (
+        current is not None
+        and current.operation == "model"
+        and current.policy.include_tool_arguments
+    )
+
+
+async def emit_model_tool_call_delta(event):
+    if not model_tool_deltas_enabled():
+        return False
+    return await _ACTIVE.get().emit(event.payload, kind="model_tool_call_delta")
 
 
 def current_end(operation, action_id, attempt_id):

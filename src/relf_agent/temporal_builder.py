@@ -22,7 +22,7 @@ from .temporal_assembly_lifecycle import TemporalRuntimeAssembly
 from .temporal_profile import TemporalProfile, TemporalProfileCatalog
 from .temporal_session_topology import CompositeSessionTopology
 from .tools import ThreadExecutionTracker, ToolRegistry, current_thread_tracker
-from .types import Scope
+from .types import trusted_scope
 
 
 class _ConstructionCleanup:
@@ -166,9 +166,7 @@ class TemporalRuntimeBuilder:
             host_admission or "admission_policy" in profile.components
         ):
             raise ValidationError("Deployment Sessions require an explicit admission policy")
-        scope = Scope() if scope is None else scope
-        if not isinstance(scope, Scope):
-            raise ValidationError("Temporal assembly requires a trusted Scope")
+        scope = trusted_scope(scope)
         if data_path is not None:
             path = Path(data_path)
             data_path = (path if path.is_absolute() else self.base_dir / path).resolve()
@@ -206,14 +204,32 @@ class TemporalRuntimeBuilder:
             )
         return profile, scope, data_path, prepared_providers, prepared_components, prepared_bindings
 
-    async def abuild(self, profile, *, data_path=None, scope=None, admission_policy=None):
+    async def abuild(
+        self,
+        profile,
+        *,
+        data_path=None,
+        scope=None,
+        admission_policy=None,
+        telemetry=None,
+        metrics=None,
+    ):
+        from .runtime_metrics import metrics_option
+        from .telemetry import tracing_option
+
+        tracing_option(telemetry)
+        metrics_option(metrics)
         return await self._construct_profile(
             self._prepare(
                 profile, data_path=data_path, scope=scope, admission_policy=admission_policy
-            )
+            ),
+            telemetry=telemetry,
+            metrics=metrics,
         )
 
-    async def _construct_profile(self, prepared, *, resource_owner=None):
+    async def _construct_profile(
+        self, prepared, *, resource_owner=None, telemetry=None, metrics=None
+    ):
         profile, scope, data_path, prepared_providers, prepared_components, prepared_bindings = (
             prepared
         )
@@ -323,6 +339,8 @@ class TemporalRuntimeBuilder:
                 providers=providers,
                 tools=context.tools,
                 runtime_profile=profile.identity,
+                telemetry=telemetry,
+                metrics=metrics,
                 **options,
                 **execution,
             )
@@ -342,9 +360,22 @@ class TemporalRuntimeBuilder:
                 raise
             raise RuntimeBuildError(cleanup) from exc
 
-    async def abuild_catalog(self, catalog, *, data_path=None, scope=None, admission_policy=None):
+    async def abuild_catalog(
+        self,
+        catalog,
+        *,
+        data_path=None,
+        scope=None,
+        admission_policy=None,
+        telemetry=None,
+        metrics=None,
+    ):
+        from .runtime_metrics import metrics_option
+        from .telemetry import tracing_option
         from .temporal_profile_host import CatalogConstructionCleanup, TemporalProfileHost
 
+        tracing_option(telemetry)
+        metrics_option(metrics)
         if not isinstance(catalog, TemporalProfileCatalog):
             raise ValidationError("Build an explicit TemporalProfileCatalog")
         profiles = catalog.profiles
@@ -352,7 +383,7 @@ class TemporalRuntimeBuilder:
             raise ValidationError("Temporal Host requires1 to32 explicit Profiles")
         selected = catalog.default_profile.identity
         builder = TemporalRuntimeBuilder(self.registry, base_dir=catalog.base_dir)
-        scope = Scope() if scope is None else scope
+        scope = trusted_scope(scope)
         prepared = [
             builder._prepare(p, data_path=data_path, scope=scope, admission_policy=admission_policy)
             for p in profiles
@@ -368,7 +399,9 @@ class TemporalRuntimeBuilder:
         cleanup = CatalogConstructionCleanup(root, handles)
         try:
             for value in prepared:
-                assembly = await builder._construct_profile(value, resource_owner=root)
+                assembly = await builder._construct_profile(
+                    value, resource_owner=root, telemetry=telemetry, metrics=metrics
+                )
                 assemblies.append(assembly)
                 handles.append(assembly._construction)
             return TemporalProfileHost(assemblies, root, handles, selected, scope)

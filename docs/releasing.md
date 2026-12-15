@@ -1,8 +1,14 @@
 # 预览版本验证与发布
 
-**当前候选（2026-10-26）：`relf-agent==0.1.0a8`。** 纳入`ac92006`及`7e9fac1`的CLI／Builder／路由扩展失败清理与重试，不扩功能。相对维护基线`ac92006`仅改版本与安装提示；原a7两包、门禁和验收保持。新原包目录`dist/alpha8-candidate/`，固定外置清单`tools/release_gate_manifest.alpha8.json`，实际SHA与本地结果见[a8说明](releases/0.1.0a8.md)、[a8清单](alpha8-validation-status.md)和[准备记录](../architecture/reviews/2026-10-26-alpha8-candidate.md)。
+公开 Alpha 为 [0.1.0a21](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a21)。
+SDK 与资料助手的安装及验收见[当前交付](current-delivery.md)。
+SDK 索引发布使用[a21 PyPI 流程](pypi-publishing.md)。
 
-固定门禁保留311基础／16恢复／9中断，增加21所有权／13CLI清理及两starter，原期限、依赖锁和Linux2CPU／2GiB条件保持。后续仅手动`alpha8-stage-candidate.yml`→`alpha8-release-gate.yml`→`alpha8-pypi-publish.yml`，在同一提交使用准确run／attempt和同两包。远端CI、账号配置与公开发行另需授权；本轮只本地提交，保留`[skip ci]`，单次跳过钩子。官网a6基线不改。步骤见[门禁](release-gate.md)和[PyPI准备](pypi-publishing.md)。
+## 历史发布记录
+
+**a8 候选（2026-10-26）：`relf-agent==0.1.0a8`。** 纳入`ac92006`及`7e9fac1`的CLI／Builder／路由扩展失败清理与重试，不扩功能。相对维护基线`ac92006`仅改版本与安装提示；原a7两包、门禁和验收保持。新原包目录`dist/alpha8-candidate/`，固定外置清单`tools/release_gate_manifest.alpha8.json`，实际SHA与本地结果见[a8说明](releases/0.1.0a8.md)、[a8清单](alpha8-validation-status.md)和[准备记录](../architecture/reviews/2026-10-26-alpha8-candidate.md)。
+
+固定门禁保留311基础／16恢复／9中断，增加21所有权／13CLI清理及两starter，原期限、依赖锁和Linux2CPU／2GiB条件保持。后续仅手动`alpha8-stage-candidate.yml`→`alpha8-release-gate.yml`→`alpha8-pypi-publish.yml`，在同一提交使用准确run／attempt和同两包。远端CI、账号配置与公开发行另需授权；本轮只本地提交，保留`[skip ci]`，单次跳过钩子。官网a6基线不改。步骤见[门禁](release-gate.md)和[a8 PyPI 准备](pypi-publishing-alpha8.md)。
 
 ## a7及更早批次（历史记录）
 
@@ -30,7 +36,7 @@
 
 **当前推荐：`0.1.0a2` Local SDK Alpha。** 包含`8e09ec7`的近期修复，SDK仅版本调整；范围见[当前Alpha说明](releases/0.1.0a2.md)。发行源码`1b72c05`已按授权推送；原a1、dev19及全部失败分别保留。本轮已按新授权完成必要推送、固定CI与GitHub预发行，平台关口、门禁修订2与当前结果见[验证清单](alpha2-validation-status.md)，不能沿用原a1成绩。
 
-**公开入口：** [v0.1.0a2](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a2)，精确wheel URL及实测安装步骤见[安装指南](installation.md#从公开-alpha-安装)。Tag固定验收代码3a92720；当前文档维护不移动Tag或改写原包。GitHub预发行及匿名安装已完成，PyPI未发布。验收见[公开交付记录](../architecture/reviews/2026-10-22-alpha2-public-release.md)。
+**公开入口：** [v0.1.0a2](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a2)，精确wheel URL及实测安装步骤见[安装指南](https://github.com/RalfNick/relf-agent/blob/3ead6ec67c279162ced61928411e4d87c5d0f1c2/docs/installation.md#从公开-alpha-安装)。Tag固定验收代码3a92720；当前文档维护不移动Tag或改写原包。GitHub预发行及匿名安装已完成，PyPI未发布。验收见[公开交付记录](../architecture/reviews/2026-10-22-alpha2-public-release.md)。
 
 ## 当前a2本地交付
 

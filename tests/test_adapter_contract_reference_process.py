@@ -5,6 +5,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -61,7 +62,7 @@ def test_external_source_deletion_after_actual_process_exit_preserves_original_r
     before = original["actions"][0]
     assert before["status"] == ("response_received" if received else "executing")
     assert budget == {"limit": 32, "held": 0 if received else 2, "spent": 2 if received else 0}
-    with sqlite3.connect(database) as connection:
+    with closing(sqlite3.connect(database)) as connection, connection:
         original_commands = list(connection.execute("SELECT id,digest,receipt FROM commands"))
     code, stdout, stderr, new_pid = worker(database, "--run-id", run_id, "--delete-source")
     assert code == 0 and old_pid != new_pid, stderr
@@ -74,11 +75,11 @@ def test_external_source_deletion_after_actual_process_exit_preserves_original_r
     for field in ("id", "snapshot", "request", "knowledge_references", "context_manifest"):
         assert action[field] == before[field]
     assert action["attempts"][0]["id"] == before["attempts"][0]["id"]
-    with sqlite3.connect(database) as connection:
+    with closing(sqlite3.connect(database)) as connection, connection:
         assert (
             list(connection.execute("SELECT id,digest,receipt FROM commands")) == original_commands
         )
-    with sqlite3.connect(str(database) + ".external.sqlite") as connection:
+    with closing(sqlite3.connect(str(database) + ".external.sqlite")) as connection, connection:
         audit = dict(connection.execute("SELECT kind,count FROM audit"))
         assert connection.execute("SELECT deleted,version FROM sources").fetchone() == (1, 2)
     assert audit["retrieval"] == 1 and audit.get("model", 0) == int(received)

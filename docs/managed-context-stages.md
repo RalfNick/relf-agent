@@ -68,6 +68,9 @@ accept a hidden excerpt summarizer. UTF-8 measurement is an estimate, not billin
   response after dispatch holds the credit as unknown and is never automatically retried.
   Excerpts consume no model credit; source limits and exhausted summary allowance skip
   optional work. These credits are not a currency or exact token ceiling.
+- A complete provider reply rejected by its configured output schema records
+  `output_schema_mismatch` and the known usage before the original fallback is used.
+  [Native model rejection receipts](../architecture/reviews/2026-12-02-native-model-rejection-receipts.md)
 - Saved responses are adopted without another model call; saved projections are reused.
   Frozen reference versions are validated before actual business-model disclosure.
   A changed provider/source cannot confirm the old release silently.

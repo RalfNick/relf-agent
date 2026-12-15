@@ -66,6 +66,9 @@ async def example(client):
 模型 Planner 和嵌套成员使用结构化声明路径。原 Parent 最终结果具有独立聚合证据，
 无需额外模型或业务 Run；根保存的精确回执采纳后才能成功并释放 Turn。
 
+混合图可显式加入受管理异步节点，根与 Agent 成员分别沿原会话地址保存。
+[节点配置](temporal-managed-nodes.md#在外置-session-树中运行节点)
+
 根 Conversation 使用宿主 `session_store`。它不从任意成员的后端反推。
 只有成员选择外置来源时，根可保持 History Conversation；此时没有根数据库保存。
 每 Agent 的 `session` 选择支持 inherit/ref/disabled，以及宿主允许的 namespace selector。

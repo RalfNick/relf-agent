@@ -1,5 +1,7 @@
 # Local 原 Action 的 Coding 委托
 
+已安装 CLI 和 SDK 的原 Run 进度、产物预览、原停止证据，以及文件变更审批拒绝验证见[进度与停止诊断](codex-coding-observation.md)。
+
 dev105 支持 Local 原生 Agent、顺序、图 Agent／直接 Tool 节点、串行／有界并行图、
 Team／Dynamic 和嵌套成员，沿用显式绑定／多资源工厂及 owned 关闭重试。
 Temporal Coding 继续在业务 I/O 前拒绝，完整 R13 和 Coding G1–G8 继续开放。

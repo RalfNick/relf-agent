@@ -10,6 +10,8 @@ import relf_agent as r
 from relf_agent.model_continuation import ContinuedModelResponse, ModelContinuation
 from relf_agent.types import canonical, digest
 
+from .helpers import wait_for_completed_turn
+
 FIRST_FINAL = ' { "answer" : "first-original" } '
 SECOND_FINAL = ' { "answer" : "second-original" } '
 
@@ -103,8 +105,7 @@ def test_two_turns_keep_original_native_messages_and_current_knowledge_query(tmp
                 session = await runtime.create_agent(spec()).open_session("same", command_id="open")
                 for index, task in enumerate(("first-task", "second-task")):
                     run = await session.submit(task, command_id=f"turn-{index}")
-                    waited = await run.wait(wait_timeout=2)
-                    assert waited.snapshot.state == "succeeded"
+                    await wait_for_completed_turn(session, run, wait_timeout=2)
                     runs.append(engine.store.run(run.ref.run_id))
         else:
             with engine:
@@ -284,5 +285,50 @@ def test_selected_session_history_can_be_enabled_without_global_session_policy(t
                 assert (await engine.drive(handle.run_id)).state == "succeeded"
             assert requests[2][4]["content"] == FIRST_FINAL
             assert engine.store.run(handle.run_id)["messages"][1]["content"] == "task-1"
+
+    asyncio.run(scenario())
+
+
+def test_rejection_feedback_reopens_with_the_original_native_tool_group(tmp_path):
+    async def scenario():
+        requests, queries, attempts = [], [], []
+        path = tmp_path / "rejection.sqlite"
+        settings = options(requests, queries)
+        registry = r.ToolRegistry()
+
+        @registry.tool(
+            name="lookup",
+            effect="read_only",
+            requires_approval=True,
+            approval_rejection="model_feedback",
+        )
+        async def lookup() -> dict:
+            attempts.append("executed")
+            return {}
+
+        settings["tools"] = registry
+        for index in range(2):
+            with r.LocalEngine(r.SQLiteStore(path), **settings) as engine:
+                handle = engine.submit(
+                    spec(), f"task-{index}", session_id="same", command_id=f"turn-{index}"
+                )
+                waiting = await engine.drive(handle.run_id)
+                assert waiting.state == "waiting_approval"
+                (target,) = waiting.pending
+                engine.approve(
+                    handle.run_id,
+                    target["action_id"],
+                    target["digest"],
+                    command_id=f"deny-{index}",
+                    approved=False,
+                )
+                assert (await engine.drive(handle.run_id)).state == "succeeded"
+        prior_call, prior_feedback = requests[2][2:4]
+        assert prior_call["tool_calls"][0]["id"] == prior_feedback["tool_call_id"]
+        assert json.loads(prior_feedback["content"]) == {
+            "error": {"code": "approval_rejected"},
+            "executed": False,
+        }
+        assert not attempts
 
     asyncio.run(scenario())

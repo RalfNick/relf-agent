@@ -114,6 +114,77 @@ def test_other_actual_activity_types_keep_the_original_full_path(monkeypatch, ac
     asyncio.run(run())
 
 
+def test_selected_node_control_and_tool_use_grouped_ancestry(monkeypatch):
+    from types import SimpleNamespace
+
+    from relf_agent import temporal_session_activity_reads as reads
+    from relf_agent.temporal_parent_state import CONTROL_ACTIVITY
+
+    async def run(activity_type):
+        manifest = {
+            "deployment_admission_protocol": {"version": 4},
+            "workflow_node_session_protocol": 1,
+        }
+        original = {
+            "manifest": manifest,
+            "run_id": "leaf",
+            "execution_epoch": "original-epoch",
+            "scope": {},
+            "admission": {"lineage": [{}], "session_origin": {"original": True}},
+        }
+        info = SimpleNamespace(
+            workflow_id="leaf", workflow_run_id="original-epoch", activity_type=activity_type
+        )
+        policy = object()
+        expected = {"verified": True}
+
+        class Reader:
+            def __init__(self, runtime, client, selected, carrier, actual):
+                assert selected is policy and carrier == {"scope": {}} and actual is info
+
+            async def read_ancestry(self, value):
+                assert value is original
+                return expected
+
+        monkeypatch.setattr(reads, "_ActivityReading", Reader)
+        monkeypatch.setattr(execution, "_policy", lambda runtime, expected: policy)
+        assert await reads.read_ancestry(None, None, policy, original, info) is expected
+        stateless = {**original, "admission": {"lineage": [{}]}}
+        assert await reads.read_ancestry(None, None, policy, stateless, info) is None
+        manifest.pop("workflow_node_session_protocol")
+        assert await reads.read_ancestry(None, None, policy, original, info) is None
+
+    asyncio.run(run(CONTROL_ACTIVITY))
+    asyncio.run(run(TOOL))
+
+
+def test_node_session_control_uses_grouped_reads_with_one_original_parent(monkeypatch):
+    from types import SimpleNamespace
+
+    from relf_agent import temporal_session_activity_reads as reads
+    from relf_agent.temporal_parent_state import CONTROL_ACTIVITY
+
+    async def run():
+        original = {
+            "admission": {"lineage": [{}]},
+            "manifest": {"workflow_node_session_protocol": 1},
+        }
+        control = SimpleNamespace(activity_type=CONTROL_ACTIVITY)
+        result = {"root": "already pinned"}
+        calls = []
+
+        async def grouped(runtime, client, policy, proof, info):
+            assert proof is original and info is control
+            calls.append(info.activity_type)
+            return result
+
+        monkeypatch.setattr(reads, "read_ancestry", grouped)
+        assert await execution._ancestry(None, None, None, original, info=control) is result
+        assert calls == [CONTROL_ACTIVITY]
+
+    asyncio.run(run())
+
+
 def test_missing_original_parent_epoch_pin_returns_no_proposal_and_never_writes(monkeypatch):
     async def run():
         e = activity_environment(monkeypatch)

@@ -212,6 +212,29 @@ def coding_engine(tmp_path, runner, responses=None):
     return runtime, provider
 
 
+def test_coding_manifest_uses_only_registration_and_resource_checks(tmp_path):
+    from relf_agent.local_delegated_coding import manifest_tools
+
+    class AccountedRunner(LifecycleRunner):
+        identity_reads = 0
+
+        @property
+        def identity(self):
+            self.identity_reads += 1
+            return LifecycleRunner.identity
+
+    runner = AccountedRunner()
+    runtime, _ = coding_engine(tmp_path, runner)
+    try:
+        runner.identity_reads = 0
+        assert manifest_tools(runtime, ("coding",)) == {"coding": LifecycleRunner.identity}
+        # Registration and resource access each verify before and after the
+        # ownership callback.
+        assert runner.identity_reads == 4
+    finally:
+        runtime.close()
+
+
 def test_original_approval_one_attempt_and_grants(tmp_path):
     async def exercise():
         runner = LifecycleRunner()

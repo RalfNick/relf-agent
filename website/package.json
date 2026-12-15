@@ -12,7 +12,7 @@
     "test": "node --test tests/*.test.ts",
     "verify": "node scripts/verify.ts",
     "verify:production": "node scripts/verify.ts --production",
-    "build": "astro build && pagefind --site dist && node scripts/finalize-build.mjs && node scripts/check-build.mjs",
+    "build": "astro build --force && pagefind --site dist && node scripts/finalize-build.mjs && node scripts/check-build.mjs",
     "preview": "astro preview --host 127.0.0.1",
     "cf:check": "wrangler deploy --dry-run",
     "cf:verify-live": "node scripts/check-live.ts",

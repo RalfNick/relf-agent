@@ -24,16 +24,17 @@ def _stream_capacity(records, *, pending=False):
 
 
 def _candidate(native, episodes):
-    candidate = copy.deepcopy(native["published"] if native else {})
+    candidate = dict(native["published"]) if native else {}
     for episode in episodes:
-        items = candidate.setdefault(episode["stream"], [])
-        items.append(episode)
+        stream = episode["stream"]
+        # Capacity validation never writes to the original published streams.
+        items = [*candidate.get(stream, ()), episode]
+        candidate[stream] = items
         _stream_capacity(items)
     if native:
         encoded = canonical({**native, "published": candidate})
         if len(encoded) > MAX_CHARS * 16 or len(encoded.encode("utf-8")) > MAX_CHARS * 16:
             raise _CapacityExceeded("Native Session bundle capacity exhausted")
-    return candidate
 
 
 def before_model(request):
@@ -47,15 +48,14 @@ def before_model(request):
         _stream_capacity(data["turns"], pending=True)
 
 
+def _successful_episodes(state):
+    for child in state.children:
+        if child.get("settled") and child["state"] == "succeeded":
+            yield from child.get("native_history_bundle", ())
+
+
 def bundle(state):
-    return copy.deepcopy(
-        [
-            episode
-            for child in state.children
-            if child.get("settled") and child["state"] == "succeeded"
-            for episode in child.get("native_history_bundle", [])
-        ]
-    )
+    return copy.deepcopy(list(_successful_episodes(state)))
 
 
 def observed_bundle(proof):
@@ -69,7 +69,7 @@ def observed_bundle(proof):
 
 def parent_capacity(state):
     if state.manifest.get("model_history_protocol") == 2:
-        _candidate(state.request.get("session_native_history"), bundle(state))
+        _candidate(state.request.get("session_native_history"), _successful_episodes(state))
 
 
 def enabled(manifest):
@@ -159,6 +159,10 @@ def path(request, node):
 def stream(state):
     native = state.request.get("session_native_history")
     owner = native["session_ref"] if native else [state.scope, state.run_id]
+    return _stream_for(state, owner)
+
+
+def _stream_for(state, owner):
     # Fixed declaration path and epoch survive temporary child Run/call IDs.
     return digest(
         [
@@ -183,13 +187,26 @@ def frame(state):
         if native
         else {"kind": "temporal-run-history", "run_id": state.run_id}
     )
+    from .temporal_native_session_fork import NATIVE_RECALL
+
+    inherited, groups = [], []
+    for ancestor in state.request.get("session_lineage", {}).get(NATIVE_RECALL, []):
+        source = _stream_for(state, ancestor["session_ref"])
+        records = ancestor["published"].get(source)
+        if records:
+            groups.append({"stream": source, "count": len(records), "digest": digest(records)})
+            inherited.extend(records)
+    if groups:
+        snapshot["inherited_streams"] = groups
     data = getattr(state, "native_history_snapshots", {}).get(str(state.node))
     if data is not None:
         snapshot["data"] = copy.deepcopy(data)
     return {
         "version": 1,
         "history": copy.deepcopy(state.messages),
-        "turns": copy.deepcopy(native["published"].get(current_stream, []) if native else []),
+        "turns": copy.deepcopy(
+            inherited + (native["published"].get(current_stream, []) if native else [])
+        ),
         "stream": current_stream,
         "snapshot": snapshot,
     }
@@ -282,7 +299,9 @@ def freeze(state):
 def publish(session, proofs):
     from .session_model_history import validate_native_history_envelope
 
-    candidate = copy.deepcopy(session.native_history)
+    # Previously adopted episodes are Session-owned. Copy only the lists
+    # being extended so a failed publication cannot touch the original.
+    candidate = dict(session.native_history)
     for proof in proofs:
         if proof["snapshot"]["state"] != "succeeded":
             # Root success is proved by the caller; unsuccessful members cannot
@@ -384,9 +403,10 @@ def publish(session, proofs):
             evidence.sort(key=lambda message: message["order"])
             if episode["history"][2:] != [item["message"] for item in evidence]:
                 raise DefinitionMismatch("Native episode changed original adopted message evidence")
-            items = candidate.setdefault(episode["stream"], [])
-            items.append(episode)
+            stream_key = episode["stream"]
+            items = [*candidate.get(stream_key, ()), episode]
             _stream_capacity(items)
+            candidate[stream_key] = items
     return candidate
 
 
@@ -437,7 +457,10 @@ def validate_native_snapshot(snapshot, manifest, request):
     from .session_model_history import validate_native_history_envelope
 
     records = [validate_native_history_envelope(t, stream=value["stream"]) for t in value["turns"]]
-    published = request["model_history_frame"]["turns"]
+    frame = request["model_history_frame"]
+    published = frame["turns"]
+    if "inherited_streams" in frame["snapshot"]:
+        published = [turn for turn in published if turn["stream"] == value["stream"]]
     eligible = [
         item for item in records if any(item["source"] == turn["source"] for turn in published)
     ]

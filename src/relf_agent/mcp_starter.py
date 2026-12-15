@@ -47,6 +47,7 @@ def main():
 import json
 import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 
 path = Path(sys.argv[1])
@@ -72,7 +73,7 @@ for line in sys.stdin:
         assert initialized and message["params"]["name"] == "apply_change"
         arguments = message["params"]["arguments"]
         path.parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(path) as connection:
+        with closing(sqlite3.connect(path)) as connection, connection:
             connection.execute("CREATE TABLE IF NOT EXISTS effects (effect_key TEXT PRIMARY KEY, result TEXT NOT NULL)")
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute("SELECT result FROM effects WHERE effect_key=?", (arguments["effect_key"],)).fetchone()

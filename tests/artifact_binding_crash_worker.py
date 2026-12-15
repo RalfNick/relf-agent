@@ -5,6 +5,7 @@ import json
 import os
 import signal
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import relf_agent as r
@@ -15,29 +16,49 @@ from .test_artifact_binding_execution import Reader
 
 
 def audit(root, kind):
-    with sqlite3.connect(root / "audit.sqlite") as database:
+    with closing(sqlite3.connect(root / "audit.sqlite")) as database, database:
         database.execute("CREATE TABLE IF NOT EXISTS calls (kind TEXT)")
         database.execute("INSERT INTO calls VALUES (?)", (kind,))
 
 
-def runtime(root, queue, backend_kind):
+def record_put(root, reference):
+    root = Path(root)
+    audit(root, "put")
+    if os.getenv("RALF_ARTIFACT_WINDOW") == "receipt":
+        marker = root / "window-writing"
+        marker.write_text(json.dumps({"reference": reference.to_dict()}))
+        marker.replace(root / "window-ready")
+        os.kill(os.getpid(), signal.SIGSTOP)
+    return reference
+
+
+async def runtime(root, queue, backend_kind):
     root = Path(root)
     root_text = str(root)
     scope = r.Scope("artifact-worker-crash", queue)
-    base = r.SQLiteArtifactStore if backend_kind == "sqlite" else r.FileArtifactStore
 
-    class Durable(base):
-        def put(self, *args, **kwargs):
-            reference = super().put(*args, **kwargs)
-            audit(Path(self.test_root), "put")
-            if os.getenv("RALF_ARTIFACT_WINDOW") == "receipt":
-                (Path(self.test_root) / "window-ready").write_text(
-                    json.dumps({"reference": reference.to_dict()})
-                )
-                os.kill(os.getpid(), signal.SIGSTOP)
-            return reference
+    if backend_kind == "postgres":
 
-    target = Durable(root / "selected-artifacts", backend_id="alpha")
+        class RemoteDurable(r.PostgresArtifactStore):
+            async def put(self, *args, **kwargs):
+                return record_put(self.test_root, await super().put(*args, **kwargs))
+
+        target = await RemoteDurable.connect(
+            os.environ["RALF_TEST_POSTGRES_DSN"], backend_id="alpha"
+        )
+        try:
+            await target.initialize()
+        except BaseException:
+            await target.aclose()
+            raise
+    else:
+        base = r.SQLiteArtifactStore if backend_kind == "sqlite" else r.FileArtifactStore
+
+        class Durable(base):
+            def put(self, *args, **kwargs):
+                return record_put(self.test_root, super().put(*args, **kwargs))
+
+        target = Durable(root / "selected-artifacts", backend_id="alpha")
     target.test_root = root_text
     original = r.InMemoryArtifactStore(backend_id="original")
     catalog = r.BindingCatalog(scope=scope)
@@ -77,13 +98,20 @@ def runtime(root, queue, backend_kind):
     return execution, target, original, scope
 
 
+async def close_target(target):
+    if isinstance(target, r.PostgresArtifactStore):
+        await target.aclose()
+    else:
+        target.close()
+
+
 async def run():
     from temporalio.client import Client
     from temporalio.worker import ActivityInboundInterceptor, Interceptor
 
     root = Path(os.environ["RALF_ARTIFACT_ROOT"])
     queue = os.environ["RALF_TEST_TEMPORAL_QUEUE"]
-    execution, target, original, _ = runtime(root, queue, os.environ["RALF_ARTIFACT_BACKEND"])
+    execution, target, original, _ = await runtime(root, queue, os.environ["RALF_ARTIFACT_BACKEND"])
 
     class Window(ActivityInboundInterceptor):
         async def execute_activity(self, value):
@@ -93,9 +121,11 @@ async def run():
                 and request.get("phase") == "read"
                 and request.get("artifact")
             ):
-                (root / "window-ready").write_text(
+                marker = root / "window-writing"
+                marker.write_text(
                     json.dumps({"reference": request["artifact"]["reference"], "request": request})
                 )
+                marker.replace(root / "window-ready")
                 os.kill(os.getpid(), signal.SIGSTOP)
             return await self.next.execute_activity(value)
 
@@ -116,7 +146,7 @@ async def run():
             finally:
                 await execution.close_context_execution(wait_timeout=5)
     finally:
-        target.close()
+        await close_target(target)
         original.close()
 
 

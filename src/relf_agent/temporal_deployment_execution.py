@@ -283,6 +283,9 @@ async def _read_admission(runtime, client, policy, scope, run_id, epoch, *, requ
         or len(value["children"]) > 4096
     ):
         _reject()
+    from .temporal_deployment_checkpoint_fork import validate_actual_workflow
+
+    validate_actual_workflow(value, getattr(description, "workflow_type", None))
     runtime.validate_release(value["manifest"])
     protocol = value["manifest"].get("deployment_admission_protocol", {})
     if protocol.get("policy") != policy or protocol.get("registry_id") != registry_id(
@@ -325,31 +328,63 @@ async def _read_admission(runtime, client, policy, scope, run_id, epoch, *, requ
 
 
 async def _public_start_binding(client, policy, proof, description, *, runtime=None):
+    from . import temporal_session_deployment_verification as verification
+    from .temporal_node_protocol import SESSION_PROTOCOL
+
+    manifest = proof["manifest"]
+    deferred_origin = manifest.get(SESSION_PROTOCOL) == 1 and verification.uses_grouped_reads(
+        manifest
+    )
+    if deferred_origin:
+        service, converter = client.workflow_service, client.data_converter
+        ports = (
+            (client, "get_workflow_handle"),
+            (service, "describe_namespace"),
+            (converter, "decode"),
+            (verification, "validate_session_origin"),
+        )
+        pins = tuple(_binding(getattr(owner, name)) for owner, name in ports)
+
+        def check_deferred_origin():
+            if (
+                client.workflow_service is not service
+                or client.data_converter is not converter
+                or tuple(_binding(getattr(owner, name)) for owner, name in ports) != pins
+            ):
+                _reject()
+
     response, verified = await _start_record(client, policy, proof)
     session = verified is not None
     if session:
         from .temporal_deployment_coding_state import selected as coding_selected
-        from .temporal_session_deployment_verification import validate_session_origin
 
         if runtime is None:
             _reject()
-        if not coding_selected(proof["manifest"]):
+        if not deferred_origin and not coding_selected(manifest):
             if (
-                await validate_session_origin(
+                await verification.validate_session_origin(
                     runtime, client, verified["intent"], verified["session_origin"]
                 )
                 != verified
             ):
                 _reject()
+    if deferred_origin:
+        check_deferred_origin()
+    # The start binding gathers only original SDK reads. Node Sessions can
+    # authenticate their unchanged source once after these reads.
     await _start_record_binding(client, proof, description, response)
+    if deferred_origin:
+        check_deferred_origin()
     if session:
         if (
-            await validate_session_origin(
+            await verification.validate_session_origin(
                 runtime, client, verified["intent"], verified["session_origin"]
             )
             != verified
         ):
             _reject()
+        if deferred_origin:
+            check_deferred_origin()
 
 
 async def _start_record(client, policy, proof):
@@ -467,12 +502,21 @@ async def _pin(client, parent, child, call):
 
 
 async def _ancestry(runtime, client, policy, original, *, read_only=False, info=None):
-    if info is not None and len(original["admission"]["lineage"]) >= 2:
+    if info is not None:
+        from .temporal_node_protocol import SESSION_PROTOCOL
+        from .temporal_parent_state import CONTROL_ACTIVITY
         from .temporal_session_activity_reads import read_ancestry
 
-        grouped = await read_ancestry(runtime, client, policy, original, info)
-        if grouped is not None:
-            return grouped
+        depth = len(original["admission"]["lineage"])
+        node_control = (
+            depth == 1
+            and getattr(info, "activity_type", None) == CONTROL_ACTIVITY
+            and original["manifest"].get(SESSION_PROTOCOL) == 1
+        )
+        if depth >= 2 or node_control:
+            grouped = await read_ancestry(runtime, client, policy, original, info)
+            if grouped is not None:
+                return grouped
     current = original
     for index in range(len(original["admission"]["lineage"]) - 1, -1, -1):
         link = original["admission"]["lineage"][index]
@@ -705,7 +749,12 @@ async def validate_activity(runtime, client, request, info):
 
 
 async def control(runtime, client, value, info):
+    from .temporal_session_activity_reads import read_node_observation
+
     value = detached(value)
+    observed = await read_node_observation(runtime, client, value, info)
+    if observed is not None:
+        return observed
     proof = await validate_activity(runtime, client, value, info)
     if proof is None or value.get("parent_id") != proof["run_id"]:
         _reject()

@@ -12,6 +12,7 @@ from .user_input import (
     make_input_record,
     validate_input_record,
 )
+from .workflow import is_parallel_plan
 
 CLOSED = {"succeeded", "failed", "cancelled", "cancelling"}
 
@@ -39,10 +40,26 @@ def selected_policy(engine, definition):
 
 
 def manifest_tools(engine, names):
+    from .executors import PythonToolExecutor
+    from .tool_sources import mcp_form_config
+
+    registered = [(name, engine.tools.get(name)) for name in names]
+    forms = [tool.spec for _, tool in registered if mcp_form_config(tool.spec.config) is not None]
+    if forms and (
+        type(engine.tool_executor) is not PythonToolExecutor
+        or engine.tool_executor.registry is not engine.tools
+    ):
+        raise ValidationError("Managed MCP forms require the original Python ToolExecutor")
+    if any(spec.effect != "read_only" for spec in forms) and (
+        getattr(engine.store, "mcp_form_waits_version", None) != 1
+    ):
+        raise ValidationError(
+            "Managed MCP writes require Store support for parked write protection"
+        )
     return {
         name: policy.identity
-        for name in names
-        if (policy := input_tool_policy(engine.tools.get(name))) is not None
+        for name, tool in registered
+        if (policy := input_tool_policy(tool)) is not None
     }
 
 
@@ -74,14 +91,14 @@ def _tool_source(engine, run, action):
 
 
 def validate_journal(engine, run):
+    from .local_mcp_forms import CHECKPOINTS, PENDING, SOURCE, validate_records
+
     journal = run.get("input_requests")
-    if journal is None:
+    actions = () if is_parallel_plan(run.get("plan")) else run["actions"]
+    mcp_forms = CHECKPOINTS in run or any(PENDING in action for action in actions)
+    if journal is None and not mcp_forms:
         return
-    if (
-        type(journal) is not dict
-        or len(journal) > 32
-        or run["manifest"].get("user_input_protocol") != 1
-    ):
+    if type(journal) is not dict or len(journal) > 32:
         raise DefinitionMismatch("Input journal lacks its original protocol")
     owner = _authority(engine, run)
     ordinals = []
@@ -91,6 +108,12 @@ def validate_journal(engine, run):
             request = record["request"]
             ordinal = request["ordinal"]
             ordinals.append(ordinal)
+            if request["source"]["kind"] == SOURCE:
+                if not mcp_forms:
+                    raise DefinitionMismatch("MCP input lacks its original checkpoint")
+                continue
+            if run["manifest"].get("user_input_protocol") != 1:
+                raise DefinitionMismatch("Input journal lacks its original protocol")
             if request["source"]["kind"] == "tool":
                 action = next(
                     a for a in run["actions"] if a["id"] == request["source"]["action_id"]
@@ -149,6 +172,8 @@ def validate_journal(engine, run):
             raise DefinitionMismatch("Input journal lost its original bounded evidence") from exc
     if sorted(ordinals) != list(range(1, len(journal) + 1)):
         raise DefinitionMismatch("Input journal changed its original request sequence")
+    if mcp_forms:
+        validate_records(engine, run, journal)
 
 
 def _receipt(record):
@@ -228,19 +253,26 @@ def request_planner(engine, run, proposal):
     return True
 
 
-def retire(run):
+def _retire_inputs(run):
     for record in run.get("input_requests", {}).values():
         if record["state"] == "pending":
             record["state"] = "cancelled"
     for state in run.get("workflow", {}).get("nodes", {}).values():
         if "execution" in state:
-            retire(state["execution"])
+            _retire_inputs(state["execution"])
+
+
+def retire(engine, run):
+    from .local_mcp_forms import retire_parked
+
+    _retire_inputs(run)
+    retire_parked(engine, run)
 
 
 def _target(engine, run, pending_id):
     if pending_id in run.get("input_requests", {}):
         return engine, run
-    if run.get("plan", {}).get("schema_version") == 3:
+    if is_parallel_plan(run.get("plan")):
         from .node_execution import NodeEngine
 
         for node_id, state in run["workflow"]["nodes"].items():
@@ -274,18 +306,24 @@ def send_input(
             or record["request"]["target_digest"] != target_digest
         ):
             return {"rejected": True, "reason": "stale_pending_target"}
+        from .local_mcp_forms import SOURCE, apply_reply
+        from .tool_sources import ToolSourceError
+
+        source = record["request"]["source"]
         try:
             answered = answered_input(record, payload["value"], command_id)
-        except ValidationError:
+            if source["kind"] == SOURCE:
+                action = next(a for a in owner["actions"] if a["id"] == source["action_id"])
+                apply_reply(view, owner, answered, action)
+        except (ValidationError, ToolSourceError):
             return {"rejected": True, "reason": "invalid_input"}
-        source = record["request"]["source"]
         owner["input_requests"][pending_id] = answered
         if source["kind"] == "tool":
             action = next(a for a in owner["actions"] if a["id"] == source["action_id"])
             view._tool_result(owner, action, answered["value"], _receipt(answered))
-            if owner.get("plan", {}).get("schema_version") != 3 and owner.get("workflow"):
+            if not is_parallel_plan(owner.get("plan")) and owner.get("workflow"):
                 owner["workflow"]["nodes"][owner["workflow"]["current"]]["state"] = "running"
-        else:
+        elif source["kind"] == "planner":
             state = owner["orchestration"]
             state.update(
                 revision=state["revision"] + 1, proposal=None, request=None, stage="select"
@@ -329,7 +367,7 @@ def answered_lineage(engine, run):
             )
             if record["state"] == "answered"
         )
-        if owner.get("plan", {}).get("schema_version") == 3:
+        if is_parallel_plan(owner.get("plan")):
             from .node_execution import NodeEngine
 
             for node_id, state in owner["workflow"]["nodes"].items():

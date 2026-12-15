@@ -4,13 +4,17 @@ import json
 import pytest
 
 from relf_agent import (
+    AgentSpec,
     ComponentRegistry,
+    Document,
+    ModelResponse,
     RuntimeBuilder,
     RuntimeProfile,
     load_catalog,
     recommended_profile,
 )
-from relf_agent.errors import ValidationError
+from relf_agent.errors import DefinitionMismatch, ValidationError
+from relf_agent.rag_evaluation import _offered_references
 
 
 def declaration():
@@ -108,6 +112,89 @@ base_url = "http://127.0.0.1:1/v2"
 anonymous = true
 """)
     assert load_catalog(path).default.identity == profile().identity
+
+
+def test_document_diversity_pins_sources_and_original_run_on_reopen(tmp_path):
+    requests = []
+
+    class Provider:
+        identity = {"kind": "rerank-diversity-fixture", "version": "1"}
+
+        async def complete(self, messages, tools):
+            requests.append(messages)
+            return ModelResponse(output="done")
+
+    registry = ComponentRegistry()
+    registry.register("provider", "capturing-rerank", lambda config, context: Provider())
+    builder = RuntimeBuilder(registry, base_dir=tmp_path)
+    path = tmp_path / "runs.sqlite"
+
+    def selected(kind):
+        return RuntimeProfile(
+            "rerank",
+            "1",
+            {"default": {"adapter": "capturing-rerank"}},
+            {
+                "knowledge": {
+                    "adapter": "sqlite-hybrid",
+                    "config": {
+                        "namespace": "manuals",
+                        "chunk_size": 14,
+                        "overlap": 0,
+                        "limit": 2,
+                        "reranker": kind,
+                    },
+                }
+            },
+        )
+
+    initial = selected("document-diversity")
+    default = selected("preserve-order")
+    agent = AgentSpec("answer", "Use the manuals as evidence.")
+    question = "pump pressure"
+
+    async def run():
+        async with await builder.abuild(initial, path) as runtime:
+            hybrid = runtime.knowledge.retriever
+            for doc in (
+                Document("a", "pump pressure!pump pressure!"),
+                Document("b", "pump cutout!"),
+            ):
+                hybrid.store.put(runtime.scope, "manuals", doc, expected_version=0)
+                await hybrid.retrievers["vector"].index_document(
+                    runtime.scope, "manuals", doc.document_id
+                )
+            receipt = runtime.submit(agent, question, command_id="ask")
+
+        async with await builder.abuild(default, path) as runtime:
+            refs = await runtime.knowledge.references(runtime.scope, question)
+            assert [ref["value"]["document_id"] for ref in refs] == ["a", "a"]
+            with pytest.raises(DefinitionMismatch):
+                await runtime.drive(receipt.run_id)
+            assert runtime.status(receipt.run_id).state == "queued"
+            assert requests == []
+
+        async with await builder.abuild(initial, path) as runtime:
+            assert runtime.submit(agent, question, command_id="ask") == receipt
+            snapshot = await runtime.drive(receipt.run_id)
+            assert snapshot.state == "succeeded"
+            run = runtime.store.run(receipt.run_id)
+            assert (
+                run["manifest"]["knowledge"]["retriever"]["reranker"]["kind"]
+                == "document-diversity"
+            )
+            model = next(action for action in run["actions"] if action["kind"] == "model")
+            visible = _offered_references(model, runtime.scope)
+            assert [ref["value"]["document_id"] for ref in visible] == ["a", "b"]
+            assert visible[1]["_offered_text"] == "pump cutout!"
+            assert requests == [model["request"]["messages"]]
+
+        async with await builder.abuild(initial, path) as runtime:
+            assert await runtime.drive(receipt.run_id) == snapshot
+            assert runtime.submit(agent, question, command_id="ask") == receipt
+            assert len(requests) == 1
+
+    asyncio.run(run())
 
 
 @pytest.mark.parametrize(

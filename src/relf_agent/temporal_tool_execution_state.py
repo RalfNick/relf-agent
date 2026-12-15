@@ -10,6 +10,15 @@ ADMISSION_UPDATE = "admit_tool_dispatch"
 END_UPDATE = "tool_execution_ended"
 
 
+def requires_native_recovery(tool):
+    config = tool.get("config", {})
+    return (
+        isinstance(config, dict)
+        and config.get("profile") == "claude-snapshot-temporal-v1"
+        and "recovery" in config
+    )
+
+
 def prepare(state, action, request):
     if not enabled(state.manifest):
         return request
@@ -86,7 +95,10 @@ def admit(state, payload):
     allowed = (
         not value["execution_stopped"]
         and state.state not in {"succeeded", "failed", "cancelled"}
-        and state.active_action == action["id"]
+        and (
+            state.active_action == action["id"]
+            or action["id"] in getattr(state, "active_read_tools", ())
+        )
         and action["status"] == "executing"
     )
     value.update(invocation_id=invocation, grant_allowed=allowed)

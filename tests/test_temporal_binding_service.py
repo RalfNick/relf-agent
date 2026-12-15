@@ -108,7 +108,8 @@ def test_member_context_and_artifact_evidence_survive_actual_worker_restart(tmp_
                     r for r in after if r["intent"]["reference"]["artifact_id"] in original_ids
                 ] == before
             await replay_temporal_history(
-                await client.get_workflow_handle(handle.run_id).fetch_history()
+                await client.get_workflow_handle(handle.run_id).fetch_history(),
+                namespace=client.namespace,
             )
         finally:
             for process in processes:

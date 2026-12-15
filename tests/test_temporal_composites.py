@@ -95,6 +95,26 @@ def test_child_cap_is_settled_only_after_terminal_and_quiescent():
     assert parent.budget["reserved"] == 0 and parent.budget["spent"] == 1
 
 
+def test_repeated_team_visits_keep_latest_settled_result_and_enforce_cap():
+    from relf_agent import ChildCall, TeamSelection
+
+    parent = state(TeamSpec("team", {"a": AgentSpec("a", "Answer")}, max_steps=2))
+    parent.accept_selection(TeamSelection([ChildCall("one", "a", "first")]).to_dict())
+    first = parent.next_calls()[0]
+    parent.mark_started(first["run_id"])
+    parent.observe(first["run_id"], observation(parent, first, result="first"))
+    parent.accept_selection(TeamSelection([ChildCall("two", "a", "second")]).to_dict())
+    second = parent.next_calls()[0]
+    parent.mark_started(second["run_id"])
+    parent.observe(second["run_id"], observation(parent, second, result="second"))
+    parent.observe(first["run_id"], observation(parent, first, revision=2, result="stale"))
+    assert parent.results == {"a": "second"}
+    assert parent.budget["reserved"] == parent.budget["unknown"] == 0
+    with pytest.raises(ValidationError, match="step limit"):
+        parent.accept_selection(TeamSelection([ChildCall("three", "a", "third")]).to_dict())
+    assert len(parent.children) == 2 and parent.queue == []
+
+
 def test_changed_same_revision_observation_cannot_settle_or_mutate():
     parent = state()
     parent.accept_selection(
@@ -105,6 +125,34 @@ def test_changed_same_revision_observation_cannot_settle_or_mutate():
     with pytest.raises(ValidationError):
         parent.observe(call["run_id"], observation(parent, call, quiet=True))
     assert parent.budget["reserved"] == 8 and not parent.quiescent
+
+
+def test_child_observation_copies_only_retained_evidence(monkeypatch):
+    from relf_agent import temporal_parent_state
+
+    parent = state()
+    parent.accept_selection(
+        {"calls": [{"id": "one", "member": "a", "input": "x"}], "done": False, "result": None}
+    )
+    call = parent.next_calls()[0]
+    proof = observation(parent, call, result={"values": ["original"]})
+    original = temporal_parent_state.detached
+    full_copies = []
+
+    def detach(value):
+        if value is proof:
+            full_copies.append(value)
+        return original(value)
+
+    monkeypatch.setattr(temporal_parent_state, "detached", detach)
+    parent.observe(call["run_id"], proof)
+    proof["snapshot"]["result"]["values"].append("mutation")
+    proof["workflow"]["remote_stop_confirmed"] = False
+
+    accepted = parent.children[0]
+    assert accepted["snapshot"]["result"] == {"values": ["original"]}
+    assert accepted["observed_flow"]["remote_stop_confirmed"] is True
+    assert not full_copies
 
 
 def test_invalid_child_output_does_not_release_escrow_or_mutate_evidence():

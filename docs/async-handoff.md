@@ -49,6 +49,12 @@ already closed Engine. This observation fix is a8 maintenance source behavior; t
 original a8 archives remain unchanged. Drive errors expose bounded typed codes through
 `service.errors`. Custom construction failure leaves ownership with the caller.
 
+With `task_push=...` and `manage_task_push=True`, ASGI startup starts the optional
+Webhook dispatcher. Shutdown stops new delivery attempts and joins the current one
+before closing the dispatcher. A transport cleanup failure keeps the delivery
+store owned until cleanup is retried. With the default `manage_task_push=False`,
+the caller owns the dispatcher. [Managed Webhook setup](http-events.md#由本机-a2a-服务管理投递)
+
 This default has one HTTP worker and one local coordinator. Authentication maps one
 owner credential to trusted Scope. Enterprise identity, ACL, quotas, deployment
 failover and service administration require additional components.

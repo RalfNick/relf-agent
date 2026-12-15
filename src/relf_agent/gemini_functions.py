@@ -3,8 +3,9 @@
 import copy
 import re
 
-from .model_native import GeminiProvider, _gemini_usage
+from .model_native import GeminiProvider, _gemini_usage, _gemini_user_parts
 from .model_protocol import ModelCapabilities, json_object, response
+from .structured_output import validate_structured_response
 from .types import ToolCall, canonical, digest
 
 PROTOCOL = "gemini-content-v1"
@@ -217,7 +218,7 @@ def _messages(messages, identity):
             system.append(content)
             continue
         if role != "assistant":
-            native.append({"role": "user", "parts": [{"text": content}]})
+            native.append({"role": "user", "parts": _gemini_user_parts(content)})
             continue
         calls = _history_calls(message.get("tool_calls", []))
         if "model_continuation" in message:
@@ -243,7 +244,7 @@ def _messages(messages, identity):
 class GeminiFunctionProvider(GeminiProvider):
     """Gemini text/functions with explicit native continuation evidence."""
 
-    supported = ModelCapabilities()
+    supported = ModelCapabilities(images=True)
 
     @property
     def identity(self):
@@ -257,16 +258,9 @@ class GeminiFunctionProvider(GeminiProvider):
 
     def _body(self, messages, tools, config):
         system, native = _messages(messages, {"protocol": PROTOCOL, "owner_digest": digest(config)})
-        names = {
-            "temperature": "temperature",
-            "top_p": "topP",
-            "stop": "stopSequences",
-            "seed": "seed",
-        }
-        options = {names[key]: value for key, value in config.get("generation", {}).items()}
         body = {
             "contents": native,
-            "generationConfig": {"maxOutputTokens": config["max_output_tokens"], **options},
+            "generationConfig": self._generation_config(config),
         }
         declarations = _declarations(tools)
         if declarations:
@@ -279,7 +273,9 @@ class GeminiFunctionProvider(GeminiProvider):
         from .model_continuation import ContinuedModelResponse, ModelContinuation
 
         output, calls = _content(content)
-        completed = response(output, calls, usage)
+        completed = validate_structured_response(
+            response(output, calls, usage), self._output_schema
+        )
         continuation = ModelContinuation(
             protocol=PROTOCOL,
             owner_digest=digest(self.identity),

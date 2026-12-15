@@ -20,6 +20,23 @@ STAGING_PREFIXES = {
     "0.1.0a6": "relf-alpha6-private-stage-",
     "0.1.0a7": "relf-alpha7-private-stage-",
     "0.1.0a8": "relf-alpha8-private-stage-",
+    "0.1.0a9": "relf-alpha9-private-stage-",
+    "0.1.0a10": "relf-alpha10-private-stage-",
+    "0.1.0a11": "relf-alpha11-private-stage-",
+    "0.1.0a12": "relf-alpha12-private-stage-",
+    "0.1.0a13": "relf-alpha13-private-stage-",
+    "0.1.0a14": "relf-alpha14-private-stage-",
+    "0.1.0a15": "relf-alpha15-private-stage-",
+    "0.1.0a16": "relf-alpha16-private-stage-",
+    "0.1.0a17": "relf-alpha17-private-stage-",
+    "0.1.0a18": "relf-alpha18-private-stage-",
+    "0.1.0a19": "relf-alpha19-private-stage-",
+    "0.1.0a20": "relf-alpha20-private-stage-",
+    "0.1.0a21": "relf-alpha21-private-stage-",
+    "0.1.0a8+unified.20261201.1": "relf-unified-private-stage-",
+    "0.1.0a8+alignment.20261204.91": "relf-alignment-20261204-91-private-stage-",
+    "0.1.0a8+alignment.20261204.92": "relf-alignment-20261204-92-private-stage-",
+    "0.1.0a8+alignment.20261204.93": "relf-alignment-20261204-93-private-stage-",
 }
 
 
@@ -44,7 +61,29 @@ def stage(release_id, output, spec, fetch_json, fetch_blob):
             prefix is None
             or (spec.get("version") == "0.1.0a5" and spec.get("distribution_name") != "relf-agent")
             or (
-                spec.get("version") in {"0.1.0a6", "0.1.0a7", "0.1.0a8"}
+                spec.get("version")
+                in {
+                    "0.1.0a6",
+                    "0.1.0a7",
+                    "0.1.0a8",
+                    "0.1.0a9",
+                    "0.1.0a10",
+                    "0.1.0a11",
+                    "0.1.0a12",
+                    "0.1.0a13",
+                    "0.1.0a14",
+                    "0.1.0a15",
+                    "0.1.0a16",
+                    "0.1.0a17",
+                    "0.1.0a18",
+                    "0.1.0a19",
+                    "0.1.0a20",
+                    "0.1.0a21",
+                    "0.1.0a8+unified.20261201.1",
+                    "0.1.0a8+alignment.20261204.91",
+                    "0.1.0a8+alignment.20261204.92",
+                    "0.1.0a8+alignment.20261204.93",
+                }
                 and any(
                     spec.get(key) != value
                     for key, value in {

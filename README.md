@@ -1,140 +1,87 @@
 # Relf-Agent
 
-当前源码已包含事件／展示流、安装后连续教程、组件替换和 Local 无模型 Tool 图。推荐安装包、精确来源、哈希、支持矩阵及验收状态集中在[当前交付入口](https://github.com/RalfNick/relf-agent/blob/main/docs/current-delivery.md)；原 Alpha 与历史私有包保持原资格。
+中文 · [English](https://github.com/RalfNick/relf-agent/blob/main/README.en.md)
 
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](https://github.com/RalfNick/relf-agent/blob/main/LICENSE)
+Relf-Agent（Reliable and Extensible Lifecycle Framework for Intelligent Agents）是一个面向工具调用、人工审批和可恢复执行的 Python 智能体框架。你可以从一个本地 Agent 开始，逐步加入多轮会话、知识检索、Workflow 和多智能体协作。
 
-**灵活构建智能体，可靠运行智能应用。**
+当工单、审批或文件变更需要跨进程继续时，可以用原任务 ID 查看状态和待办，再推进原任务。模型、工具、存储和执行后端都通过 SDK 接口配置。
 
-**Reliable and Extensible Lifecycle Framework for Intelligent Agents** — 可靠、可扩展的智能体全生命周期框架。
-
-Relf-Agent 把模型决策、工具调用、人工审批和业务结果保存为明确的执行步骤，让 Agent 任务在进程重启后继续。模型、工具、上下文、记忆和检索组件可以独立替换，从本地 SQLite 的单 Agent 逐步组合到 Workflow、Plan／Team 与 Temporal 执行。
-
-原项目名为 Ralf-Agent，仓库现为 [RalfNick/relf-agent](https://github.com/RalfNick/relf-agent)。从 `0.1.0a6` 起发行名、Python 导入与命令统一为 `relf-agent`、`relf_agent`、`relf`；a5已改发行名，但仍使用旧导入和旧命令。历史 a2／a3／a4 使用 `ralf-agent`，原制品及恢复标识保持不变。详见[名称与兼容边界](https://github.com/RalfNick/relf-agent/blob/main/docs/project-naming.md)。
-
-[官网](https://relfagent.com/) · [快速开始](#快速开始) · [文档目录](https://github.com/RalfNick/relf-agent/blob/main/docs/README.md) · [示例](https://github.com/RalfNick/relf-agent/blob/main/examples/README.md) · [贡献指南](https://github.com/RalfNick/relf-agent/blob/main/CONTRIBUTING.md) · [更新记录](https://github.com/RalfNick/relf-agent/blob/main/CHANGELOG.md)
-
-> 源码基版本仍为 `0.1.0a8`，已包含此后的维护能力与 Runtime 秒数校验修复；它不是原 a8 归档的能力说明。安装请使用[当前交付入口](https://github.com/RalfNick/relf-agent/blob/main/docs/current-delivery.md)指定的唯一私有候选。发行名 `relf-agent`、导入 `relf_agent`、CLI `relf` 保持，本地基础应用无需模型密钥、Redis、Temporal 或 Docker。
-
-> 默认分支为 `main`。源码 `e94c57c` 已于 2026-11-01 使用 RalfNick 合入并推送，核对所选提交 CI 运行数为 0；安装包仍按精确私有制品交付，未创建新 Release。当前 Callable／审批预览维护仅本地提交，不推送、触发远端 CI、部署或公开发布。历史公开 a2、原 a8 与官网固定教程按各自记录保留，安装方式见[安装指南](https://github.com/RalfNick/relf-agent/blob/main/docs/installation.md)。
-
-## 为什么使用 Relf-Agent
-
-- **审批后再执行：** 写工具声明效果类别和审批要求，批准绑定到具体操作与参数。
-- **保留任务进度：** 已保存的模型响应、工具回执和命令身份用于恢复原 Run，避免从头重跑整个任务。
-- **处理未知效果：** 写操作结果不明时暂停核验，保留原 Action 和业务证据。
-- **按需组合组件：** Python 工具、模型 Provider、Session、Facts、知识库与上下文都有显式替换入口。
-- **从单 Agent 到编排：** 顺序工作流、静态图、有界并行、动态规划和团队复用执行协议。
+[官网](https://relfagent.com/zh/) · [PyPI](https://pypi.org/project/relf-agent/) · [文档](https://relfagent.com/zh/docs/overview/) · [示例](https://github.com/RalfNick/relf-agent/blob/main/examples/README.md)
 
 ## 快速开始
 
-需要 Python 3.11+；本轮候选的实际验收环境见[当前交付入口](https://github.com/RalfNick/relf-agent/blob/main/docs/current-delivery.md)。先按该页的精确文件安装命令创建独立环境，再运行：
+使用 Python 3.11–3.13。以下命令以 Python 3.12 为例。离线工单示例只需要本地 SQLite，无需模型密钥或外部服务。
 
 ```bash
-relf --version
-relf --db .ralf/demo.sqlite --format text demo --ticket INC-001
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install relf-agent==0.1.0a21
+relf --db demo.sqlite --format text demo --ticket INC-001
 ```
 
-框架源码开发者可在当前工作区使用 `python -m pip install -e .`，但其基版本号不能替代私有 wheel 的精确版本与验收资格。
+示例会生成一个操作提案，并停在 `waiting_approval`。检查输出中的工具、参数和操作摘要，执行输出给出的批准命令，再执行恢复命令。任务继续使用同一个 Run ID，完成后显示 `succeeded`。
 
-Demo 使用离线脚本 Provider 和本地测试业务，停在 `waiting_approval`。检查输出中的工具与参数，执行输出给出的批准命令，再执行恢复命令；完成后状态为 `succeeded`。可随时查看原任务：
+运行 `relf init my-agent` 可生成一个独立、可编辑的应用。按[上手教程](https://relfagent.com/zh/docs/app-tutorial/)逐步加入会话、RAG、长期事实和 Workflow。
 
-```bash
-relf --db .ralf/demo.sqlite --format text inspect RUN_ID
-relf --db .ralf/demo.sqlite --format text resume RUN_ID
-relf --db .ralf/demo.sqlite status RUN_ID
-```
+SDK 从正式 PyPI 安装。配套资料助手通过 GitHub Release 提供。[安装指南](https://github.com/RalfNick/relf-agent/blob/main/docs/installation.md) · [快速开始](https://github.com/RalfNick/relf-agent/blob/main/docs/getting-started.md) · [当前交付](https://github.com/RalfNick/relf-agent/blob/main/docs/current-delivery.md)
 
-将 `RUN_ID` 替换为实际值。`--db`、`--factory`、`--format` 是全局参数，放在子命令前；默认输出 JSON。审批回执表示决定已保存，任务结果通过 `resume`／`status` 获取。
+## 用 Python 构建自己的 Agent
 
-创建可编辑的独立工程：
-
-```bash
-relf --format text init ../my-agent
-cd ../my-agent
-python -m agent_app --ticket INC-001
-relf --factory agent_app.runtime:create_engine --format text inspect RUN_ID
-```
-
-生成的 `agent_app/runtime.py` 包含 Provider、Python 工具、业务回执和恢复工厂。检查操作后按 `inspect` 输出审批与恢复；自定义工程使用自己的原工厂。完整步骤见[首用教程](https://github.com/RalfNick/relf-agent/blob/main/docs/getting-started.md)，wheel 与可选依赖见[安装指南](https://github.com/RalfNick/relf-agent/blob/main/docs/installation.md)。
-
-## 编写自己的 Agent
-
-下面的例子使用真实模型和一个只读 Python 工具。先通过环境变量设置 `OPENAI_API_KEY` 与 `RALF_MODEL`，然后保存为 `my_agent.py` 并运行 `python my_agent.py`。调用会产生对应供应商用量。
+下面的 Agent 用 OpenAI Chat Completions 和一个只读 Python 工具查询演示工单。设置 `OPENAI_API_KEY` 和 `RELF_MODEL`，其中模型名应为你的账号可用且支持函数调用的型号。保存为 `ticket_agent.py` 后运行 `python ticket_agent.py`。
 
 ```python
 import asyncio
 import os
 
-from relf_agent import (
-    AgentSpec,
-    LocalEngine,
-    OpenAIChatProvider,
-    SQLiteStore,
-    ToolRegistry,
-)
+from relf_agent import Agent, OpenAIChatProvider, ToolRegistry
 
 tools = ToolRegistry()
 
 
-@tools.tool(effect="read_only", description="Read a test ticket")
-def lookup(ticket: str):
-    return {"ticket": ticket, "status": "open"}
+@tools.tool(effect="read_only", description="Look up a ticket's status")
+def get_ticket(ticket_id: str) -> dict[str, str]:
+    return {"ticket_id": ticket_id, "status": "open"}
 
 
-provider = OpenAIChatProvider(model=os.environ["RALF_MODEL"])
-spec = AgentSpec("assistant", "Read the ticket and summarize its status.", ("lookup",))
-
-
-async def main():
-    with LocalEngine(
-        SQLiteStore(".ralf/my-agent.sqlite"), providers={"default": provider}, tools=tools
-    ) as engine:
-        run = engine.submit(spec, "Check INC-001", command_id="request-001", budget=16)
-        print(await engine.drive(run.run_id))
+async def main() -> None:
+    async with Agent(
+        name="ticket_assistant",
+        instructions="Use get_ticket to look up the ticket before answering.",
+        model=OpenAIChatProvider(model=os.environ["RELF_MODEL"]),
+        tools=tools,
+        db_path="tickets.sqlite",
+    ) as agent:
+        result = await agent.run("Check INC-001", command_id="check-inc-001")
+        print(result.snapshot.state, result.snapshot.result)
 
 
 asyncio.run(main())
 ```
 
-函数类型注解生成输入 Schema。写工具还需声明效果类别、审批及幂等／核验方式，详见[模型与工具 SDK](https://github.com/RalfNick/relf-agent/blob/main/docs/sdk-model-tools.md)。相同 `command_id` 与相同请求找回原回执；请求内容变化时为新任务使用新 ID。模型协议与配置见[模型接入指南](https://github.com/RalfNick/relf-agent/blob/main/docs/model-adapters.md)。
+工具的类型注解用于生成参数 Schema，`effect="read_only"` 声明该操作只读。`command_id` 标识本次请求，以同一个 ID 和相同请求重提会找回原回执。
 
-## 按任务选择入口
+## 可以构建什么
 
-| 你想做什么 | 从这里开始 |
+| 场景 | 可以组合的能力 |
 | --- | --- |
-| 理解 Run、Action、Session 和恢复 | [核心概念](https://github.com/RalfNick/relf-agent/blob/main/docs/concepts.md)、[恢复指南](https://github.com/RalfNick/relf-agent/blob/main/docs/recovery-guide.md) |
-| 在同一应用中逐步加入能力 | [连续工单教程](https://github.com/RalfNick/relf-agent/blob/main/docs/support-journey.md) |
-| 接入模型与自己的工具 | [SDK 指南](https://github.com/RalfNick/relf-agent/blob/main/docs/sdk-model-tools.md)、[模型适配](https://github.com/RalfNick/relf-agent/blob/main/docs/model-adapters.md)、[MCP 工具](https://github.com/RalfNick/relf-agent/blob/main/docs/managed-tools.md) |
-| 配置多轮会话、记忆与知识问答 | [Session](https://github.com/RalfNick/relf-agent/blob/main/docs/session-api.md)、[记忆与 RAG](https://github.com/RalfNick/relf-agent/blob/main/docs/recall-and-rag.md)、[推荐 Harness](https://github.com/RalfNick/relf-agent/blob/main/docs/recommended-harness.md) |
-| 组合工作流与多个 Agent | [静态图](https://github.com/RalfNick/relf-agent/blob/main/docs/static-workflows.md)、[并行工作流](https://github.com/RalfNick/relf-agent/blob/main/docs/parallel-workflows.md)、[Plan／Team](https://github.com/RalfNick/relf-agent/blob/main/docs/orchestration.md) |
-| 用 JSON／TOML 配置与替换组件 | [运行装配](https://github.com/RalfNick/relf-agent/blob/main/docs/runtime-assembly.md)、[扩展指南](https://github.com/RalfNick/relf-agent/blob/main/docs/extending.md) |
-| 使用 Workspace、Skills 或沙箱 | [Workspace](https://github.com/RalfNick/relf-agent/blob/main/docs/workspace.md)、[Skills](https://github.com/RalfNick/relf-agent/blob/main/docs/skills.md)、[Sandbox](https://github.com/RalfNick/relf-agent/blob/main/docs/sandbox.md) |
-| 接入 Temporal、服务或 Coding 执行 | [完整文档目录](https://github.com/RalfNick/relf-agent/blob/main/docs/README.md#部署服务与-coding)及各指南的支持边界 |
-| 查 SDK、CLI 与支持范围 | [API 参考](https://github.com/RalfNick/relf-agent/blob/main/docs/api-reference.md)、[实现清单](https://github.com/RalfNick/relf-agent/blob/main/docs/implementation-status.md) |
+| **工单处理与内部运维** | 查询状态、拟定处理方案、审批后调用业务 API，并在进程重启后继续。[审批与恢复](https://relfagent.com/zh/docs/recovery/) |
+| **内部资料助手** | 摄取资料、检索相关段落并返回来源引用，用 Session 保留后续问答的上下文。[会话、记忆与 RAG](https://relfagent.com/zh/docs/sessions-memory/) |
+| **多步骤业务流程** | 用图表达固定步骤、依赖和分支，让不同 Agent 负责提取、核对和汇总。任务路径可变时，使用有边界的动态计划。[Workflow 与团队](https://relfagent.com/zh/docs/workflows/) |
 
-## 执行与恢复保证
+## 核心能力
 
-Local 使用持久执行记录，Temporal 使用原 History 作为各自执行权威。恢复继续使用原定义、配置身份和已采纳证据；已保存响应不重新询问模型，已保存工具观察用于推进结果。
+| 能力 | SDK 提供的入口 |
+| --- | --- |
+| **模型与输出** | OpenAI Chat Completions／Responses、Anthropic、Gemini、DeepSeek 适配器。按协议使用文本、结构化输出、函数调用和流式输出。[模型与工具](https://relfagent.com/zh/docs/models-tools/) |
+| **工具与授权** | 注册 Python 函数，接入 MCP、HTTP 和 CLI 工具。为写操作声明效果类别、审批要求和核验能力。[模型与工具](https://relfagent.com/zh/docs/models-tools/) |
+| **Workflow 与多智能体** | 顺序流程、静态图、有界并行、动态 DAG 和 Team，沿用 Agent 的工具、审批与恢复协议。[编排指南](https://relfagent.com/zh/docs/workflows/) |
+| **上下文、记忆与知识** | 持久会话、上下文压缩、长期事实、文档摄取和带来源的检索。会话和事实可接入 Redis 或 PostgreSQL，向量索引可接入 Qdrant。[数据与记忆](https://relfagent.com/zh/docs/sessions-memory/) |
+| **执行与观察** | Local 默认使用 SQLite。支持的工作负载可使用 Temporal。通过 Run 事件、游标和运行树观察流程及子任务。[部署与运维](https://relfagent.com/zh/docs/operations/) |
 
-工具声明 `read_only`、`idempotent_write`、`queryable_write` 或 `unqueryable_write`。未知写效果可能停在 `waiting_reconciliation`，需要核验后继续；框架不承诺外部系统 exactly-once。取消停止后续调度，不撤销已发出的业务操作。预算单位是整数 execution credits，不是金额或供应商 Token 硬限额。
+## 审批和恢复如何工作
 
-Python 工具与配置工厂属于可信宿主代码。沙箱与服务身份需要显式配置；安全及部署边界见[安全说明](https://github.com/RalfNick/relf-agent/blob/main/SECURITY.md)，排障见[恢复指南](https://github.com/RalfNick/relf-agent/blob/main/docs/recovery-guide.md)。
+1. **提出操作。** 模型提出工具和参数，执行引擎校验 Schema、授权和预算。
+2. **记录决定。** 需要批准时，框架保存具体 Action 和操作摘要。审批绑定到这次操作及其参数。
+3. **继续原任务。** 恢复时使用已持久化的决策和回执。写操作结果不明时，用原 Action 核验。外部写入的去重依赖下游的幂等键或核验接口。
 
-## 参与贡献
-
-欢迎提交问题复现、文档改进、示例和修复。开发环境、测试要求及 PR 说明见[贡献指南](https://github.com/RalfNick/relf-agent/blob/main/CONTRIBUTING.md)；文档分类与维护约定见[文档维护指南](https://github.com/RalfNick/relf-agent/blob/main/docs/documentation-guide.md)。
-
-[架构设计](https://github.com/RalfNick/relf-agent/blob/main/architecture/design.md) · [剩余能力与路线](https://github.com/RalfNick/relf-agent/blob/main/docs/remaining-work.md) · [发布流程](https://github.com/RalfNick/relf-agent/blob/main/docs/releasing.md) · [历史记录入口](https://github.com/RalfNick/relf-agent/blob/main/docs/project-history.md)
-
-## 开源协议
-
-Relf-Agent 采用 [Apache License 2.0](https://github.com/RalfNick/relf-agent/blob/main/LICENSE)，第三方归属信息见 [NOTICE](https://github.com/RalfNick/relf-agent/blob/main/NOTICE)。再分发与修改请遵循许可证要求；外部模型服务、模型权重和第三方依赖适用各自的许可或服务条款。贡献许可见 [CONTRIBUTING.md](https://github.com/RalfNick/relf-agent/blob/main/CONTRIBUTING.md#license)。
-
-## 历史公开 a2
-
-原a2继续保留旧导入`ralf_agent`和旧命令`ralf`，使用独立环境与其原教程，不运行上面的a6入口示例。原下载地址与SHA保持：
-
-```bash
-python -m pip install 'https://github.com/RalfNick/relf-agent/releases/download/v0.1.0a2/ralf_agent-0.1.0a2-py3-none-any.whl#sha256=dfac0e38b2a879d8eb0c23dd5889774a0d64860c9ffe1945f9ef945629f95a46'
-```
+[API 参考](https://relfagent.com/zh/docs/api-reference/) · [扩展指南](https://github.com/RalfNick/relf-agent/blob/main/docs/extending.md) · [贡献指南](https://github.com/RalfNick/relf-agent/blob/main/CONTRIBUTING.md) · [Apache-2.0](https://github.com/RalfNick/relf-agent/blob/main/LICENSE)

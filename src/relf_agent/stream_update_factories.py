@@ -3,7 +3,9 @@
 from .errors import ValidationError
 from .stream_updates import StreamUpdatePolicy
 
-FIELDS = frozenset({"max_deltas", "max_bytes", "max_payload_bytes", "publish_timeout"})
+FIELDS = frozenset(
+    {"max_deltas", "max_bytes", "max_payload_bytes", "publish_timeout", "include_tool_arguments"}
+)
 
 
 def _policy(config):

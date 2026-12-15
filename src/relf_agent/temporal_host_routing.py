@@ -2,6 +2,9 @@
 
 from .agent_run import RunRef
 from .errors import AuthorizationDenied, DefinitionMismatch, ValidationError
+from .temporal_absolute_deadlines import CHILD_WORKFLOW as DEADLINE_CHILD_WORKFLOW
+from .temporal_absolute_deadlines import PARENT_WORKFLOW as DEADLINE_PARENT_WORKFLOW
+from .temporal_absolute_deadlines import WORKFLOW as DEADLINE_WORKFLOW
 from .temporal_state import WORKFLOW_NAME
 from .types import digest
 
@@ -28,7 +31,17 @@ async def attach_run(host, ref):
         raise ValidationError("Host attachment requires an immutable RunRef")
     if (ref.workspace, ref.principal) != (host.scope.workspace, host.scope.principal):
         raise AuthorizationDenied("RunRef belongs to another trusted Scope")
-    assembly = await original_queue(host, ref.run_id, kinds={WORKFLOW_NAME, PARENT_WORKFLOW_NAME})
+    assembly = await original_queue(
+        host,
+        ref.run_id,
+        kinds={
+            WORKFLOW_NAME,
+            PARENT_WORKFLOW_NAME,
+            DEADLINE_WORKFLOW,
+            DEADLINE_PARENT_WORKFLOW,
+            DEADLINE_CHILD_WORKFLOW,
+        },
+    )
     runtime = host.runtime(assembly.profile.identity)
     attached = await runtime.aattach(ref)
     info = await attached.diagnostics()

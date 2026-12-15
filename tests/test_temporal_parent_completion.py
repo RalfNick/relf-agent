@@ -160,11 +160,11 @@ def evaluate(runtime, state):
     return action, request, response
 
 
-def review_dag(*, stage=False):
+def review_dag(*, stage=False, status="accept"):
     from relf_agent.dag_planning import DAGNode, DAGProposal
     from relf_agent.workflow import Literal
 
-    runtime, _, gate, provider = setup(kind="dynamic", stage=stage)
+    runtime, _, gate, provider = setup(kind="dynamic", stage=stage, status=status)
     definition = DynamicWorkflowSpec(
         "review",
         {"a": AgentSpec("a", "Answer"), "b": AgentSpec("b", "Answer")},
@@ -183,10 +183,25 @@ def review_dag(*, stage=False):
     first = DAGNode("one", "a", input=Literal({"q": 2}))
     state.accept_selection(DAGProposal([first]).to_dict())
     call = state.next_calls()[0]
+    state.mark_started(call["run_id"])
     observe(state, call, {"answer": 6})
     state.next_calls()
     state.accept_verification({"status": "succeeded", "result": {"answer": 6}})
     return runtime, state, first, call, gate, provider
+
+
+def test_managed_dag_replan_freezes_original_node_result_evidence():
+    from relf_agent.workflow_checkpoint import inspect_checkpoint, temporal_flow
+
+    runtime, state, _, call, _, _ = review_dag(status="replan")
+    evaluate(runtime, state)
+    assert state.stage == "plan" and state.dag is None
+    view = inspect_checkpoint(
+        state.run_id, state.state, state.revision, temporal_flow(state), state._plan_checkpoints, 0
+    )
+    assert view.source == "replan"
+    assert view.progress.nodes[0].owner_run_id == call["run_id"]
+    assert view.result_digests == {"one": digest({"answer": 6})}
 
 
 @pytest.mark.parametrize("managed", [False, True])

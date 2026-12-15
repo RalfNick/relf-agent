@@ -97,6 +97,7 @@ def main():
 import json
 import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 
 arguments = json.load(sys.stdin)
@@ -107,13 +108,13 @@ if len(sys.argv) > 2 and sys.argv[2] == "read":
         audit.write("read\\n")
     count = 0
     if path.exists():
-        with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True) as connection:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as connection:
             count = connection.execute("SELECT count(*) FROM effects").fetchone()[0]
     print(json.dumps({"value": arguments["value"], "applied_count": count}), flush=True)
     sys.exit(0)
 with (path.parent / "call-audit").open("a") as audit:
     audit.write("call\\n")
-with sqlite3.connect(path) as connection:
+with closing(sqlite3.connect(path)) as connection, connection:
     connection.execute("CREATE TABLE IF NOT EXISTS effects (effect_key TEXT PRIMARY KEY, result TEXT NOT NULL)")
     connection.execute("BEGIN IMMEDIATE")
     row = connection.execute("SELECT result FROM effects WHERE effect_key=?", (arguments["effect_key"],)).fetchone()

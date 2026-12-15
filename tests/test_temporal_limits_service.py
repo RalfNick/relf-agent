@@ -112,7 +112,8 @@ def test_accepted_limits_survive_worker_kill_without_policy_reexecution(tmp_path
             assert len([r for r in rows if r["kind"] == "model"]) == count
             for run_id in {original.ref.run_id, node_id}:
                 await replay_temporal_history(
-                    await client.get_workflow_handle(run_id).fetch_history()
+                    await client.get_workflow_handle(run_id).fetch_history(),
+                    namespace=client.namespace,
                 )
         finally:
             await host.aclose()
@@ -202,7 +203,8 @@ def test_host_only_binding_and_custom_policy_reject_business_tool_dispatch(mode,
                 assert result.snapshot.error["code"] == "agent_limit_exceeded"
                 assert calls == ["model"]
                 await replay_temporal_history(
-                    await client.get_workflow_handle(agent_run.ref.run_id).fetch_history()
+                    await client.get_workflow_handle(agent_run.ref.run_id).fetch_history(),
+                    namespace=client.namespace,
                 )
         finally:
             await host.aclose()

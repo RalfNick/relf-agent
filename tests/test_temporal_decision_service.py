@@ -166,7 +166,9 @@ async def recover(tmp_path, kind, managed, window, *, delegate=False):
             == count
         )
         for run_id in {original.ref.run_id, node_id}:
-            await replay_temporal_history(await client.get_workflow_handle(run_id).fetch_history())
+            await replay_temporal_history(
+                await client.get_workflow_handle(run_id).fetch_history(), namespace=client.namespace
+            )
     finally:
         await host.aclose()
         for process in processes:

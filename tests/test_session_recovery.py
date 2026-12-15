@@ -7,7 +7,7 @@ import pytest
 
 import relf_agent as r
 
-from .helpers import ScriptedProvider
+from .helpers import ScriptedProvider, wait_for_completed_turn
 from .test_agent_runtime import engine
 from .test_agent_sessions import api
 
@@ -56,7 +56,8 @@ def test_approval_busy_rejection_is_durable_and_replayed_after_restart(tmp_path)
             assert rejection.value.receipt == busy
             original = runtime.attach(run_ref)
             await original.approve(action["action_id"], action["digest"], command_id="approve")
-            assert (await original.wait(wait_timeout=1)).snapshot.state == "succeeded"
+            await wait_for_completed_turn(session, original, wait_timeout=1)
+            # Replaying a rejected command stays busy even after the lane is idle.
             with pytest.raises(r.SessionBusy) as rejection:
                 await session.submit("next", command_id="busy")
             assert rejection.value.receipt == busy
@@ -181,18 +182,21 @@ def test_existing_legacy_approval_and_required_save_evidence_hold_lane(tmp_path)
             action = waiting.pending[0]
             restored = runtime.attach(runtime.reference(original.run_id))
             await restored.approve(action["action_id"], action["digest"], command_id="approve")
-            await restored.wait(wait_timeout=1)
+            recovered = await restored.wait(wait_timeout=1, terminal_only=True)
+            assert recovered.snapshot.state == "succeeded", recovered
             raw.providers["default"] = ScriptedProvider([r.ModelResponse(output="new")])
             turn = await session.submit("new", command_id="turn")
-            await turn.wait(wait_timeout=1)
-            # Required save confirmation is authority evidence, not terminal-state guessing.
-            raw.store.conn.execute(
-                "UPDATE memory_session_index_state SET dirty=1 WHERE session='s'"
+            await wait_for_completed_turn(session, turn, wait_timeout=1)
+            address = session.ref.key.storage_key
+            dirty = raw.store.conn.execute(
+                "UPDATE memory_session_index_state SET dirty=1 WHERE session=?", (address,)
             )
-            with pytest.raises(r.SessionBusy):
+            assert dirty.rowcount == 1
+            with pytest.raises(r.SessionBusy) as unconfirmed:
                 await session.submit("next", command_id="unconfirmed")
+            assert unconfirmed.value.run_ref == turn.ref
             raw.store.conn.execute(
-                "UPDATE memory_session_index_state SET dirty=0 WHERE session='s'"
+                "UPDATE memory_session_index_state SET dirty=0 WHERE session=?", (address,)
             )
             assert not (await session.status()).busy
 

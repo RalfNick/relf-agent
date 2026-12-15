@@ -2,9 +2,9 @@
 
 from .bounded_loop import BoundedLoopPolicy
 from .errors import ValidationError
-from .workflow import BranchCondition, decode_binding
+from .workflow import _decode_condition, decode_binding
 
-FIELDS = frozenset({"worker", "until", "max_iterations", "version"})
+FIELDS = frozenset({"worker", "until", "max_iterations", "version", "initial", "carry"})
 
 
 def _options(config):
@@ -13,17 +13,10 @@ def _options(config):
     options = dict(config)
     condition = options.get("until")
     if condition is not None:
-        if (
-            type(condition) is not dict
-            or set(condition) - {"value", "equals", "negate"}
-            or not {"value", "equals"}.issubset(condition)
-        ):
-            raise ValidationError("Bounded loop until requires an explicit condition")
-        options["until"] = BranchCondition(
-            decode_binding(condition["value"]),
-            condition["equals"],
-            condition.get("negate", False),
-        )
+        options["until"] = _decode_condition(condition)
+    for name in ("initial", "carry"):
+        if options.get(name) is not None:
+            options[name] = decode_binding(options[name])
     return options
 
 

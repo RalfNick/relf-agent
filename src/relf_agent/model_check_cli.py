@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import json
 
+from .anthropic_thinking import AnthropicThinkingProvider
 from .deepseek_thinking import DeepSeekThinkingProvider
 from .errors import RalfError
 from .gemini_functions import GeminiFunctionProvider
@@ -57,6 +58,7 @@ def main(argv=None):
         "deepseek-chat": (DeepSeekChatProvider, "DEEPSEEK_API_KEY"),
         "deepseek-thinking": (DeepSeekThinkingProvider, "DEEPSEEK_API_KEY"),
         "anthropic-messages": (AnthropicProvider, "ANTHROPIC_API_KEY"),
+        "anthropic-thinking": (AnthropicThinkingProvider, "ANTHROPIC_API_KEY"),
         "gemini-content": (GeminiProvider, "GEMINI_API_KEY"),
         "gemini-functions": (GeminiFunctionProvider, "GEMINI_API_KEY"),
     }
@@ -102,7 +104,12 @@ def main(argv=None):
                 evidence_dir=args.evidence_dir,
                 offline=args.offline,
                 model_continuation=args.adapter
-                in {"gemini-functions", "deepseek-thinking", "openai-responses-reasoning"},
+                in {
+                    "gemini-functions",
+                    "deepseek-thinking",
+                    "openai-responses-reasoning",
+                    "anthropic-thinking",
+                },
             )
         )
     except RalfError as exc:

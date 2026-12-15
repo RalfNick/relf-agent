@@ -96,14 +96,14 @@ export const featuredGuideSlugs: GuideSlug[] = [
 export const guideDescriptions: Record<Locale, Record<GuideSlug, string>> = {
   zh: {
     overview: "按业务目标选择能力，了解默认起点与可选组件。",
-    installation: "源码安装、Python 环境与可选依赖。",
+    installation: "从 PyPI 安装 SDK，或从 GitHub Release 安装资料助手。",
     quickstart: "从安装到审批恢复，完成第一个离线任务。",
     "app-tutorial": "围绕一个工单，逐步加入模型、会话、知识、记忆与编排。",
     concepts: "理解 Run、Action、Session 与执行权威。",
     "models-tools": "选择模型协议，注册自己的 Python 工具。",
     "sessions-memory": "组织多轮对话、长期事实与可追溯的知识检索。",
     "user-input": "持久保存问题，回复原任务，并在重启后继续。",
-    workflows: "组合静态图、有界并行、Plan 与 Team。",
+    workflows: "组合静态图和团队，分发列表任务或按结果有限迭代。",
     integrations: "连接 MCP、HTTP、CLI、Workspace 与 Skills。",
     operations: "选择执行后端，管理版本、额度与资源生命周期。",
     recovery: "处理审批、重启、未知效果与常见故障。",
@@ -114,7 +114,7 @@ export const guideDescriptions: Record<Locale, Record<GuideSlug, string>> = {
     overview:
       "Choose capabilities by task, with clear defaults and optional components.",
     installation:
-      "Source installation, Python setup and optional dependencies.",
+      "Install the SDK from PyPI or the document assistant from GitHub Releases.",
     quickstart:
       "Complete an offline task from installation through approval and recovery.",
     "app-tutorial": "Add models, conversations, knowledge, facts and workflows to one ticket app.",
@@ -123,7 +123,7 @@ export const guideDescriptions: Record<Locale, Record<GuideSlug, string>> = {
     "sessions-memory":
       "Organize conversations, lasting facts and traceable knowledge retrieval.",
     "user-input": "Persist questions, reply to the original task and continue after restart.",
-    workflows: "Compose static graphs, bounded parallelism, plans and teams.",
+    workflows: "Compose graphs and teams, fan out batches, or iterate within a limit.",
     integrations: "Connect MCP, HTTP, CLI, workspaces and skills.",
     operations:
       "Choose a backend. Manage versions, limits and resource ownership.",

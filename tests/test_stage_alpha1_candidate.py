@@ -166,3 +166,86 @@ def test_alpha4_staging_isolated_from_alpha3(staging, inputs, tmp_path, tag):
         receipt = staging.stage(17, output, spec, lambda _: release, blobs.__getitem__)
         assert receipt["status"] == "verified_original_candidate"
         assert {p.name for p in (output / "candidate").iterdir()} == set(spec["artifacts"])
+
+
+@pytest.mark.parametrize("tag", ["relf-unified-private-stage-qa", "relf-alpha8-private-stage-qa"])
+def test_unified_staging_checks_candidate_namespace(staging, inputs, tmp_path, tag):
+    spec, release, blobs = inputs
+    spec.update(
+        version="0.1.0a8+unified.20261201.1",
+        distribution_name="relf-agent",
+        python_module="relf_agent",
+        cli_name="relf",
+    )
+    release["tag_name"] = tag
+    out = tmp_path / "unified"
+    if tag.startswith("relf-unified-private-stage-"):
+        result = staging.stage(17, out, spec, lambda _: release, blobs.__getitem__)
+        assert result["artifacts"] == spec["artifacts"]
+    else:
+        with pytest.raises(RuntimeError, match="private_staging_release_mismatch"):
+            staging.stage(17, out, spec, lambda _: release, blobs.__getitem__)
+        assert not (out / "candidate").exists()
+
+
+@pytest.mark.parametrize("sequence", ["91", "92", "93"])
+@pytest.mark.parametrize(
+    ("tag_template", "distribution_name", "allowed"),
+    [
+        ("relf-alignment-20261204-{sequence}-private-stage-qa", "relf-agent", True),
+        ("relf-unified-private-stage-qa", "relf-agent", False),
+        ("relf-alignment-20261204-{sequence}-private-stage-qa", "ralf-agent", False),
+        ("relf-alignment-20261204-{other}-private-stage-qa", "relf-agent", False),
+    ],
+)
+def test_alignment_candidate_requires_its_private_namespace(
+    staging, inputs, tmp_path, sequence, tag_template, distribution_name, allowed
+):
+    spec, release, blobs = inputs
+    spec.update(
+        version=f"0.1.0a8+alignment.20261204.{sequence}",
+        distribution_name=distribution_name,
+        python_module="relf_agent",
+        cli_name="relf",
+    )
+    release["tag_name"] = tag_template.format(
+        sequence=sequence, other="92" if sequence == "91" else "91"
+    )
+    out = tmp_path / f"alignment-{sequence}"
+    if allowed:
+        result = staging.stage(17, out, spec, lambda _: release, blobs.__getitem__)
+        assert result["artifacts"] == spec["artifacts"]
+    else:
+        with pytest.raises(RuntimeError, match="private_staging_release_mismatch"):
+            staging.stage(17, out, spec, lambda _: release, blobs.__getitem__)
+        assert not (out / "candidate").exists()
+
+
+@pytest.mark.parametrize("version", ["9", "10", "11", "12", "13", "14"])
+@pytest.mark.parametrize(
+    ("tag", "cli_name", "allowed"),
+    [
+        ("relf-alpha{version}-private-stage-qa", "relf", True),
+        ("relf-alpha{version}-private-stage-qa", "ralf", False),
+        ("relf-alignment-20261204-93-private-stage-qa", "relf", False),
+    ],
+)
+def test_public_alpha_uses_its_own_draft_and_entry_points(
+    staging, inputs, tmp_path, version, tag, cli_name, allowed
+):
+    spec, release, blobs = inputs
+    spec.update(
+        version=f"0.1.0a{version}",
+        distribution_name="relf-agent",
+        python_module="relf_agent",
+        cli_name=cli_name,
+    )
+    release["tag_name"] = tag.format(version=version)
+    out = tmp_path / f"a{version}"
+    if allowed:
+        receipt = staging.stage(17, out, spec, lambda _: release, blobs.__getitem__)
+        assert receipt["artifacts"] == spec["artifacts"]
+    else:
+        with pytest.raises(RuntimeError, match="private_staging_release_mismatch"):
+            staging.stage(17, out, spec, lambda _: release, blobs.__getitem__)
+        assert not (out / "candidate").exists()

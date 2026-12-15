@@ -33,6 +33,11 @@ HF_HUB_DISABLE_IMPLICIT_TOKEN=1 .venv/bin/hf download \
 
 应用核对内置文件大小与 SHA-256；加载使用 `local_files_only=True`、`trust_remote_code=False`、`token=False` 和 safetensors。模型输出固定为 384 维 float32、mean pooling、128 token 序列、归一化、无 query prefix、CPU；长文本会按该模型的 token 上限截断。identity 包含资产、配置和实际库版本，更换后需要重新索引。构造模型是显式本地工作，普通启动不后台建索引或启动服务。
 
+直接传入 `--model-directory` 就会使用内置清单核对全部资产。若同时传入
+`--asset-manifest`，该 JSON 的 `model`、`revision`、`assets` 和 `config`
+必须与 `relf_agent.semantic_rag_reference.ASSET_MANIFEST` 一致。只记录已下载文件
+的清单缺少运行配置，传入后会得到 `configuration_invalid`。
+
 先验证完整本地链路，生成使用明确的离线 fixture，Embedding 使用实际神经模型：
 
 ```sh
@@ -43,6 +48,19 @@ HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 .venv/bin/python -m relf_agent.semantic_
 ```
 
 离线生成使 `model_quality`／`semantic_quality` 保持 null；神经 Embedding 的配置仍明确标记为非 fixture、非 Hash baseline。一次相似句向量命中不代表通用语义质量。
+
+## 检查混合检索漏召回
+
+如果正确来源在向量分支排名靠前，却在合并后掉出上下文窗口，分别检查词法、向量和
+融合排名。等权 RRF 默认使用 `rank_constant=60`。减小该值会让各分支最靠前的
+结果权重更高，可在应用中通过 `HybridRetriever(..., fusion=RRFFusion(rank_constant=1))`
+试验。默认语义知识组合支持
+`recommended_profile("semantic-knowledge", embedding=embedding, fusion={"rank_constant": 1})`。
+权重可按 `lexical` 和 `vector` 分别指定。完整替换知识组件时，把融合设置直接放进
+该组件的 `config`，例如 TOML 的 `fusion = { rank_constant = 1 }`。应用上线不同
+融合配置时为新的 Profile 递增版本，已有任务使用原发布恢复。先用固定证据预算比较
+本项目召回率，再对未参与调参的实际语料验证。
+[第四版候选的诊断记录](../architecture/reviews/2026-12-03-integrated-alignment.md#第四版候选的本地语义检索)
 
 ## 配置真实生成与完整重复评测
 

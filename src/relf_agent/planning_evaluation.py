@@ -58,11 +58,18 @@ class EvaluationLimits:
             raise ValidationError("timeout_seconds must be at most one hour")
 
 
+def _expected_members(expectation):
+    if "source_member" in expectation:
+        yield expectation["source_member"]
+    for item in expectation.get("items", ()):
+        yield from _expected_members(item)
+
+
 def _validate_cases(document):
     try:
         canonical(document)
         Draft202012Validator(CASES_SCHEMA).validate(document)
-    except (SchemaValidationError, TypeError) as exc:
+    except (SchemaValidationError, TypeError, RecursionError) as exc:
         raise ValidationError("Planning cases do not match the frozen case schema") from exc
     cases = document["cases"]
     if len({case["id"] for case in cases}) != len(cases):
@@ -91,11 +98,9 @@ def _validate_cases(document):
             for condition in oracle["conditions"]:
                 mentioned.update([condition["member"], condition["source_member"]])
             for fields in oracle["arguments"].values():
-                mentioned.update(
-                    item["source_member"] for item in fields.values() if "source_member" in item
-                )
-            if "source_member" in oracle["output"]:
-                mentioned.add(oracle["output"]["source_member"])
+                for expectation in fields.values():
+                    mentioned.update(_expected_members(expectation))
+            mentioned.update(_expected_members(oracle["output"]))
             if not mentioned <= set(names) or not set(oracle["required_members"]) <= set(
                 oracle["allowed_members"]
             ):
@@ -123,6 +128,17 @@ def _source_matches(binding, expected, by_id):
     if "literal" in expected:
         return binding.get("kind") == "literal" and canonical(binding.get("value")) == canonical(
             expected["literal"]
+        )
+    if "items" in expected:
+        items = binding.get("items")
+        return (
+            binding.get("kind") == "array"
+            and isinstance(items, list)
+            and len(items) == len(expected["items"])
+            and all(
+                _source_matches(item, wanted, by_id)
+                for item, wanted in zip(items, expected["items"], strict=True)
+            )
         )
     if binding.get("kind") != "ref" or binding.get("path", []) != expected.get("path", []):
         return False
@@ -157,6 +173,8 @@ def _argument_schema(binding, schema):
         if binding.get("kind") == "literal":
             Draft202012Validator(schema).validate(binding.get("value"))
             return True
+        if binding.get("kind") == "array":
+            return _array_argument_schema(binding, schema)
         if binding.get("kind") == "object":
             fields = _fields(binding)
             known, value = _static_binding(binding)
@@ -188,8 +206,30 @@ def _argument_schema(binding, schema):
         return False
 
 
+def _array_argument_schema(binding, schema):
+    items = binding.get("items")
+    if not isinstance(items, list):
+        return False
+    known, value = _static_binding(binding)
+    if known:
+        Draft202012Validator(schema).validate(value)
+        return True
+    if not isinstance(schema, dict):
+        return schema is True
+    accepted = schema.get("type", "array")
+    if "array" not in (accepted if isinstance(accepted, list) else [accepted]):
+        return False
+    if not schema.get("minItems", 0) <= len(items) <= schema.get("maxItems", len(items)):
+        return False
+    prefix = schema.get("prefixItems", [])
+    return all(
+        _argument_schema(item, prefix[index] if index < len(prefix) else schema.get("items", {}))
+        for index, item in enumerate(items)
+    )
+
+
 def _static_binding(binding):
-    """Resolve only literal/object expressions; never invent referenced outputs."""
+    """Resolve constant expressions and leave referenced outputs unknown."""
     if not isinstance(binding, dict):
         return False, None
     if binding.get("kind") == "literal":
@@ -202,6 +242,14 @@ def _static_binding(binding):
                 return False, None
             value[name] = item
         return True, value
+    if binding.get("kind") == "array" and isinstance(binding.get("items"), list):
+        values = []
+        for field in binding["items"]:
+            known, item = _static_binding(field)
+            if not known:
+                return False, None
+            values.append(item)
+        return True, values
     return False, None
 
 
@@ -621,6 +669,7 @@ async def evaluate_planning(
     evidence_dir=None,
     offline=False,
     model_continuation=False,
+    array_bindings=False,
 ):
     """Evaluate a frozen selection using one managed ModelDAGPlanner child each.
 
@@ -635,6 +684,8 @@ async def evaluate_planning(
 
     if type(model_continuation) is not bool:
         raise ValidationError("Model continuation enablement must be boolean")
+    if type(array_bindings) is not bool:
+        raise ValidationError("Planning evaluation array_bindings requires a boolean")
     from .planning import PlanningRequest
     from .storage import SQLiteStore
     from .tools import ToolRegistry
@@ -696,7 +747,7 @@ async def evaluate_planning(
         report["reason"] = "provider_bounds_unverified"
         return report
     audited = _AuditedProvider(provider, limits)
-    planner = ModelDAGPlanner()
+    planner = ModelDAGPlanner(array_bindings=array_bindings)
     report["planner"] = {
         "identity_sha256": digest(planner.identity),
         "agent_name": planner.agent.name,

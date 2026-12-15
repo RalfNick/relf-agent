@@ -4,6 +4,7 @@ import json
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from dataclasses import asdict
 
 import pytest
@@ -247,6 +248,6 @@ def test_approval_restart_uses_original_provider_and_tool_version_once(tmp_path)
     done = cli("resume", waiting["run_id"])
     assert done["state"] == "succeeded" and done["result"]["label"] == "first"
     assert cli("resume", waiting["run_id"])["result"] == done["result"]
-    with sqlite3.connect(str(database) + ".effects.sqlite") as connection:
+    with closing(sqlite3.connect(str(database) + ".effects.sqlite")) as connection:
         effects = connection.execute("SELECT result FROM effects").fetchall()
     assert len(effects) == 1 and json.loads(effects[0][0])["label"] == "first"

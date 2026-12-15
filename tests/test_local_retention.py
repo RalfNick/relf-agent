@@ -15,6 +15,7 @@ from relf_agent import (
     ToolSpec,
 )
 from relf_agent.errors import AuthorizationDenied, IdempotencyConflict, ValidationError
+from relf_agent.run_listing import STATUS_TIMESTAMP_KEY
 
 from .helpers import ScriptedProvider
 
@@ -83,7 +84,8 @@ def test_compaction_preserves_original_receipts_effect_and_cold_recovery(tmp_pat
     assert receipt.outcome["removed_messages"] == len(before["messages"]) - 2 > 0
     assert receipt.outcome["removed_bytes"] > 2000
     assert after["messages"] == before["messages"][:2]
-    for key in set(before) - {"messages", "revision"}:
+    assert after[STATUS_TIMESTAMP_KEY] >= before[STATUS_TIMESTAMP_KEY]
+    for key in set(before) - {"messages", "revision", STATUS_TIMESTAMP_KEY}:
         assert after[key] == before[key]
     assert engine.events(handle.run_id)[: len(events)] == events
     assert engine.compact_messages(handle.run_id, command_id="compact") == receipt

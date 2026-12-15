@@ -116,6 +116,68 @@ def test_existing_open_replays_original_receipt_after_old_provider_is_unavailabl
     asyncio.run(run())
 
 
+def test_unresolvable_handoff_does_not_pin_new_session_or_block_legacy_replay(monkeypatch):
+    from relf_agent.errors import ValidationError
+    from relf_agent.temporal_session_state import validate_binding
+
+    from .test_team_handoffs import handoff_session_fixture
+
+    async def run():
+        execution, _, broken = handoff_session_fixture()
+        engine = Transport(execution.orchestration_release)
+        client = TemporalSessionClient(engine, "namespace-uuid")
+        with monkeypatch.context() as old:
+            old.setattr(
+                "relf_agent.temporal_session_client.validate_binding",
+                lambda binding, scope, **_: validate_binding(binding, scope),
+            )
+            legacy = await client.open(broken, "legacy", command_id="legacy")
+        assert await client.open(broken, "legacy", command_id="legacy") == legacy
+        starts = len(engine.started)
+        with pytest.raises(ValidationError, match="Handoff input Schema.*billing.*reference"):
+            await client.open(broken, "fresh", command_id="fresh")
+        assert len(engine.started) == starts and "fresh" not in engine.registered
+
+    asyncio.run(run())
+
+
+def test_rebind_validator_checks_only_new_eligible_handoff_binding():
+    from dataclasses import asdict
+
+    from temporalio.exceptions import ApplicationError
+
+    from relf_agent.temporal_session_workflow import TemporalSessionWorkflow
+    from relf_agent.types import submission_request
+
+    from .test_team_handoffs import handoff_session_fixture
+
+    execution, _, broken = handoff_session_fixture()
+    state, _ = session()
+    request = {
+        "scope": asdict(Scope()),
+        "kind": "rebind",
+        "command_id": "legacy-rebind",
+        "session_ref": state.ref.to_dict(),
+        "expected_binding_revision": 1,
+        "binding": {
+            **state.binding,
+            "request": submission_request(broken, None),
+            "manifest": execution.orchestration_release,
+        },
+    }
+    workflow = SimpleNamespace(state=state)
+    validate = TemporalSessionWorkflow.validate_command
+    validate(workflow, {**request, "expected_binding_revision": 2})
+    with pytest.raises(ApplicationError, match="Handoff input Schema.*billing.*reference"):
+        validate(workflow, request)
+    assert state.binding_revision == 1 and request["command_id"] not in state.receipts
+
+    # The handler can be called by replay of an already accepted Update.
+    legacy = state.command(request)
+    validate(workflow, request)
+    assert state.command(request) == legacy and state.binding_revision == 2
+
+
 def test_cancelled_submit_keeps_frozen_intent_owned_until_runtime_detach(monkeypatch):
     from relf_agent import Runtime
     from relf_agent.temporal import TemporalEngine

@@ -366,6 +366,37 @@ def test_composition_history_validation_checks_complete_pure_groups():
         validate_protocol(changed)
 
 
+def test_public_coding_composition_freezes_fork_source_and_keeps_legacy_history():
+    from relf_agent import DeploymentAdmissionPolicy
+    from relf_agent.temporal_absolute_deadlines import PUBLIC_PROTOCOL
+    from relf_agent.temporal_deployment_checkpoint_fork import PROTOCOL, supported
+    from relf_agent.temporal_deployment_protocol import (
+        CODING_SOURCE_FILES,
+        FORK_SOURCE_FILES,
+        PUBLIC_DEADLINE_SOURCE_FILES,
+        publish,
+        validate_protocol,
+    )
+
+    release = publish(
+        composition_manifest(), DeploymentAdmissionPolicy("coding-fork").identity, public=True
+    )
+    assert supported(release)
+    implementation = release["deployment_admission_protocol"]["implementation"]
+    assert release[PUBLIC_PROTOCOL] == 1
+    assert set(implementation) == set(
+        CODING_SOURCE_FILES + FORK_SOURCE_FILES + PUBLIC_DEADLINE_SOURCE_FILES
+    )
+    with pytest.raises(DefinitionMismatch):
+        validate_protocol(release | {"deployment_checkpoint_fork_protocol": True})
+    del release[PROTOCOL]
+    del release[PUBLIC_PROTOCOL]
+    for source in implementation.keys() - set(CODING_SOURCE_FILES):
+        del implementation[source]
+    assert not supported(release)
+    validate_protocol(release)
+
+
 @pytest.mark.parametrize(
     "mutation", ["missing_group", "missing_method", "extra_method", "bad_sha", "future_marker"]
 )
@@ -669,3 +700,192 @@ def test_actual_factory_publication_keeps_leaf_group_and_pins_new_worker_helpers
             await context.cleanup_async()
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "predecessor", ["pre-dag", "dag", "parent-publication", "direct-graph-tools", "parent-evidence"]
+)
+def test_coding_history_allows_only_recorded_predecessors(monkeypatch, predecessor):
+    from types import SimpleNamespace
+
+    from relf_agent.temporal_parent_state import TemporalParentState
+    from relf_agent.types import digest
+
+    module = protocol()
+    current = module._STATIC_NODE_CHECKPOINT_IMPLEMENTATION
+    if digest(module.implementation(history_only=True)) != current:
+        pytest.skip("archived fingerprints use the qualified interpreter")
+    legacy = observation_manifest()
+    pins = legacy["coding_composition_protocol"]["implementation"]
+    pins["history"]["adopt_child_stop"] = (
+        "5de09660568c7b5fc12f12f9bb43212b3249ff7e78c945c869308a3330a3e6c3"
+    )
+    pins["parent"].update(
+        {
+            "TemporalParentState._emit": (
+                "5afcee7ab3ac608d9ab9e1ec67378448d66f3d6e6e0f1a302e52a71fa16f46b6"
+            ),
+            "TemporalParentState.command": (
+                "3c78ebb96fd07969c40732e91419cecc5b39418c4f5c66372beb76fd47b0b3cb"
+            ),
+            "TemporalParentState.delegate": (
+                "88358b72292675238b2fb8ddb18fda7f549017f67809b4f068c3022bd3c2a609"
+            ),
+            "TemporalParentState._adopt_child_result": (
+                "2c16e76d284b6b2fdbdb478a2b2bcdb882b877c62dda0d9686e49d1b618797dd"
+            ),
+            "TemporalParentState.next_calls": (
+                "90bde5b1e4a852800e3954104e2169f4c2be2e6d88f6f745ed92ada4ace2fe5b"
+            ),
+            "TemporalParentState.observe": (
+                "adb7af2d359c4f2dbd690d6239cbcc069b434c679802b58e1ff0091a65086057"
+            ),
+        }
+    )
+    if predecessor not in {"direct-graph-tools", "parent-evidence"}:
+        pins["parent"].update(
+            {
+                "TemporalParentState._project_call_request": (
+                    "739b0a16771bc116b8c21bddd44ecb883654203423ed5c334bad63c774e46b35"
+                ),
+                "TemporalParentState.delegate": (
+                    "5fa2e067390ab13bb3d40f3d9bbadc3695b9e71d4774a675f87dc7c37438921a"
+                ),
+            }
+        )
+        pins["bindings"]["capabilities"] = (
+            "eaf061a0dc63f3e2d695cea1337b7602653e3e17977da3c4fa01a6b7d14a9d99"
+        )
+    pins["parent_completion_history"]["source"] = {
+        "pre-dag": "27d73bc522cb99bbec188b4da8dd3559a9da8d928898572e63bf053c4d40c182",
+        "dag": "27d73bc522cb99bbec188b4da8dd3559a9da8d928898572e63bf053c4d40c182",
+        "parent-publication": "c8229a9d0987dc6b43fe6800f446a0094cec4d054bf2727e04bc049862652360",
+        "direct-graph-tools": "c9a31044216cfe93757f81394ceaf9cfc77053fa29c3a40ef69de5e14b4ae3da",
+        "parent-evidence": "9abc7db459bf0a0617e108327546bfd350a80278281c4d75a3cd23398a82cd52",
+    }[predecessor]
+    pins["parent_completion_history"]["check_source"] = (
+        "0b6d75d9584326bdc3569a360aa3a0237763a448fd35acea4c370aeba2d74ccb"
+        if predecessor == "parent-evidence"
+        else "be80adf93556e520ee40e073c66543a29ac68df7920e3d8a4c1f62aad6e35fc3"
+    )
+    pins["protocol"]["validate_implementation"] = {
+        "pre-dag": "986835ee71b21e521fec7d3c24b4d462eadc694283a8b325361179dd33e60e27",
+        "dag": "5af5b3d016dbb634d5706421576201a90f86a49ec8ed784cf29a50ac39648f05",
+        "parent-publication": "0c409d283d34f81bf993d45627513ac0ad8ad56ff8db1a2bea4fe776e4509489",
+        "direct-graph-tools": "ef9d3b44ac49a8ca613b0b5bb0413edf3321438873382ee4a4737e0cfc546606",
+        "parent-evidence": "98b88d175b9b590692f320ebe7c6ed5cea93dd68bb348de0f0eb090e728eb1f3",
+    }[predecessor]
+    if predecessor == "pre-dag":
+        pins["parent"]["TemporalParentState.patch"] = (
+            "845fa8e9f907d9d0b936dad3dc39be0ab9dfe8cac96c3a9571f3f86e8cc71f22"
+        )
+    module.validate_protocol(legacy)
+    with pytest.raises(DefinitionMismatch, match="Worker implementation changed"):
+        module.check(SimpleNamespace(coding_execution=True, coding_composition=True), legacy)
+
+    original = pins["parent"]["TemporalParentState.patch"]
+    pins["parent"]["TemporalParentState.patch"] = "b" * 64
+    with pytest.raises(DefinitionMismatch, match="pure Coding"):
+        module.validate_protocol(legacy)
+    pins["parent"]["TemporalParentState.patch"] = original
+    monkeypatch.setattr(TemporalParentState, "patch", lambda *args: None)
+    with pytest.raises(DefinitionMismatch, match="pure Coding"):
+        module.validate_protocol(legacy)
+
+
+def node_checkpoint_manifest():
+    legacy = composition_manifest()
+    pins = legacy["coding_composition_protocol"]["implementation"]
+    pins["parent"].update(
+        {
+            "TemporalParentState._emit": (
+                "e3ef50341b4995e22d8b6303f6247e68a345dbd7f05ce38425929dc39cd1400c"
+            ),
+            "TemporalParentState.command": (
+                "b07428889a67bb32528596f3ed51e119fbb59c51970d2de3c53d8dae59bcfc5e"
+            ),
+        }
+    )
+    pins["protocol"]["validate_implementation"] = (
+        "2e3c260acc40dd450b1fdf3138497aa2918be830fce3bee9e9a419d5301619a0"
+    )
+    return legacy
+
+
+def checkpoint_manifest():
+    legacy = node_checkpoint_manifest()
+    pins = legacy["coding_composition_protocol"]["implementation"]
+    pins["parent"].update(
+        {
+            "TemporalParentState._emit": (
+                "874db675a564943104d7df857ee8d021508a537966f5568aea0a288bcdfc2b9e"
+            ),
+            "TemporalParentState.command": (
+                "19499f9dc4ee17bca2864c6b2d065b635a8a9f97649eee8a034d77ef5358b79a"
+            ),
+        }
+    )
+    pins["protocol"]["validate_implementation"] = (
+        "b948549ca90873b0c47901a4411f8c9ef8c4af3b4158fd45ccf821333d784e1a"
+    )
+    return legacy
+
+
+def observation_manifest():
+    legacy = checkpoint_manifest()
+    pins = legacy["coding_composition_protocol"]["implementation"]
+    pins["parent"].update(
+        {
+            "TemporalParentState._adopt_graph": (
+                "a2c27c17a878a7244b7b7615129c3a983c3f1442ba0b0b59aab1d94d1114beaa"
+            ),
+            "TemporalParentState.accept_verification": (
+                "44e7243e91d9a54d968b512c3b9aa4acefd77ca482dbb08824eb7c39d83dbc1d"
+            ),
+        }
+    )
+    pins["parent_completion_history"]["adopt"] = (
+        "ed5701900a4a1517f77ec9f2ba794d5d60d6c4571fdb1feb9f7cbd6ad2d27baf"
+    )
+    pins["protocol"]["validate_implementation"] = (
+        "3968826b40fc7978ae91eada532628903590f4cbebbedc1ebeb2f2a0533f63b6"
+    )
+    return legacy
+
+
+@pytest.mark.parametrize(
+    "predecessor", ["node-transitions", "plan-observation", "plan-checkpoint", "node-checkpoint"]
+)
+def test_coding_history_allows_observation_predecessors(predecessor):
+    from types import SimpleNamespace
+
+    from relf_agent.types import digest
+
+    module = protocol()
+    if (
+        digest(module.implementation(history_only=True))
+        != module._STATIC_NODE_CHECKPOINT_IMPLEMENTATION
+    ):
+        pytest.skip("archived fingerprints use the qualified interpreter")
+    legacy = {
+        "node-checkpoint": node_checkpoint_manifest,
+        "plan-checkpoint": checkpoint_manifest,
+    }.get(predecessor, observation_manifest)()
+    pins = legacy["coding_composition_protocol"]["implementation"]
+    if predecessor == "node-transitions":
+        pins["parent"].update(
+            {
+                "TemporalParentState._emit": (
+                    "5afcee7ab3ac608d9ab9e1ec67378448d66f3d6e6e0f1a302e52a71fa16f46b6"
+                ),
+                "TemporalParentState.command": (
+                    "3c78ebb96fd07969c40732e91419cecc5b39418c4f5c66372beb76fd47b0b3cb"
+                ),
+            }
+        )
+        pins["protocol"]["validate_implementation"] = (
+            "8a69b80f08eca9836592d0bc47614d22073da9171267f263569ccb1487fb83c6"
+        )
+    module.validate_protocol(legacy)
+    with pytest.raises(DefinitionMismatch, match="Worker implementation changed"):
+        module.check(SimpleNamespace(coding_execution=True, coding_composition=True), legacy)

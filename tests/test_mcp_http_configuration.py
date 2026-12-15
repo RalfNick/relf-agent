@@ -3,6 +3,7 @@
 import asyncio
 import copy
 import sqlite3
+from contextlib import closing
 
 import pytest
 
@@ -40,21 +41,25 @@ def config(url, *, write=False, effect="idempotent_write"):
     }
 
 
-def profile(url, *, write=False, effect="idempotent_write"):
+def profile(url, *, write=False, effect="idempotent_write", modern=False):
+    declared = config(url, write=write, effect=effect)
+    if modern:
+        declared["servers"][0]["protocol_version"] = "2026-07-28"
     return RuntimeProfile(
         "mcp-http",
         "1",
         {"default": {"adapter": "offline-echo"}},
-        {"tools": {"adapter": "mcp-http", "config": config(url, write=write, effect=effect)}},
+        {"tools": {"adapter": "mcp-http", "config": declared}},
     )
 
 
-def test_declared_mcp_http_executes_original_graph_tool_action(tmp_path):
-    with peer("sse") as (url, calls, _, _):
+@pytest.mark.parametrize("mode", ["sse", "modern-sse"])
+def test_declared_mcp_http_executes_original_graph_tool_action(tmp_path, mode):
+    with peer(mode) as (url, calls, _, _):
 
         async def run():
             async with await RuntimeBuilder().abuild(
-                profile(url), tmp_path / "runs.sqlite"
+                profile(url, modern=mode.startswith("modern-")), tmp_path / "runs.sqlite"
             ) as runtime:
                 assert not business_calls(calls)
                 flow = GraphWorkflowSpec(
@@ -110,9 +115,12 @@ def test_duplicate_declared_mcp_names_refuse_before_discovery():
 
 
 @pytest.mark.parametrize("effect", ["idempotent_write", "unqueryable_write"])
-def test_committed_mcp_write_lost_response_keeps_original_effect_key_and_recovery(tmp_path, effect):
-    with peer("write-lost", root=tmp_path, write=True) as (url, calls, _, _):
-        declared = profile(url, write=True, effect=effect)
+@pytest.mark.parametrize("mode", ["write-lost", "modern-write-lost"])
+def test_committed_mcp_write_lost_response_keeps_original_effect_key_and_recovery(
+    tmp_path, effect, mode
+):
+    with peer(mode, root=tmp_path, write=True) as (url, calls, _, _):
+        declared = profile(url, write=True, effect=effect, modern=mode.startswith("modern-"))
         flow = GraphWorkflowSpec(
             "write", [GraphNode("write", tool="mcp_write")], output=ValueRef("write")
         )
@@ -153,7 +161,7 @@ def test_committed_mcp_write_lost_response_keeps_original_effect_key_and_recover
                     )
 
         asyncio.run(run())
-        with sqlite3.connect(tmp_path / "business.sqlite") as connection:
+        with closing(sqlite3.connect(tmp_path / "business.sqlite")) as connection:
             assert connection.execute("SELECT count(*) FROM effects").fetchone()[0] == 1
 
 

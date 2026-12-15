@@ -1,8 +1,8 @@
 # 从空目录接入自己的业务
 
-本流程使用[当前交付入口](current-delivery.md)的同一精确候选。目的不是再验收框架全部能力，而是观察未参与框架开发的人能否独立完成模型／工具替换、审批及新进程恢复。当前外部参与者未建立，采用状态为**待验证**；维护者或AI运行同样命令只记为内部演练。
+本流程使用[对应冻结交付](https://github.com/RalfNick/relf-agent/blob/3ead6ec67c279162ced61928411e4d87c5d0f1c2/docs/current-delivery.md#原推荐组合与来源)的同一精确候选。目的不是再验收框架全部能力，而是观察未参与框架开发的人能否独立完成模型／工具替换、审批及新进程恢复。当前外部参与者未建立，采用状态为**待验证**；维护者或AI运行同样命令只记为内部演练。
 
-开始前由维护者提供当前入口列明的原wheel与本流程、记录模板；参与者实际收到文件后自行核对完整版本和SHA，记录取得材料的方式及耗时。仓库源码已推送不代表私有wheel已交付；本流程不要求公开发布，也不能从索引或源码重建一个替代包作为同包验收。
+开始前由维护者提供该冻结交付列明的原 wheel与本流程、记录模板；参与者实际收到文件后自行核对完整版本和SHA，记录取得材料的方式及耗时。仓库源码已推送不代表私有wheel已交付；本流程不要求公开发布，也不能从索引或源码重建一个替代包作为同包验收。
 
 ## 参与与记录
 
@@ -12,7 +12,7 @@
 
 ## 1. 在空目录安装
 
-按[精确安装命令](current-delivery.md#安装与依赖)从空目录建立venv；不editable安装、不设置指向checkout/src的PYTHONPATH。记录文件SHA、`pip check`、元数据／模块／CLI版本以及模块实际路径。此后所有命令均在生成的app目录，不依赖仓库examples。
+按[精确安装命令](https://github.com/RalfNick/relf-agent/blob/3ead6ec67c279162ced61928411e4d87c5d0f1c2/docs/current-delivery.md#安装与依赖)从空目录建立venv；不editable安装、不设置指向checkout/src的PYTHONPATH。记录文件SHA、`pip check`、元数据／模块／CLI版本以及模块实际路径。此后所有命令均在生成的app目录，不依赖仓库examples。
 
 ```bash
 python -m agent_app --ticket INC-001

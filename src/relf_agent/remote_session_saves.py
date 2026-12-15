@@ -50,6 +50,7 @@ def _original(engine, run):
             raise DefinitionMismatch("Remote save lost its original Turn")
         return None
     from .local_sessions import LocalSessionAuthority
+    from .session_conversations import turn_manifest
 
     turn = TurnAdmission.from_dict(run["session_turn"])
     authority = LocalSessionAuthority(engine, turn.run.authority_locator)
@@ -70,7 +71,7 @@ def _original(engine, run):
             if run["definition"]["kind"] in {"graph", "team", "dynamic"}
             else turn.session.key.session_id
         )
-        or binding["manifest"] != run["manifest"]
+        or turn_manifest(engine, binding, run, turn) != run["manifest"]
     ):
         raise DefinitionMismatch("Remote Turn differs from its admitted Run")
     return turn, binding, remote

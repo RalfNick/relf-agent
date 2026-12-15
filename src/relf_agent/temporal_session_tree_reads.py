@@ -8,7 +8,12 @@ from .types import digest
 
 def request_fields(state):
     result = execution_fields(state.request)
-    if state.request.get("session_lineage", {}).get("links"):
+    lineage = state.request.get("session_lineage", {})
+    if lineage.get("links"):
+        from .temporal_member_session_fork import MEMBER_RECALL
+
+        if MEMBER_RECALL in lineage and "session_data" in state.step_manifest:
+            result["session_data_node"] = state.node
         value = getattr(state, "session_private_snapshots", {}).get(str(state.node))
         if value is not None:
             result["session_private_snapshot"] = detached(value)

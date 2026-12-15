@@ -22,16 +22,19 @@ def options():
     }
 
 
-def profile():
+def profile(result_format=None):
+    config = options()
+    if result_format is not None:
+        config["result_format"] = result_format
     return r.RuntimeProfile(
         "batch",
         "1",
         {"default": {"adapter": "offline-echo"}},
-        {"planners": {"adapter": "fan-out", "config": options()}},
+        {"planners": {"adapter": "fan-out", "config": config}},
     )
 
 
-def catalog_file(tmp_path, extension, *, temporal=False):
+def catalog_file(tmp_path, extension, *, temporal=False, result_format=None):
     path = tmp_path / ("runtime." + extension)
     if extension == "json":
         value = {
@@ -42,7 +45,7 @@ def catalog_file(tmp_path, extension, *, temporal=False):
                     "name": "batch",
                     "version": "1",
                     "providers": profile().providers,
-                    "components": profile().components,
+                    "components": profile(result_format).components,
                 }
             ],
         }
@@ -70,6 +73,7 @@ items_path = ["payload", "records"]
 max_items = 4
 version = "batch-1"
 """
+            + (f'result_format = "{result_format}"\n' if result_format is not None else "")
         )
     return path
 
@@ -102,11 +106,15 @@ def test_empty_explicit_factory_config_has_useful_pure_default():
 
 @pytest.mark.parametrize("extension", ["json", "toml"])
 @pytest.mark.parametrize("construction", ["build", "abuild"])
+@pytest.mark.parametrize("result_format", [None, "array"])
 def test_local_declared_fan_out_runs_through_existing_factory_and_authority(
-    tmp_path, extension, construction
+    tmp_path, extension, construction, result_format
 ):
-    selected = r.load_catalog(catalog_file(tmp_path, extension)).default
-    assert selected.identity == profile().identity
+    selected = r.load_catalog(
+        catalog_file(tmp_path, extension, result_format=result_format)
+    ).default
+    assert selected.identity == profile(result_format).identity
+    planner = r.ListFanOutDAGPlanner if result_format == "array" else r.FanOutDAGPlanner
     flow = r.DynamicWorkflowSpec(
         "batch",
         {
@@ -122,15 +130,19 @@ def test_local_declared_fan_out_runs_through_existing_factory_and_authority(
 
     async def exercise(runtime):
         chosen = runtime._orchestration.planners["fan-out"]
-        assert chosen.identity == r.FanOutDAGPlanner(**options()).identity
+        assert chosen.identity == planner(**options()).identity
         handle = runtime.submit(
             flow, {"payload": {"records": [1, 2]}}, command_id="batch", budget=16
         )
         done = await runtime.drive(handle.run_id)
         assert done.state == "succeeded"
         gathered = json.loads(done.result["echo"])
-        assert list(gathered) == ["map-0000", "map-0001"]
-        assert [json.loads(item["echo"]) for item in gathered.values()] == [1, 2]
+        if result_format == "array":
+            assert isinstance(gathered, list)
+        else:
+            assert list(gathered) == ["map-0000", "map-0001"]
+            gathered = gathered.values()
+        assert [json.loads(item["echo"]) for item in gathered] == [1, 2]
         original_events = runtime.events(handle.run_id)
         assert (await runtime.drive(handle.run_id)).result == done.result
         assert runtime.events(handle.run_id) == original_events
@@ -150,19 +162,23 @@ def test_local_declared_fan_out_runs_through_existing_factory_and_authority(
 
 
 @pytest.mark.parametrize("extension", ["json", "toml"])
-def test_temporal_profile_selects_same_planner_without_worker_or_service(tmp_path, extension):
+@pytest.mark.parametrize("result_format", [None, "array"])
+def test_temporal_profile_selects_same_planner_without_worker_or_service(
+    tmp_path, extension, result_format
+):
     from relf_agent.temporal_builder import TemporalRuntimeBuilder
     from relf_agent.temporal_profile import TemporalProfileCatalog
 
     selected = TemporalProfileCatalog.from_file(
-        catalog_file(tmp_path, extension, temporal=True)
+        catalog_file(tmp_path, extension, temporal=True, result_format=result_format)
     ).default_profile
+    planner = r.ListFanOutDAGPlanner if result_format == "array" else r.FanOutDAGPlanner
 
     async def run():
         assembly = await TemporalRuntimeBuilder().abuild(selected)
         try:
             actual = assembly._runtime.planners["fan-out"]
-            assert actual.identity == r.FanOutDAGPlanner(**options()).identity
+            assert actual.identity == planner(**options()).identity
             manifest = assembly.release["orchestration"]["planners"]["fan-out"]
             assert manifest["identity"] == actual.identity
             assert manifest["agent"] is None
@@ -250,3 +266,20 @@ def test_unselected_planner_tables_and_ordinary_temporal_identity_keep_baseline(
         assert set(runtime._orchestration.planners) == {"rule", "dag-rule", "dag-model"}
         accepted = runtime.submit(r.AgentSpec("ordinary", "Answer"), "q", command_id="ordinary")
         assert asyncio.run(runtime.drive(accepted.run_id)).state == "succeeded"
+
+
+@pytest.mark.parametrize("result_format", ["array", "object"])
+def test_profile_selects_array_without_changing_explicit_object_identity(result_format):
+    factory, prepared = r.ComponentRegistry().prepare(
+        "planners", {"adapter": "fan-out", "config": {**options(), "result_format": result_format}}
+    )
+    expected = r.ListFanOutDAGPlanner if result_format == "array" else r.FanOutDAGPlanner
+    assert factory(prepared, None)["fan-out"].identity == expected(**options()).identity
+
+
+@pytest.mark.parametrize("result_format", [None, [], "list"])
+def test_profile_rejects_invalid_result_format(result_format):
+    with pytest.raises(ValidationError):
+        r.ComponentRegistry().prepare(
+            "planners", {"adapter": "fan-out", "config": {"result_format": result_format}}
+        )

@@ -115,7 +115,8 @@ def test_original_turn_and_conversation_survive_actual_worker_kill(tmp_path, kin
             assert rows == one * 2
             for run_id in (workflow_id(entry.ref.key), first.ref.run_id, second.ref.run_id):
                 await replay_temporal_history(
-                    await client.get_workflow_handle(run_id).fetch_history()
+                    await client.get_workflow_handle(run_id).fetch_history(),
+                    namespace=client.namespace,
                 )
         finally:
             await host.aclose()

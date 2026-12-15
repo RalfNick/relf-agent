@@ -4,10 +4,54 @@ from dataclasses import asdict
 
 from .errors import DefinitionMismatch, ValidationError
 from .schema_validation import is_valid
+from .tool_output_policy import _CONFIG, _PARENT_PUBLICATION_PROTOCOL, ToolOutputPolicy
 from .types import Scope, canonical, credits, digest
 from .workflow_executors import NodeExecutorSpec, _embedded_schema, is_alias
 
 MARKER = "workflow_node"
+DEPLOYMENT_PROTOCOL = "deployment_workflow_node_protocol"
+SESSION_PROTOCOL = "workflow_node_session_protocol"
+DIRECT_PROTOCOL = "workflow_direct_tool_protocol"
+DIRECT_INPUT_PROTOCOL = "workflow_direct_input_protocol"
+
+
+def graph_tool_child(name, manifest):
+    return name is not None and (is_alias(name) or manifest.get(DIRECT_PROTOCOL) == 1)
+
+
+def direct_input(name, manifest):
+    release = manifest.get(DIRECT_INPUT_PROTOCOL)
+    return type(release) is dict and name in release.get("tools", ())
+
+
+def direct_tool_manifest(name, manifest):
+    tool = manifest.get("tools", {}).get(name)
+    if (
+        manifest.get(DIRECT_PROTOCOL) != 1
+        or is_alias(name)
+        or type(tool) is not dict
+        or type(tool.get("config")) is not dict
+        or "delegated_runner" in tool["config"]
+        or (name in manifest.get("user_input_tools", {}) or "user_input" in tool["config"])
+        and not direct_input(name, manifest)
+    ):
+        raise DefinitionMismatch("Workflow requires an ordinary Tool or an enabled input Tool")
+    return tool
+
+
+def validate_prepared_arguments(body, manifest, arguments):
+    tool = direct_tool_manifest(body["definition"]["steps"][0]["tool"], manifest)
+    original = body["input"]
+    if (
+        type(original) is not dict
+        or type(arguments) is not dict
+        or not is_valid(arguments, tool["input_schema"])
+        or any(
+            key not in arguments or canonical(arguments[key]) != canonical(value)
+            for key, value in original.items()
+        )
+    ):
+        raise DefinitionMismatch("Original Workflow Tool arguments changed during preparation")
 
 
 def is_node_request(request):
@@ -21,6 +65,58 @@ def is_node_request(request):
 def validate_protocol(manifest):
     if type(manifest) is not dict:
         raise DefinitionMismatch("Temporal nodes require a fixed runtime manifest")
+    if DEPLOYMENT_PROTOCOL in manifest:
+        deployment = manifest.get("deployment_admission_protocol")
+        if (
+            type(manifest[DEPLOYMENT_PROTOCOL]) is not int
+            or manifest[DEPLOYMENT_PROTOCOL] != 1
+            or manifest.get("workflow_node_protocol") != 1
+            or type(deployment) is not dict
+            or deployment.get("version") != 2
+        ):
+            raise DefinitionMismatch("Unsupported original deployment node protocol")
+    if SESSION_PROTOCOL in manifest:
+        deployment = manifest.get("deployment_admission_protocol")
+        if (
+            type(manifest[SESSION_PROTOCOL]) is not int
+            or manifest[SESSION_PROTOCOL] != 1
+            or manifest.get("workflow_node_protocol") != 1
+            or manifest.get("session_protocol") != 1
+            or "session_data_protocol" in manifest
+            and "session_tree_protocol" not in manifest
+            or "coding_execution_protocol" in manifest
+            or deployment is not None
+            and (type(deployment) is not dict or deployment.get("version") != 4)
+        ):
+            raise DefinitionMismatch(
+                "Workflow node Sessions require the original History or external tree protocol"
+            )
+    direct = manifest.get(DIRECT_PROTOCOL)
+    if DIRECT_PROTOCOL in manifest and (
+        type(direct) is not int or direct != 1 or manifest.get("workflow_node_protocol") != 1
+    ):
+        raise DefinitionMismatch("Unsupported original direct Workflow Tool protocol")
+    if DIRECT_INPUT_PROTOCOL in manifest:
+        inputs = manifest[DIRECT_INPUT_PROTOCOL]
+        if (
+            direct != 1
+            or manifest.get("user_input_protocol") != 1
+            or type(manifest.get("user_input_tools")) is not dict
+            or type(inputs) is not dict
+            or set(inputs) != {"version", "tools"}
+            or type(inputs["version"]) is not int
+            or inputs["version"] != 1
+            or type(inputs["tools"]) is not list
+            or not inputs["tools"]
+            or any(
+                type(name) is not str or name not in manifest["user_input_tools"]
+                for name in inputs["tools"]
+            )
+            or inputs["tools"] != sorted(set(inputs["tools"]))
+        ):
+            raise DefinitionMismatch(
+                "Direct Workflow input requires its original input registration"
+            )
     if "workflow_node_protocol" not in manifest and "workflow_nodes" not in manifest:
         return
     value = manifest.get("workflow_nodes")
@@ -36,7 +132,7 @@ def validate_protocol(manifest):
         or type(value["tool_executor"]) is not dict
         or not value["tool_executor"]
         or type(value["registrations"]) is not dict
-        or not value["registrations"]
+        or (not value["registrations"] and direct != 1)
     ):
         raise DefinitionMismatch("Unsupported original Temporal node protocol")
     from .temporal_state import validate_schema_references
@@ -58,9 +154,18 @@ def validate_protocol(manifest):
                 raise DefinitionMismatch("Invalid original node component metadata")
             spec = NodeExecutorSpec(**registration["spec"])
             tool = manifest["tools"][alias]
+            config = tool["config"]
+            if type(config) is not dict:
+                raise DefinitionMismatch("Invalid fixed Temporal node Tool configuration")
+            fixed_config = {"node_executor": registration}
+            if _CONFIG in config:
+                publication = ToolOutputPolicy.from_dict(config[_CONFIG]).to_dict()
+                if publication["protocol"] != _PARENT_PUBLICATION_PROTOCOL:
+                    raise DefinitionMismatch("Unsupported fixed node output policy")
+                fixed_config[_CONFIG] = publication
             if alias != "__relf_node__:" + spec.name or (
                 tool["name"] != alias
-                or tool["config"] != {"node_executor": registration}
+                or config != fixed_config
                 or any(
                     tool[field] != getattr(spec, field)
                     for field in ("description", "version", "effect", "requires_approval", "cost")
@@ -116,6 +221,14 @@ def child_request(state, node, value, budget):
             "command_id": command,
         },
     }
+    if state.manifest.get(SESSION_PROTOCOL) == 1:
+        observer = state.request.get("session_turn", state.request.get("session_observer"))
+        if observer is not None:
+            # The executor only receives explicit graph input; its Session
+            # proof participates in publication without inheriting model data.
+            body.update(
+                session_observer={"coordinator_id": observer["coordinator_id"]}, session_history=[]
+            )
     validate_node_request(body, state.manifest)
     return body
 
@@ -125,7 +238,25 @@ def validate_node_request(request, manifest):
     if not is_node_request(request) or manifest.get("workflow_node_protocol") != 1:
         raise DefinitionMismatch("Executor children require their original node release")
     try:
-        if set(request) != {"definition", "input", "budget", "session_id", MARKER}:
+        fields = {"definition", "input", "budget", "session_id", MARKER}
+        if "session_observer" in request and manifest.get(SESSION_PROTOCOL) == 1:
+            from .temporal_session_state import validate_history
+
+            validate_history(request, manifest, request[MARKER]["scope"])
+            if request["session_history"] != [] or request["session_observer"] is None:
+                raise ValidationError("Node Session observer must not carry conversation history")
+            fields.update({"session_observer", "session_history"})
+        if "deadline_parent" in request:
+            from .temporal_absolute_deadlines import parent_proof, validate
+
+            validate(request, manifest)
+            origin = request[MARKER]
+            if request["deadline_parent"] != parent_proof(
+                origin["parent_run_id"], origin["parent_execution_epoch"]
+            ):
+                raise DefinitionMismatch("Node deadline differs from its original parent")
+            fields.update({"deadline_at", "deadline_parent"})
+        if set(request) != fields:
             raise ValidationError("Node child has unsupported request fields")
         definition, origin = request["definition"], request[MARKER]
         if (
@@ -177,19 +308,23 @@ def validate_node_request(request, manifest):
         ):
             raise DefinitionMismatch("Node child lost its original parent-derived identity")
         step = definition["steps"][0]
-        if (
-            type(step) is not dict
-            or set(step) != {"tool", "output_schema"}
-            or not is_alias(step["tool"])
-        ):
-            raise ValidationError("A node child requires one registered private Tool step")
-        registration = manifest["workflow_nodes"]["registrations"][step["tool"]]
-        if definition["version"] != registration["spec"]["version"]:
-            raise DefinitionMismatch("Node child version differs from its fixed registration")
-        if type(request["input"]) is not dict or set(request["input"]) != {"input", "config"}:
-            raise ValidationError("Node child requires separate complete input and config")
-        if not is_valid(request["input"], manifest["tools"][step["tool"]]["input_schema"]):
-            raise ValidationError("Node child input/config differ from the registered Schema")
+        if type(step) is not dict or set(step) != {"tool", "output_schema"}:
+            raise ValidationError("A node child requires one registered Tool step")
+        name = step["tool"]
+        if is_alias(name):
+            registered = manifest["workflow_nodes"]["registrations"][name]["spec"]
+            if definition["version"] != registered["version"]:
+                raise DefinitionMismatch("Node child version differs from its fixed registration")
+            if type(request["input"]) is not dict or set(request["input"]) != {"input", "config"}:
+                raise ValidationError("Node child requires separate complete input and config")
+            if not is_valid(request["input"], manifest["tools"][name]["input_schema"]):
+                raise ValidationError("Node child input/config differ from the registered Schema")
+        else:
+            tool = direct_tool_manifest(name, manifest)
+            if definition["version"] != tool["version"]:
+                raise DefinitionMismatch("Node child version differs from its fixed Tool")
+            if request["budget"] != tool["cost"]:
+                raise DefinitionMismatch("Node child budget differs from its fixed Tool cost")
         from .temporal_state import validate_schema_references
         from .workflow import _schema
 
@@ -211,35 +346,45 @@ def validate_node_identity(request, scope, run_id, command_id):
 def validate_graph(graph, request, manifest):
     if "workflow_node_protocol" not in manifest and any(node.agent is None for node in graph.nodes):
         raise ValidationError("Temporal graph supports Agent nodes only")
-    nodes = [node for node in graph.nodes if node.executor is not None]
-    if any(node.agent is None and node.executor is None for node in graph.nodes):
-        raise ValidationError("Temporal graph supports Agent or registered executor nodes only")
+    nodes = [node for node in graph.nodes if node.agent is None]
+    if any(node.executor is None and not graph_tool_child(node.tool, manifest) for node in nodes):
+        raise ValidationError("Temporal graph requires a supported Agent, executor or Tool node")
     if not nodes:
         return
     validate_protocol(manifest)
     if manifest.get("workflow_node_protocol") != 1:
         raise DefinitionMismatch("Temporal executor graph requires its original node release")
-    stack = [request["definition"]]
-    completion = False
-    while stack:
-        definition = stack.pop()
-        completion = completion or definition.get("completion_policy") is not None
-        stack.extend(definition.get("members", {}).values())
+    session = (
+        "session_turn" in request
+        or "session_observer" in request
+        or bool(request.get("session_history"))
+    )
+    from .temporal_native_session_fork import NATIVE_RECALL
+    from .temporal_native_session_fork import supported as native_fork_supported
+
+    lineage = request.get("session_lineage")
+    native_lineage = (
+        type(lineage) is dict and NATIVE_RECALL in lineage and native_fork_supported(manifest)
+    )
     if (
-        any(
-            name in request
-            for name in (
-                "session_turn",
-                "session_observer",
-                "session_lineage",
-                "session_native_history",
-                "session_root_snapshot",
-            )
+        "session_native_history" in request
+        and SESSION_PROTOCOL not in manifest
+        or "session_root_snapshot" in request
+        and "session_lineage" not in request
+        or "session_lineage" in request
+        and (
+            SESSION_PROTOCOL not in manifest
+            or "session_tree_protocol" not in manifest
+            and not native_lineage
         )
-        or request.get("session_history")
+        or session
+        and SESSION_PROTOCOL not in manifest
         or "coding_composition_protocol" in manifest
-        or "deployment_admission_protocol" in manifest
-        or completion
+        or (
+            "deployment_admission_protocol" in manifest
+            and DEPLOYMENT_PROTOCOL not in manifest
+            and SESSION_PROTOCOL not in manifest
+        )
     ):
         raise ValidationError(
             "Temporal executor graphs require the supported stateless composition"
@@ -254,9 +399,13 @@ def validate_graph(graph, request, manifest):
     )
 
     for node in nodes:
-        alias = "__relf_node__:" + node.executor
-        if policy.allowed_tools is not None and alias not in policy.allowed_tools:
+        name = "__relf_node__:" + node.executor if node.executor is not None else node.tool
+        if policy.allowed_tools is not None and name not in policy.allowed_tools:
             raise ValidationError("Tool forbidden by execution policy")
+        if node.executor is None:
+            direct_tool_manifest(name, manifest)
+            continue
+        alias = name
         try:
             registration = manifest["workflow_nodes"]["registrations"][alias]
         except KeyError as exc:
@@ -280,21 +429,27 @@ def validate_node_envelope(request, manifest):
         if manifest.get("workflow_node_protocol") == 1 and is_alias(alias):
             raise DefinitionMismatch("Private node Tool requires its original child request")
         return
-    if not is_alias(alias) or manifest.get("workflow_node_protocol") != 1:
-        raise DefinitionMismatch("Ordinary Tool cannot import a private node request")
+    if not graph_tool_child(alias, manifest) or manifest.get("workflow_node_protocol") != 1:
+        raise DefinitionMismatch("Tool cannot import a private node request")
     body = validate_node_request(request["node_request"], manifest)
+    if direct_input(alias, manifest):
+        raise DefinitionMismatch("Workflow input must be adopted by its original History")
     if alias != body["definition"]["steps"][0]["tool"]:
         raise DefinitionMismatch("Node envelope selected another registered executor")
     origin = body[MARKER]
     from .temporal_bindings import request_release_digest
 
     expected_action = action_id(body)
+    arguments = body["input"]
+    if not is_alias(alias):
+        arguments = request.get("arguments")
+        validate_prepared_arguments(body, manifest, arguments)
     operation = {
         "run_id": origin["run_id"],
         "action_id": expected_action,
         "scope": origin["scope"],
         "tool": manifest["tools"][alias],
-        "arguments": body["input"],
+        "arguments": arguments,
     }
     if (
         request.get("runtime_manifest") != manifest
@@ -305,7 +460,7 @@ def validate_node_envelope(request, manifest):
         or request.get("effect_key")
         != "ralf-temporal:" + digest([origin["scope"], origin["run_id"], expected_action])
         or request.get("operation_digest") != digest(operation)
-        or request.get("arguments") != body["input"]
+        or request.get("arguments") != arguments
         or alias != body["definition"]["steps"][0]["tool"]
         or request.get("tool_manifest") != manifest["tools"][alias]
         or request.get("release_digest") != request_release_digest(body, manifest)

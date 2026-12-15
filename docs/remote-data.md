@@ -7,6 +7,7 @@ dev14 提供真实服务适配器，默认内存/SQLite 继续可用。远程数
 | RedisMemory | Session、Facts、分页、事实核验 | Lua 原子 CAS/消息去重，同操作 key 位于同一 hash slot，逻辑 TTL |
 | PostgresMemory | Session、Facts、分页、事实核验 | 参数化 SQL、事务/advisory lock、消息索引与高水位 |
 | PostgresKnowledgeStore | 原始文档与 Chunk 权威 | CAS、TTL、删除墓碑、中文/英文词法检索 |
+| PostgresArtifactStore | [受管理 JSON 产物](context-artifacts.md#让-worker-共用-postgresql-artifact) | 固定 Schema、摘要校验、事务容量及跨 Worker 读取 |
 | QdrantVectorIndex | 派生 Cosine 索引 | 固定维度/collection、Scope 过滤、稳定 UUID、确认写入完成 |
 | HashEmbeddingProvider | 可替换 EmbeddingProvider 的离线基线 | 确定性词项散列；不属于语义模型 |
 
@@ -86,6 +87,33 @@ if __name__ == "__main__":
 ```
 
 JSON/TOML 只保存 `url_env`／`dsn_env`／`api_key_env` 的变量名称，不保存凭据。缺失环境值在创建执行库前拒绝。PG 工厂 initialize 默认 False；显式 True 请求初始化，生产部署可由数据库管理员先建表。owned 资源交给 dev13 生命周期，失败/取消保留清理句柄。
+
+## 在 PostgreSQL 中使用 pgvector 混合检索
+
+`postgres-pgvector-hybrid` 让同一个 PostgreSQL 数据库保存知识正文、词法索引与派生向量。安装当前 SDK 的 `postgres` extra，管理员在目标数据库安装 `vector` 扩展。首次部署用 `initialize = true` 创建框架表和指定集合，后续启动用 `false` 检查已有集合及维度。应用装配只使用已有扩展，扩展安装由数据库管理员负责。[pgvector 安装文档](https://github.com/pgvector/pgvector/tree/v0.8.1#installation)
+
+```toml
+[components.knowledge]
+adapter = "postgres-pgvector-hybrid"
+
+[components.knowledge.config]
+dsn_env = "RELF_POSTGRES_DSN"
+backend_id = "app-knowledge-db"
+index_backend_id = "app-vector-db"
+collection = "runbook-vectors"
+namespace = "runbooks"
+index_schema = "public"
+dimensions = 128
+initialize = true
+```
+
+Local 使用 `RuntimeBuilder.abuild`，Temporal 使用 `TemporalRuntimeBuilder.abuild`。Profile 选项沿用混合检索的 Embedding、查询变换、重排和查询缓存配置。示例省略 Embedding 声明，使用离线 HashEmbedding；语义检索可声明显式 HTTP Embedding 和匹配维度。`index_schema` 指向已存在的向量表 Schema，默认 `public`。扩展可由管理员安装在独立 Schema。数据源切换时更新资源身份，Embedding 版本变化后按原流程显式重建派生索引。[混合检索配置](hybrid-retrieval.md#声明式装配)
+
+Temporal 部署时，在启动 Worker 前单独完成建表和索引初始化，Worker Profile 固定 `initialize = false`。挂起的任务由原 Profile／Release 的 Worker 恢复。为新版本预配不同集合时，原 Worker 和集合可继续服务旧任务。
+
+SDK 可以用 `await PostgresVectorIndex.connect(dsn, backend_id=..., collection=..., dimensions=...)` 创建独立连接并显式 `initialize`，也可以传入宿主拥有的 async autocommit 连接。Profile 复用知识存储的连接，通过同一把锁串行使用连接，按原装配顺序关闭。应用先写入知识正文，再调用 `VectorRetriever.index_document`，按需重试失败的索引重建。
+
+这条路径用 PostgreSQL 的 pgvector 进行集合与 Scope 内的精确余弦排序，保存原块身份及版本，由 `VectorRetriever` 回读有效正文。集合隔离、维度检查和批量 upsert 事务由 PostgreSQL 保证。知识写入与显式索引重建是独立操作，索引滞后会降低召回。精确扫描的延迟随过滤后的语料量增长，HNSW／IVFFlat 与大规模性能属于后续验收。[pgvector 查询文档](https://github.com/pgvector/pgvector/tree/v0.8.1#querying)
 
 ## PG + Qdrant 的 RAG 组合
 

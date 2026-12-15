@@ -33,7 +33,8 @@ def _connection_method_digest(name, method):
         elif value is FrozenInstanceError:
             captured = "dataclasses.FrozenInstanceError"
         elif (
-            label == "cls"
+            name in {"__setattr__", "__delattr__"}
+            and label in {"cls", "__class__"}
             and inspect.isclass(value)
             and value.__module__ == CodexModelConnection.__module__
             and value.__qualname__ == CodexModelConnection.__qualname__
