@@ -40,6 +40,23 @@ def test_parser_keeps_utf8_markdown_and_detaches_source_metadata():
     assert parsed.source_sha256 == hashlib.sha256(source.data).hexdigest()
 
 
+@pytest.mark.parametrize("media_type", ["text/plain", "text/markdown"])
+@pytest.mark.parametrize(
+    "prefix,expected_prefix", [("", ""), ("\ufeff", ""), ("\ufeff\ufeff", "\ufeff")]
+)
+def test_parser_removes_at_most_one_leading_utf8_bom(media_type, prefix, expected_prefix):
+    dto = api()
+    parsing, _ = components()
+    text = "# 指南\r\n正文\ufeff保留\n结束\r"
+    data = (prefix + text).encode("utf-8")
+    source = dto.SourceDocument("guide", data, media_type)
+
+    parsed = parsing.TextDocumentParser().parse(source)
+
+    assert parsed.document.text == expected_prefix + text
+    assert parsed.source_sha256 == hashlib.sha256(data).hexdigest()
+
+
 @pytest.mark.parametrize("data,media", [(b"\xff", "text/plain"), (b"pdf", "application/pdf")])
 def test_default_parser_rejects_invalid_encoding_and_undeclared_format(data, media):
     dto = api()

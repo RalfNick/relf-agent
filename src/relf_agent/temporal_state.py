@@ -714,10 +714,14 @@ class TemporalRunState:
     def _turn_messages(self, step, value):
         return self._messages(step, value)
 
-    @property
-    def budget(self):
+    def _unsettled_credits(self):
         reserved = sum(v["amount"] for v in self.reservations.values() if v["status"] == "reserved")
         unknown = sum(v["amount"] for v in self.reservations.values() if v["status"] == "unknown")
+        return reserved, unknown
+
+    @property
+    def budget(self):
+        reserved, unknown = self._unsettled_credits()
         spent = sum(
             v.get("actual", 0) for v in self.reservations.values() if v["status"] == "settled"
         )
@@ -983,6 +987,47 @@ class TemporalRunState:
             "consistency": "authoritative",
         }
 
+    def _workflow_evidence(self, *, details=False):
+        quiescent = self.quiescent
+        return {
+            "backend": "temporal",
+            **(
+                {"node": self.node, "steps": len(self.request["definition"]["steps"])}
+                if details
+                else {}
+            ),
+            "quiescent": quiescent,
+            "remote_stop_confirmed": quiescent,
+            **({"active_action": self.active_action} if details else {}),
+            **(
+                {"active_read_tools": list(self.active_read_tools)}
+                if details and "parallel_read_tools" in self.manifest
+                else {}
+            ),
+            "unknown_remote_execution": self.remote_uncertain,
+            "reconciliation_pending": bool(self.reconcile_requests or self.active_reconciliation),
+            "evidence_ack_pending": bool(
+                self.pending_acks
+                or self.active_evidence_ack
+                or self.request["definition"]["kind"] == "executor"
+                and self.deferred_acks
+            ),
+            "deferred_evidence_acks": len(self.deferred_acks),
+            **(
+                {"tool_executions": detached(list(self.tool_executions.values()))}
+                if details and "tool_execution_protocol" in self.manifest
+                else {}
+            ),
+        }
+
+    def session_completion_evidence(self):
+        reserved, unknown = self._unsettled_credits()
+        return {
+            "snapshot": {"state": self.state},
+            "budget": {"reserved": reserved, "unknown": unknown},
+            "workflow": self._workflow_evidence(),
+        }
+
     def diagnostics(self):
         return {
             "snapshot": self.snapshot(),
@@ -1029,35 +1074,7 @@ class TemporalRunState:
                 if "context_read_protocol" in self.manifest
                 else {}
             ),
-            "workflow": {
-                "backend": "temporal",
-                "node": self.node,
-                "steps": len(self.request["definition"]["steps"]),
-                "quiescent": self.quiescent,
-                "remote_stop_confirmed": self.quiescent,
-                "active_action": self.active_action,
-                **(
-                    {"active_read_tools": list(self.active_read_tools)}
-                    if "parallel_read_tools" in self.manifest
-                    else {}
-                ),
-                "unknown_remote_execution": self.remote_uncertain,
-                "reconciliation_pending": bool(
-                    self.reconcile_requests or self.active_reconciliation
-                ),
-                "evidence_ack_pending": bool(
-                    self.pending_acks
-                    or self.active_evidence_ack
-                    or self.request["definition"]["kind"] == "executor"
-                    and self.deferred_acks
-                ),
-                "deferred_evidence_acks": len(self.deferred_acks),
-                **(
-                    {"tool_executions": detached(list(self.tool_executions.values()))}
-                    if "tool_execution_protocol" in self.manifest
-                    else {}
-                ),
-            },
+            "workflow": self._workflow_evidence(details=True),
         }
 
     def _reserve(self, action, amount):

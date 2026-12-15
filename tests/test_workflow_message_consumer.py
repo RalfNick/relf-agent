@@ -157,6 +157,31 @@ async def wait_for_dead_letter_ready(run, state):
             await asyncio.sleep(0.01)
 
 
+def test_dead_letter_waits_for_quiescence(monkeypatch):
+    from types import SimpleNamespace
+
+    calls = []
+    quiescence = iter((False, True))
+
+    class Run:
+        async def wait(self, *, wait_timeout, terminal_only):
+            assert terminal_only
+            calls.append("wait")
+            return SimpleNamespace(snapshot=SimpleNamespace(state="failed"))
+
+        async def diagnostics(self):
+            quiescent = next(quiescence)
+            calls.append(quiescent)
+            return SimpleNamespace(workflow={"quiescent": quiescent})
+
+    async def sleep(_delay):
+        calls.append("sleep")
+
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+    asyncio.run(wait_for_dead_letter_ready(Run(), "failed"))
+    assert calls == ["wait", False, "sleep", True]
+
+
 @pytest.mark.parametrize("failure", ["publish_reply", "outbox_commit"])
 def test_dead_letter_recovers_publication_before_ack(tmp_path, failure):
     class InterruptedBus(r.InMemoryMessageBus):
