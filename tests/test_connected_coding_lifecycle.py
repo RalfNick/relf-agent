@@ -14,7 +14,11 @@ from relf_agent.errors import DefinitionMismatch
 from relf_agent.runner_journal import RunnerJournal
 from relf_agent.storage import SQLiteStore
 from tests.helpers import ScriptedProvider
-from tests.test_connected_coding_loop import application, assert_no_key_files
+from tests.test_connected_coding_loop import (
+    CONNECTED_TEST_TIMEOUT,
+    application,
+    assert_no_key_files,
+)
 
 
 class SyntheticCredentials:
@@ -145,8 +149,18 @@ def test_cancelled_resolution_retires_original_owner_without_auth_or_reread(tmp_
     async def scenario():
         run_id = await approve_original_action(engine)
         driving = asyncio.create_task(engine.drive(run_id))
-        async with asyncio.timeout(5):
-            await source.entered.wait()
+        entered = asyncio.create_task(source.entered.wait())
+        try:
+            async with asyncio.timeout(CONNECTED_TEST_TIMEOUT):
+                done, _ = await asyncio.wait(
+                    {entered, driving}, return_when=asyncio.FIRST_COMPLETED
+                )
+            if driving in done:
+                driving.result()
+                pytest.fail("Drive finished before cancellation of blocked credential resolution")
+        finally:
+            entered.cancel()
+            await asyncio.gather(entered, return_exceptions=True)
         assert source.calls == 1
         assert not (tmp_path / "auth-methods.txt").exists()
         engine.cancel(run_id, command_id="cancel")
