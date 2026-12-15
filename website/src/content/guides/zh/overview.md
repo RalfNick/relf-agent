@@ -12,7 +12,7 @@ Relf-Agent 是开源 Python Agent 框架。你定义模型、业务工具与任�
 
 全称是 **Reliable and Extensible Lifecycle Framework for Intelligent Agents**，即**可靠、可扩展的智能体全生命周期框架**。定位是：**灵活构建智能体，可靠运行智能应用。** 模型推理、规划与成员协作提供智能能力，可替换组件支持业务定制，持久执行负责审批与恢复。
 
-从 [PyPI 安装 SDK](/zh/docs/installation/) 即可完成离线工单。配套资料助手由 GitHub Release 单独提供，两者当前均为 **0.1.0a21 Alpha**。
+从 [PyPI 安装 SDK](/zh/docs/installation/) 即可完成离线工单。配套资料助手由 GitHub Release 单独提供，两者当前均为 **0.1.0a22 Alpha**。
 
 一个典型工单流程是：读取工单 → 检索运维手册 → 提出变更 → 人工审批 → 执行工具 → 检查结果。可以先用一个 Agent 完成，再把固定步骤组合成 Workflow；需要成员协作时，再加入 Plan 或 Team。
 
@@ -32,9 +32,9 @@ Relf-Agent 是开源 Python Agent 框架。你定义模型、业务工具与任�
 | 复用 MCP、HTTP 接口、固定 CLI 或文件资料 | ToolSource、Workspace、Skills 与显式策略 | [集成与扩展](/zh/docs/integrations/) |
 | 用配置管理组件，按需接入独立 Worker | RuntimeProfile、版本化装配、Local／Temporal | [运行与部署](/zh/docs/operations/) |
 
-## 从 a21 升级源码时要检查什么
+## 从 a21 升级到 a22 的核对项
 
-以下变化在公开 a21 发布后合入。先[安装固定源码](/zh/docs/installation/#安装固定源码)，再按场景核对。
+以下变化已包含在 a22 中。可用[固定源码](/zh/docs/installation/#安装固定源码)复现相应测试。
 
 | 场景 | 需要检查的行为 |
 | --- | --- |
@@ -51,11 +51,11 @@ Relf-Agent 是开源 Python Agent 框架。你定义模型、业务工具与任�
 - **分发一批任务或有限迭代：** 把列表展开为有界并行任务，按需汇总已采纳结果，或在明确轮数内逐轮检查结果。见[编排](/zh/docs/workflows/)。
 - **完整 JSON 异步业务节点：** `GraphNode(executor=...)` 接收完整输入与独立配置；Local 及显式无会话 Temporal 子集复用原执行协议。见[工作流](/zh/docs/workflows/)。
 - **有界观察与接入验证：** `subscribe_events`／`stream_updates` 使用原游标，展示策略可由 JSON／TOML 选择；`node-executor/core` 提供默认不执行的 N01–N10 检查。见[运行配置](/zh/docs/operations/)与[测试](/zh/docs/testing/)。
-- **本地资料助手。** 在同一环境安装两个公开 a21 wheel。查询 Markdown／TXT 时可查看引用来源，批准后才保存新报告。见[配套应用](/zh/docs/app-tutorial/)。
+- **本地资料助手。** 在同一环境安装两个公开 a22 wheel。查询 Markdown／TXT 时可查看引用来源，批准后才保存新报告。见[配套应用](/zh/docs/app-tutorial/)。
 
 公开制品的验收范围见[当前交付记录](current-delivery:docs/current-delivery.md)。部署前请验证自己的模型、外部服务和恢复场景。等待超时或展示结束需要与业务完成分别判断。
 
-### a21 可用的新入口
+### a22 可用的新入口
 
 | 要做的事 | 建议入口 |
 | --- | --- |

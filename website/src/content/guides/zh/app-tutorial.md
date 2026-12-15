@@ -3,16 +3,16 @@ title: 用一个工单开发应用
 description: 用同一份应用源码，逐步跑通离线 Agent、Session、RAG、显式 Facts 与顺序 Workflow。
 locale: zh
 slug: app-tutorial
-sources: [docs/support-journey.md, docs/installation.md, docs/agent-api.md, docs/session-api.md, docs/recall-and-rag.md, docs/managed-memory.md, docs/orchestration.md, docs/recovery-guide.md, docs/local-documents-assistant.md, docs/current-delivery.md, docs/releases/0.1.0a21.md]
+sources: [docs/support-journey.md, docs/installation.md, docs/agent-api.md, docs/session-api.md, docs/recall-and-rag.md, docs/managed-memory.md, docs/orchestration.md, docs/recovery-guide.md, docs/local-documents-assistant.md, docs/current-delivery.md, docs/releases/0.1.0a22.md]
 ---
 
 围绕工单 `INC-001`，在同一生成应用中完成五个阶段：带只读工具的 Agent、持久 Session、本地 RAG、长期 Facts 和顺序 Workflow。每个阶段组合现有 SDK 组件。默认 Provider 是离线替身，无需模型凭据与网络服务，用于验证执行流程与证据传递。
 
-本教程使用 PyPI 的 **0.1.0a21 Local SDK**，也可在固定源码环境中运行。先完成[安装](/zh/docs/installation/)和[审批首用教程](/zh/docs/quickstart/)。以下阶段不需要 Temporal、Docker、Embedding 或外部数据库。线上模型兼容性与任务质量需要另外进行[测试与评估](/zh/docs/testing/)。
+本教程使用 PyPI 的 **0.1.0a22 Local SDK**，也可在固定源码环境中运行。先完成[安装](/zh/docs/installation/)和[审批首用教程](/zh/docs/quickstart/)。以下阶段不需要 Temporal、Docker、Embedding 或外部数据库。线上模型兼容性与任务质量需要另外进行[测试与评估](/zh/docs/testing/)。
 
 ## 1. 生成可编辑的应用
 
-激活 a21 的虚拟环境，在可写工作目录中选择尚不存在的项目名。
+激活 a22 的虚拟环境，在可写工作目录中选择尚不存在的项目名。
 
 ```bash
 relf --format text init support-app
@@ -22,7 +22,7 @@ python -m agent_app.journey --help
 
 默认 oncall 模板生成 `agent_app/journey.py`、`agent_app/customize.py` 和原审批应用的 `runtime.py`。连续教程直接使用已安装 SDK，无需下载仓库 examples 或手工复制文件；帮助中应列出 `agent`、`session`、`rag`、`memory`、`workflow`。
 
-a21 的模板会生成这两个文件。已生成项目不会自动改写；新目录生成后比较和迁移应用代码，为历史 Run 保留原版本。`python -m agent_app` 仍是审批写入教程，`python -m agent_app.journey` 使用只读工具及独立数据。
+a22 的模板会生成这两个文件。已生成项目不会自动改写；新目录生成后比较和迁移应用代码，为历史 Run 保留原版本。`python -m agent_app` 仍是审批写入教程，`python -m agent_app.journey` 使用只读工具及独立数据。
 
 后续命令都在生成的 `support-app` 项目目录执行。默认 `.ralf/support-journey/` 下有五个独立阶段数据库，分别保存执行记录、Session、Knowledge 与 Facts。各阶段用同一源码装配自己的数据，不会迁移或共享前一阶段的 Run／Session。
 
@@ -197,9 +197,9 @@ python -m agent_app.customize agent --data-dir .ralf/custom-support --command-id
 
 ### 安装前先核对应用组合
 
-在独立虚拟环境中安装 `relf-local-documents-example==0.1.0a21` 与配套的 `relf-agent==0.1.0a21` wheel。Python 导入为 `local_documents`，命令为 `relf-docs`。见[带摘要的安装命令](/zh/docs/installation/)。
+在独立虚拟环境中安装 `relf-local-documents-example==0.1.0a22` 与配套的 `relf-agent==0.1.0a22` wheel。Python 导入为 `local_documents`，命令为 `relf-docs`。见[带摘要的安装命令](/zh/docs/installation/)。
 
-从同一 [GitHub Release](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a21) 下载资料助手源码归档，核对 SHA-256，并解压示例配置和资料。按照[应用 README](repo:examples/local_documents/README.md)设置资料及输出根目录、模型和凭据环境变量。
+从同一 [GitHub Release](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a22) 下载资料助手源码归档，核对 SHA-256，并解压示例配置和资料。按照[应用 README](repo:examples/local_documents/README.md)设置资料及输出根目录、模型和凭据环境变量。
 
 ### 查询、预览与恢复原报告
 

@@ -13,12 +13,12 @@ sources: [docs/installation.md, docs/getting-started.md, docs/recovery-guide.md,
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install relf-agent==0.1.0a21
+python -m pip install relf-agent==0.1.0a22
 python -m pip check
 relf --version
 ```
 
-确认 `relf --version` 显示 `Relf-Agent 0.1.0a21`。已安装该版本可从第 2 步开始。资料助手和可选依赖见[安装与环境](/zh/docs/installation/)。
+确认 `relf --version` 显示 `Relf-Agent 0.1.0a22`。已安装该版本可从第 2 步开始。资料助手和可选依赖见[安装与环境](/zh/docs/installation/)。
 
 ## 2. 创建离线工单项目
 

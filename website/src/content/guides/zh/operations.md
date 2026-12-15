@@ -106,7 +106,7 @@ CLI 的 JSON stderr 可附上相同的 `diagnostics`，text 模式显示阶段�
 
 ## 用 Agent 观察事件并重连
 
-在安装了 a21 SDK 的独立目录中，保存为 `observe_agent.py`，执行 `python observe_agent.py`。这是无密钥、无外部服务的完整例子：提交后等待、先读一条持久事件，再从已交付游标继续，关闭后在原数据库重连。
+在安装了 a22 SDK 的独立目录中，保存为 `observe_agent.py`，执行 `python observe_agent.py`。这是无密钥、无外部服务的完整例子：提交后等待、先读一条持久事件，再从已交付游标继续，关闭后在原数据库重连。
 
 ```python
 import asyncio
@@ -166,7 +166,7 @@ asyncio.run(main())
 
 ```bash
 mkdir ../stream-app
-git show 074b4ade19dc907d5b108e0c8e872b4e50fdc71d:examples/stream_updates.py > ../stream-app/stream_updates.py
+git show 79a1d7911b6f7ddca08f99794e688ef53ea04bc8:examples/stream_updates.py > ../stream-app/stream_updates.py
 cd ../stream-app
 python stream_updates.py --db .ralf/stream-example.sqlite --command-id stream-1
 python stream_updates.py --db .ralf/stream-example.sqlite --command-id stream-1
@@ -217,7 +217,7 @@ API 和部分组合仍在 Alpha 阶段。部署判断使用你的实际组件与
 
 ## 验证基线与支持边界
 
-首用教程使用公开 SDK **0.1.0a21 Alpha**。涉及发布后修复的场景请使用[固定源码](/zh/docs/installation/#安装固定源码)。公开制品的验收范围见[交付记录](current-delivery:docs/current-delivery.md)。
+首用教程使用公开 SDK **0.1.0a22 Alpha**。复现仓库测试请使用[固定源码](/zh/docs/installation/#安装固定源码)。公开制品的验收范围见[交付记录](current-delivery:docs/current-delivery.md)。
 
 | 组合 | 文档状态 | 使用前继续验证 |
 | --- | --- | --- |

@@ -3,16 +3,16 @@ title: Build one support application
 description: Advance one generated application from an offline Agent through Sessions, RAG, explicit Facts and a sequential Workflow.
 locale: en
 slug: app-tutorial
-sources: [docs/support-journey.md, docs/installation.md, docs/agent-api.md, docs/session-api.md, docs/recall-and-rag.md, docs/managed-memory.md, docs/orchestration.md, docs/recovery-guide.md, docs/local-documents-assistant.md, docs/current-delivery.md, docs/releases/0.1.0a21.md]
+sources: [docs/support-journey.md, docs/installation.md, docs/agent-api.md, docs/session-api.md, docs/recall-and-rag.md, docs/managed-memory.md, docs/orchestration.md, docs/recovery-guide.md, docs/local-documents-assistant.md, docs/current-delivery.md, docs/releases/0.1.0a22.md]
 ---
 
 Follow ticket `INC-001` through five stages in one generated application: an Agent with a read-only tool, a persistent Session, local RAG, lasting Facts and a sequential Workflow. Each stage composes existing SDK components. The default provider is an offline fixture; it demonstrates execution and evidence plumbing without model credentials or network services.
 
-This tutorial uses the **0.1.0a21 Local SDK** from PyPI. It also works in the pinned source environment. Complete [installation](/en/docs/installation/) and the [approval quickstart](/en/docs/quickstart/) first. The stages below run without Temporal, Docker, embeddings or an external database. Online model compatibility and task quality need separate [testing and evaluation](/en/docs/testing/).
+This tutorial uses the **0.1.0a22 Local SDK** from PyPI. It also works in the pinned source environment. Complete [installation](/en/docs/installation/) and the [approval quickstart](/en/docs/quickstart/) first. The stages below run without Temporal, Docker, embeddings or an external database. Online model compatibility and task quality need separate [testing and evaluation](/en/docs/testing/).
 
 ## 1. Generate an editable application
 
-Activate the a21 environment, then choose a new project name in a writable directory:
+Activate the a22 environment, then choose a new project name in a writable directory:
 
 ```bash
 relf --format text init support-app
@@ -22,7 +22,7 @@ python -m agent_app.journey --help
 
 The default oncall template generates `agent_app/journey.py`, `agent_app/customize.py` and the original approval application's `runtime.py`. The journey uses the installed SDK directly, without downloading repository examples or copying a file manually. Help should list `agent`, `session`, `rag`, `memory` and `workflow`.
 
-The a21 template generates both files. Existing projects are not rewritten automatically: generate into a new directory, compare application code and preserve the original version for old Runs. `python -m agent_app` remains the approval/write tutorial; `python -m agent_app.journey` uses read-only tools and separate data.
+The a22 template generates both files. Existing projects are not rewritten automatically: generate into a new directory, compare application code and preserve the original version for old Runs. `python -m agent_app` remains the approval/write tutorial; `python -m agent_app.journey` uses read-only tools and separate data.
 
 Run all remaining commands from the generated `support-app` project directory. By default, `.ralf/support-journey/` contains five independent stage databases, including their execution history, Sessions, Knowledge and Facts. Each stage assembles its own data from the same source file; it does not migrate or share the preceding stage's Run or Session.
 
@@ -197,9 +197,9 @@ The repository [support journey (Chinese)](repo:docs/support-journey.md) describ
 
 ### Check the application combination before installation
 
-Install `relf-local-documents-example==0.1.0a21` with its matching `relf-agent==0.1.0a21` wheel in a dedicated virtual environment. The Python import is `local_documents` and the command is `relf-docs`. Use the verified [installation commands](/en/docs/installation/).
+Install `relf-local-documents-example==0.1.0a22` with its matching `relf-agent==0.1.0a22` wheel in a dedicated virtual environment. The Python import is `local_documents` and the command is `relf-docs`. Use the verified [installation commands](/en/docs/installation/).
 
-Get the companion source archive from the same [GitHub release](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a21), verify its SHA-256, and extract the configuration and demo documents. Follow the [application README](repo:examples/local_documents/README.md) to set document/output roots, the model and the credential environment variable.
+Get the companion source archive from the same [GitHub release](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a22), verify its SHA-256, and extract the configuration and demo documents. Follow the [application README](repo:examples/local_documents/README.md) to set document/output roots, the model and the credential environment variable.
 
 ### Query, preview and resume the original report
 

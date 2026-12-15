@@ -2,7 +2,7 @@
 
 独立的 Astro 静态官网。当前展示品牌为 **Relf-Agent**：**Reliable and Extensible Lifecycle Framework for Intelligent Agents**，可靠、可扩展的智能体全生命周期框架。定位：灵活构建智能体，可靠运行智能应用。
 
-Relf-Agent 的仓库为 [RalfNick/relf-agent](https://github.com/RalfNick/relf-agent)。首用教程面向 PyPI SDK **0.1.0a21**。`repository.json` 分别记录公开版本和文档核对的源码提交。两者可显示同一版本号，发布后才加入的行为需在双语页面标注“固定源码”，并通过 `git rev-parse HEAD` 核对。安装指南默认从正式 PyPI 安装 SDK，并从 GitHub Release 安装带 SHA-256 的资料助手 wheel。旧版任务使用原 SDK、配置和数据环境。
+Relf-Agent 的仓库为 [RalfNick/relf-agent](https://github.com/RalfNick/relf-agent)。首用教程面向 PyPI SDK **0.1.0a22**。`repository.json` 分别记录公开版本和文档核对的源码提交。两者可显示同一版本号，发布后才加入的行为需在双语页面标注“固定源码”，并通过 `git rev-parse HEAD` 核对。安装指南默认从正式 PyPI 安装 SDK，并从 GitHub Release 安装带 SHA-256 的资料助手 wheel。旧版任务使用原 SDK、配置和数据环境。
 
 2026-11-09 的[独立发布与上线验收](reviews/2026-11-09-framework-docs-deployment.md)记录双语文档发布及当时首次搜索失败的原始证据；后续搜索超时的修复、回归及部署复验见[搜索修复记录](reviews/2026-11-09-search-timeout-fix.md)。
 
@@ -41,7 +41,7 @@ npx astro preview status
 npx astro preview stop
 ```
 
-`npm run build` 会输出 32 个页面（3 个首页入口、28 篇双语文档与 404），创建双语 Pagefind 搜索索引，检查本地链接、资源与页内锚点。十四组文档按“开始使用／构建能力／运行与维护／查询与验证”组织，包含连续应用教程、持久用户输入、API 与 CLI 参考、测试与评估。首用和连续教程可用 a21 公开 wheel，需提取仓库示例时使用固定源码。
+`npm run build` 会输出 32 个页面（3 个首页入口、28 篇双语文档与 404），创建双语 Pagefind 搜索索引，检查本地链接、资源与页内锚点。十四组文档按“开始使用／构建能力／运行与维护／查询与验证”组织，包含连续应用教程、持久用户输入、API 与 CLI 参考、测试与评估。首用和连续教程可用 a22 公开 wheel，需提取仓库示例时使用固定源码。
 
 ## 域名与搜索引擎
 

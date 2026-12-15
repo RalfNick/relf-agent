@@ -56,7 +56,7 @@ relf --config runtime.toml --format text inspect RUN_ID
 
 ## 不需要模型时，直接运行 async Tool 流程
 
-a21 SDK 的 graph 模板还生成一个独立的订单／库存工具应用。从一个可写工作目录开始，选择不存在的目标：
+a22 SDK 的 graph 模板还生成一个独立的订单／库存工具应用。从一个可写工作目录开始，选择不存在的目标：
 
 ```bash
 relf --format text init ../my-tool-flow --template graph
@@ -115,7 +115,7 @@ relf --db .ralf/tool-graph.sqlite --format text inspect RUN_ID
 
 ```bash
 mkdir ../managed-node-app
-git show 074b4ade19dc907d5b108e0c8e872b4e50fdc71d:examples/managed_async_nodes.py > ../managed-node-app/managed_async_nodes.py
+git show 79a1d7911b6f7ddca08f99794e688ef53ea04bc8:examples/managed_async_nodes.py > ../managed-node-app/managed_async_nodes.py
 cd ../managed-node-app
 python managed_async_nodes.py --db .ralf/receipts.sqlite --command-id receipt-1 --pause-before-approval
 python managed_async_nodes.py --db .ralf/receipts.sqlite --command-id receipt-1
@@ -174,8 +174,8 @@ Temporal 的 SDK 入口为 `TemporalRuntime(providers={}, tools=ToolRegistry(), 
 在[固定源码](/zh/docs/installation/#安装固定源码)根目录运行下列命令，选择不存在的目标目录并保持虚拟环境激活。两个示例仅使用 Local SQLite 和只读算术。脚本仅对本地夹具内的已知操作自动批准。
 ```bash
 mkdir ../bounded-workflow-app
-git show 074b4ade19dc907d5b108e0c8e872b4e50fdc71d:examples/fan_out_workflow.py > ../bounded-workflow-app/fan_out_workflow.py
-git show 074b4ade19dc907d5b108e0c8e872b4e50fdc71d:examples/bounded_loop_workflow.py > ../bounded-workflow-app/bounded_loop_workflow.py
+git show 79a1d7911b6f7ddca08f99794e688ef53ea04bc8:examples/fan_out_workflow.py > ../bounded-workflow-app/fan_out_workflow.py
+git show 79a1d7911b6f7ddca08f99794e688ef53ea04bc8:examples/bounded_loop_workflow.py > ../bounded-workflow-app/bounded_loop_workflow.py
 cd ../bounded-workflow-app
 python fan_out_workflow.py --db .ralf/batch.sqlite --command-id batch-1 --pause-before-approval
 python fan_out_workflow.py --db .ralf/batch.sqlite --command-id batch-1

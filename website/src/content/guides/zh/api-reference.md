@@ -6,7 +6,7 @@ slug: api-reference
 sources: [docs/api-reference.md, docs/agent-api.md, docs/session-api.md, docs/user-input.md, docs/sdk-model-tools.md, docs/recovery-guide.md, docs/runtime-assembly.md, docs/getting-started.md, docs/agent-stream-updates.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/node-adapter-contracts.md, docs/http-tools.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md, docs/close-diagnostics.md, docs/static-workflows.md, docs/http-run-controls.md, docs/temporal-agent-api.md]
 ---
 
-这里汇总 a21 常用 SDK 和 CLI 入口。完整程序从[连续应用教程](/zh/docs/app-tutorial/)开始，Provider 装配见[模型与工具](/zh/docs/models-tools/)，各后端的契约见[运行与部署](/zh/docs/operations/)。
+这里汇总 a22 常用 SDK 和 CLI 入口。完整程序从[连续应用教程](/zh/docs/app-tutorial/)开始，Provider 装配见[模型与工具](/zh/docs/models-tools/)，各后端的契约见[运行与部署](/zh/docs/operations/)。
 
 ## 定义和可运行入口
 

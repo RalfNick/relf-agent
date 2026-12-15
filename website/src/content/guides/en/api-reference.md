@@ -6,7 +6,7 @@ slug: api-reference
 sources: [docs/api-reference.md, docs/agent-api.md, docs/session-api.md, docs/user-input.md, docs/sdk-model-tools.md, docs/recovery-guide.md, docs/runtime-assembly.md, docs/getting-started.md, docs/agent-stream-updates.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/node-adapter-contracts.md, docs/http-tools.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md, docs/close-diagnostics.md, docs/static-workflows.md, docs/http-run-controls.md, docs/temporal-agent-api.md]
 ---
 
-These are the common SDK and CLI entry points in a21. Start with the [application tutorial](/en/docs/app-tutorial/) for a complete program, or [models and tools](/en/docs/models-tools/) for provider setup. Backend-specific contracts are linked in [operations](/en/docs/operations/).
+These are the common SDK and CLI entry points in a22. Start with the [application tutorial](/en/docs/app-tutorial/) for a complete program, or [models and tools](/en/docs/models-tools/) for provider setup. Backend-specific contracts are linked in [operations](/en/docs/operations/).
 
 ## Definitions and runnable entries
 

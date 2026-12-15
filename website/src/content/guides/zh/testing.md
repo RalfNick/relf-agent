@@ -3,10 +3,10 @@ title: 测试与评估
 description: 运行离线应用回归、检查模型协议，并区分固定样例结果与真实任务质量。
 locale: zh
 slug: testing
-sources: [docs/sdk-model-tools.md, docs/business-evaluation.md, docs/task-evaluation.md, docs/planning-evaluation.md, docs/agent-api.md, docs/completion-verification.md, docs/agent-stream-updates.md, docs/managed-tools.md, docs/node-adapter-contracts.md, docs/adapter-contracts.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md, docs/http-tools.md, docs/current-delivery.md, docs/releases/0.1.0a21.md, docs/temporal-agent-api.md, docs/temporal-execution.md, docs/session-api.md, docs/managed-memory.md, docs/extending.md]
+sources: [docs/sdk-model-tools.md, docs/business-evaluation.md, docs/task-evaluation.md, docs/planning-evaluation.md, docs/agent-api.md, docs/completion-verification.md, docs/agent-stream-updates.md, docs/managed-tools.md, docs/node-adapter-contracts.md, docs/adapter-contracts.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md, docs/http-tools.md, docs/current-delivery.md, docs/releases/0.1.0a22.md, docs/temporal-agent-api.md, docs/temporal-execution.md, docs/session-api.md, docs/managed-memory.md, docs/extending.md]
 ---
 
-按[快速开始](/zh/docs/quickstart/)安装 SDK `0.1.0a21`，并激活对应虚拟环境。下面的离线示例使用固定 Provider，无需模型密钥、外部服务或 pytest。
+按[快速开始](/zh/docs/quickstart/)安装 SDK `0.1.0a22`，并激活对应虚拟环境。下面的离线示例使用固定 Provider，无需模型密钥、外部服务或 pytest。
 
 ## 先选择需要的证据
 
@@ -236,7 +236,7 @@ relf-evaluate-business --provider openai --model-env RELF_EVAL_MODEL \
 - [无模型 Tool 图](/zh/docs/workflows/)：默认流程和两次逐节点审批最终均为两个 Tool Action、0 个 Model Action、2 credits；重复控制不额外派发。
 - 自有适配器故障：分别观察业务结果、实际处理器结束和资源关闭；关闭失败不得丢弃原 cleanup／租约，返回校验失败不得新建替代请求。
 
-这些检查覆盖文档示例和部分执行契约。公开制品的验收见 [a21 交付记录](current-delivery:docs/current-delivery.md)。真实模型质量和实际服务组合需要按下文的方法验证。
+这些检查覆盖文档示例和部分执行契约。公开制品的验收见 [a22 交付记录](current-delivery:docs/current-delivery.md)。真实模型质量和实际服务组合需要按下文的方法验证。
 
 ## 回归验证会话、控制与写入恢复
 

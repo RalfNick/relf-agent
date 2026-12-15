@@ -106,7 +106,7 @@ CLI JSON stderr can include the same `diagnostics`. Text mode shows the stage an
 
 ## Observe events and reconnect with Agent
 
-In a separate directory with the a21 SDK installed, save `observe_agent.py` and run `python observe_agent.py`. This complete offline example submits and waits, reads one durable event, continues from its delivered cursor, then closes and reopens the same database to reconnect.
+In a separate directory with the a22 SDK installed, save `observe_agent.py` and run `python observe_agent.py`. This complete offline example submits and waits, reads one durable event, continues from its delivered cursor, then closes and reopens the same database to reconnect.
 
 ```python
 import asyncio
@@ -166,7 +166,7 @@ From the [pinned source](/en/docs/installation/#install-the-pinned-source) repos
 
 ```bash
 mkdir ../stream-app
-git show 074b4ade19dc907d5b108e0c8e872b4e50fdc71d:examples/stream_updates.py > ../stream-app/stream_updates.py
+git show 79a1d7911b6f7ddca08f99794e688ef53ea04bc8:examples/stream_updates.py > ../stream-app/stream_updates.py
 cd ../stream-app
 python stream_updates.py --db .ralf/stream-example.sqlite --command-id stream-1
 python stream_updates.py --db .ralf/stream-example.sqlite --command-id stream-1
@@ -217,7 +217,7 @@ APIs and some combinations remain Alpha. Evaluate deployment using evidence from
 
 ## Verified baseline and support boundaries
 
-The quickstart uses public SDK **0.1.0a21 Alpha**. Use the [pinned source](/en/docs/installation/#install-the-pinned-source) for post-release fixes. See the [release record](current-delivery:docs/current-delivery.md) for published artifact checks.
+The quickstart uses public SDK **0.1.0a22 Alpha**. Use the [pinned source](/en/docs/installation/#install-the-pinned-source) to reproduce repository tests. See the [release record](current-delivery:docs/current-delivery.md) for published artifact checks.
 
 | Combination | Documentation status | Your next verification |
 | --- | --- | --- |

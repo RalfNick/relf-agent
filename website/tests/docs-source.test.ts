@@ -51,7 +51,7 @@ test('missing pinned Git objects fail clearly without falling back to working-tr
       env: { ...process.env, GIT_OBJECT_DIRECTORY: join(root, 'missing-objects'), GIT_ALTERNATE_OBJECT_DIRECTORIES: '' },
     });
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /Cannot read pinned documentation source 074b4ade19dc907d5b108e0c8e872b4e50fdc71d:docs\/extending.md/);
+    assert.match(result.stderr, /Cannot read pinned documentation source 79a1d7911b6f7ddca08f99794e688ef53ea04bc8:docs\/extending.md/);
     assert.match(result.stderr, /A full checkout containing this Git object is required/);
   });
 });
