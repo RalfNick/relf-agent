@@ -3,7 +3,7 @@ title: Runtime & deployment
 description: Choose Local or Temporal and manage versioned configuration, execution allowances, observation and resource lifetimes.
 locale: en
 slug: operations
-sources: [docs/runtime-assembly.md, docs/agent-api.md, docs/agent-limits.md, docs/temporal-execution.md, docs/recovery-guide.md, docs/agent-stream-updates.md, docs/temporal-managed-nodes.md, docs/close-diagnostics.md, docs/current-delivery.md, docs/http-events.md, docs/http-run-controls.md]
+sources: [docs/runtime-assembly.md, docs/agent-api.md, docs/agent-limits.md, docs/temporal-execution.md, docs/recovery-guide.md, docs/agent-stream-updates.md, docs/temporal-managed-nodes.md, docs/close-diagnostics.md, docs/current-delivery.md, docs/http-events.md, docs/http-run-controls.md, docs/extending.md, docs/temporal-agent-api.md, docs/temporal-sessions.md, docs/temporal-session-data-reads.md, docs/temporal-session-data-writes.md, docs/temporal-session-trees.md]
 ---
 
 ## Choose an execution backend
@@ -20,9 +20,28 @@ Local does not automatically become a distributed scheduler. Temporal does not w
 
 This website is static and can be hosted on Cloudflare. A Python agent application needs its own Python execution environment or worker. Hosting the website does not run an agent or provide a Temporal service.
 
+## Choose Temporal session storage
+
+Decide which conversation data workers need to read or save. Configure the worker's `TemporalRuntime` as follows. The original Workflow History still controls execution order, Turn admission and recovery.
+
+| Goal | Configuration and limits |
+| --- | --- |
+| [Share a session](repo:docs/temporal-sessions.md) | Set `enable_sessions=True` for History-managed conversations. |
+| [Read external records](repo:docs/temporal-session-data-reads.md) | Supply `session_store` or register a session resource for a native Agent or sequential Workflow. With `session_writes` off, reads are bounded and existing sessions stay in place. |
+| [Save native or sequential sessions](repo:docs/temporal-session-data-writes.md) | With an external resource, set `enable_sessions=True` and `session_writes=True`. For save-v1 every sequential step must use the same actual data source and namespace. |
+| [Keep root and member conversations separate](repo:docs/temporal-session-trees.md) | Supported composite workflows also require the orchestration release and `session_topology=CompositeSessionTopology()` for tree-v1 and save-v2. |
+
+In the [pinned source](/en/docs/installation/#install-the-pinned-source), an admitted context read that times out keeps its Turn busy until History receives evidence of actual completion. Check the original run and worker before submitting another turn. See [recovery](/en/docs/recovery/).
+
+## Check scope and registered policies
+
+In the [pinned source](/en/docs/installation/#install-the-pinned-source), an optional `scope=None` selects `Scope("default", "local-owner")`. Have the trusted host construct `Scope(workspace, principal)` from authenticated identity. Empty dictionaries, empty strings and extra identity fields are rejected. Profile builders, Temporal context builders, tool executors and recall policies also default only on `None`. Custom objects are validated as supplied even if they evaluate to false. [Extension contracts](repo:docs/extending.md)
+
+Temporal authorization policies are synchronous. Return `None` on success or raise a typed denial. Explicit `policy_identity` requires a callable policy. Otherwise a custom policy must keep its own `identity` stable. Before dispatch, including for user input, the worker checks its registered object, callable and release identity. Register replacements separately and retain matching workers for old runs. These checks cover in-process registration. Deployments still need to ensure consistent code and dependencies across workers.
+
 ## Manage components with a profile
 
-After source installation, generate a new offline configuration project:
+With the SDK installed, generate a new offline configuration project.
 
 ```bash
 relf init my-config-agent --template config
@@ -143,11 +162,11 @@ Use `follow=False` for currently committed events and `max_events` for pages. Wi
 
 ## Explicit model text and async-tool progress
 
-Return to the **fixed framework checkout root** used for installation, keep its environment active and choose a new `../stream-app` directory:
+From the [pinned source](/en/docs/installation/#install-the-pinned-source) repository root, keep its environment active and choose a new `../stream-app` directory:
 
 ```bash
 mkdir ../stream-app
-git show 05538b5faaf03c6a8a4be4e82c0bb33265e097fb:examples/stream_updates.py > ../stream-app/stream_updates.py
+git show 074b4ade19dc907d5b108e0c8e872b4e50fdc71d:examples/stream_updates.py > ../stream-app/stream_updates.py
 cd ../stream-app
 python stream_updates.py --db .ralf/stream-example.sqlite --command-id stream-1
 python stream_updates.py --db .ralf/stream-example.sqlite --command-id stream-1
@@ -198,7 +217,7 @@ APIs and some combinations remain Alpha. Evaluate deployment using evidence from
 
 ## Verified baseline and support boundaries
 
-This site documents public SDK **0.1.0a21 Alpha** and pins the source used by the examples. The [release record](current-delivery:docs/current-delivery.md) describes the checks on the published artifacts.
+The quickstart uses public SDK **0.1.0a21 Alpha**. Use the [pinned source](/en/docs/installation/#install-the-pinned-source) for post-release fixes. See the [release record](current-delivery:docs/current-delivery.md) for published artifact checks.
 
 | Combination | Documentation status | Your next verification |
 | --- | --- | --- |

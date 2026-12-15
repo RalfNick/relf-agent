@@ -3,7 +3,7 @@ title: Approval & recovery
 description: Inspect the original operation, record a human decision and recover the original run from real evidence.
 locale: en
 slug: recovery
-sources: [docs/recovery-guide.md, docs/getting-started.md, docs/concepts.md, docs/agent-api.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/local-documents-assistant.md, docs/close-diagnostics.md, docs/static-workflows.md, docs/session-api.md]
+sources: [docs/recovery-guide.md, docs/getting-started.md, docs/concepts.md, docs/agent-api.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/local-documents-assistant.md, docs/close-diagnostics.md, docs/static-workflows.md, docs/session-api.md, docs/temporal-execution.md, docs/temporal-agent-api.md]
 ---
 
 ## Observe the original run
@@ -73,6 +73,16 @@ with create_engine(".ralf/runs.sqlite") as engine:
 ```
 
 This is an operation template. Replace the run, action and result with actual verified data. Placeholder values are not evidence. Remain paused when the effect cannot be confirmed. The framework does not promise cross-system exactly-once effects.
+
+### Worker changes during a Temporal write
+
+In the [pinned source](/en/docs/installation/#install-the-pinned-source), use the original Run, Action and `effect_key` to locate the executor and EffectJournal. Avoid resubmitting the write as a new task.
+
+1. **A receipt exists.** If the executor changed during a write, its completed receipt can stay with the original intent while that journal remains valid. Restore a worker matching the original release and queue. If only the acknowledgement (ACK) is missing, repair the journal route and call `await engine.drive(run_id)`.
+2. **The outcome is unknown.** A changed journal registration or missing evidence leaves the outcome uncertain. Restore the matching worker and check the business system with the original `effect_key`. The raw TemporalEngine offers `reconcile(..., query=True)` to query unknown effects. Keep the uncertainty recorded until you have evidence.
+3. **A context read timed out.** Only an eligible planning read for a selected Artifact resource on a standalone Run may retry once. History must first establish that the original read was never admitted or has actually ended. This rule excludes Session Turns, summary model calls and Artifact writes.
+
+See [external effects](repo:docs/temporal-execution.md#external-effects) and [runtime configuration](/en/docs/operations/).
 
 ## Cancellation and shutdown
 

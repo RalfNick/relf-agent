@@ -3,7 +3,7 @@ title: 能力总览
 description: 从业务目标选择 Agent、工具、记忆、知识与执行方式，逐步组合你的应用。
 locale: zh
 slug: overview
-sources: [docs/basic-capabilities.md, docs/concepts.md, docs/support-journey.md, docs/agent-stream-updates.md, docs/agent-api.md, docs/managed-tools.md, docs/http-tools.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/node-adapter-contracts.md, docs/local-documents-assistant.md, docs/current-delivery.md, docs/record-streams.md, docs/static-workflows.md, docs/vision-inputs.md]
+sources: [docs/basic-capabilities.md, docs/concepts.md, docs/support-journey.md, docs/agent-stream-updates.md, docs/agent-api.md, docs/managed-tools.md, docs/http-tools.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/node-adapter-contracts.md, docs/local-documents-assistant.md, docs/current-delivery.md, docs/record-streams.md, docs/static-workflows.md, docs/vision-inputs.md, docs/session-api.md, docs/temporal-agent-api.md, docs/temporal-execution.md, docs/managed-memory.md, docs/extending.md]
 ---
 
 ## Relf-Agent 用来解决什么
@@ -12,7 +12,7 @@ Relf-Agent 是开源 Python Agent 框架。你定义模型、业务工具与任�
 
 全称是 **Reliable and Extensible Lifecycle Framework for Intelligent Agents**，即**可靠、可扩展的智能体全生命周期框架**。定位是：**灵活构建智能体，可靠运行智能应用。** 模型推理、规划与成员协作提供智能能力，可替换组件支持业务定制，持久执行负责审批与恢复。
 
-Relf-Agent 的源码仓库为 `RalfNick/relf-agent`。当前公开 SDK 和配套资料助手均为 **0.1.0a21 Alpha**。本站教程使用同一 SDK 版本，并链接到固定源码。可从[安装与环境](/zh/docs/installation/)选择公开 wheel 或源码安装。
+从 [PyPI 安装 SDK](/zh/docs/installation/) 即可完成离线工单。配套资料助手由 GitHub Release 单独提供，两者当前均为 **0.1.0a21 Alpha**。
 
 一个典型工单流程是：读取工单 → 检索运维手册 → 提出变更 → 人工审批 → 执行工具 → 检查结果。可以先用一个 Agent 完成，再把固定步骤组合成 Workflow；需要成员协作时，再加入 Plan 或 Team。
 
@@ -32,7 +32,18 @@ Relf-Agent 的源码仓库为 `RalfNick/relf-agent`。当前公开 SDK 和配套
 | 复用 MCP、HTTP 接口、固定 CLI 或文件资料 | ToolSource、Workspace、Skills 与显式策略 | [集成与扩展](/zh/docs/integrations/) |
 | 用配置管理组件，按需接入独立 Worker | RuntimeProfile、版本化装配、Local／Temporal | [运行与部署](/zh/docs/operations/) |
 
-## 本次框架优化可以直接用在哪里
+## 从 a21 升级源码时要检查什么
+
+以下变化在公开 a21 发布后合入。先[安装固定源码](/zh/docs/installation/#安装固定源码)，再按场景核对。
+
+| 场景 | 需要检查的行为 |
+| --- | --- |
+| 打开历史 SQLite 数据库 | 首次可写打开会补建索引。提交下一轮前检查会话是否空闲。[会话与记忆](/zh/docs/sessions-memory/) |
+| 接入自定义组件 | 由宿主提供 Scope，检查显式传入的策略和记忆字段。[运行配置](/zh/docs/operations/) |
+| 操作 Temporal 中的任务 | 用原 RunRef 等待可处理的请求。已提交的审批可能先于查询结果到达。[控制与观察](/zh/docs/api-reference/) |
+| 写入后 Worker 中断 | 按原操作标识核对业务结果，保留原回执。[恢复步骤](/zh/docs/recovery/) |
+
+## 从示例开始构建应用
 
 - **更轻的应用入口：** 从 `Agent(model=..., tools=...)` 开始，使用 AgentRun 等待、观察与控制；共享 Runtime 保留原资源归属。见[模型与工具](/zh/docs/models-tools/)。
 - **连续应用开发：** 生成的 `agent_app.journey`／`customize` 连接 Session、RAG、Facts、Workflow 及组件替换。见[连续教程](/zh/docs/app-tutorial/)。

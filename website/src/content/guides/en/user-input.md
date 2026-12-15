@@ -3,7 +3,7 @@ title: Durable user input
 description: Pause an original run for a question, submit a targeted JSON answer and resume across processes.
 locale: en
 slug: user-input
-sources: [docs/user-input.md, docs/agent-api.md, docs/session-api.md, docs/recovery-guide.md, docs/http-run-controls.md, docs/mcp-http.md]
+sources: [docs/user-input.md, docs/agent-api.md, docs/session-api.md, docs/recovery-guide.md, docs/http-run-controls.md, docs/mcp-http.md, docs/temporal-agent-api.md]
 ---
 
 Use durable input when an application needs a missing parameter or clarification. An explicitly registered `request_input` tool pauses its original Run at `waiting_input`. The question survives shutdown and restart. Business approval, a new conversation Turn and a reply to this question are different operations. Ordinary output such as `{"status":"needs_input"}` does not create a durable question.
@@ -124,9 +124,12 @@ async def main():
     async with Runtime(engine, owned=True) as runtime:
         agent = runtime.create_agent(spec)
         run = await agent.submit("Check deployment", command_id="sdk-request-1")
-        observed = await run.wait()
+        observed = await run.wait_for_control(wait_timeout=10)
         print(observed.snapshot.state)
-        question = next((q for q in await run.pending() if q["kind"] == "input"), None)
+        question = next((q for q in observed.controls if q["kind"] == "input"), None)
+        if observed.wait_reason == "observation_timeout":
+            print(observed.wait_reason, run.ref.to_dict())
+            return
         if question is not None:
             receipt = await run.send_input(
                 question["pending_id"], question["target_digest"], "production",
@@ -135,7 +138,7 @@ async def main():
             if receipt.apply_state != "applied":
                 raise RuntimeError(receipt)
             print(receipt.apply_state)
-        result = await run.wait(terminal_only=True)
+        result = await run.wait(wait_timeout=10, terminal_only=True)
         print(result.snapshot.state, result.snapshot.result)
 
 
@@ -150,21 +153,28 @@ To change the model, replace `OfflineInputProvider` with your configured provide
 
 An open question keeps its Session busy. `Session.submit()` and `Session.run()` request a **new Turn** and can raise `SessionBusy`; they cannot answer the previous Turn. Use the original Run's `send_input()`, finish or explicitly cancel that Turn, then wait for the Session to become idle. Rebinding is also idle-only.
 
-For a Team, graph or nested child, `root.pending()` includes each question's original owner RunRef in `ref`. The following is a **usage fragment** inside an already configured Runtime with an existing `root` handle; it is not a standalone program:
+Children in a Team or graph may ask different questions. This fragment assumes an existing `runtime` and `root`. The user has reviewed the question and reply Schema and chosen `pending_id`, `target_digest` and `answer`. Use `command_id` to identify this reply.
 
 ```python
 from relf_agent import RunRef
 
-question = next(q for q in await root.pending() if q["kind"] == "input")
-owner = await runtime.aattach(RunRef.from_dict(question["ref"]))
-receipt = await owner.send_input(
-    question["pending_id"], question["target_digest"], "production",
-    command_id="child-answer-1",
-)
-print(receipt.apply_state)
+observed = await root.wait_for_control(wait_timeout=10)
+question = next((
+    q for q in observed.controls
+    if q["kind"] == "input" and q["pending_id"] == pending_id
+    and q["target_digest"] == target_digest
+), None)
+if question is None:
+    print(observed.wait_reason, observed.snapshot.state)
+else:
+    owner = await runtime.aattach(RunRef.from_dict(question["ref"]))
+    receipt = await owner.send_input(
+        pending_id, target_digest, answer, command_id=command_id,
+    )
+    print(receipt.apply_state)
 ```
 
-Reply to that owner, preserving its target digest. A root `wait()` can return `wait_reason="control_available"` while its authoritative snapshot still says `running` because a sibling is executing. Read `pending()` to find the owner; this observation does not declare all handlers stopped. A sibling's approval or unknown effect remains an independent control. `terminal_only=True` keeps waiting for terminal state and is unsuitable for discovering unanswered questions.
+If nothing matches, check the wait reason and current requests and retain the original RunRef. Never reuse the answer for a different question. The root may still be `running` when you see `control_available`. Handle sibling approvals and unknown writes separately. Use `terminal_only=True` for the final outcome. See [API reference](/en/docs/api-reference/).
 
 Closing a Local owned Runtime can park a stable input wait after actual sibling handlers finish. Retain the original RunRef, database and release; attach it in the matching Runtime, inspect pending controls and answer its owner. Observation timeout, cancelling `wait()` or disconnecting does not answer or cancel the Run. `CloseIncomplete` requires resolving the original outstanding resources and retrying normal close; do not delete leases to force a restart.
 

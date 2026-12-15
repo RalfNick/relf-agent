@@ -3,7 +3,7 @@ title: 持久用户输入
 description: 让原 Run 等待问题，提交带目标身份的 JSON 答案，并跨进程恢复执行。
 locale: zh
 slug: user-input
-sources: [docs/user-input.md, docs/agent-api.md, docs/session-api.md, docs/recovery-guide.md, docs/http-run-controls.md, docs/mcp-http.md]
+sources: [docs/user-input.md, docs/agent-api.md, docs/session-api.md, docs/recovery-guide.md, docs/http-run-controls.md, docs/mcp-http.md, docs/temporal-agent-api.md]
 ---
 
 应用缺少参数或需要澄清时，可以使用持久用户输入。显式注册的 `request_input` 工具让原 Run 停在 `waiting_input`，关闭和重启后仍保留同一个问题。业务审批、新的会话 Turn 与回答旧问题是不同操作。普通业务输出 `{"status":"needs_input"}` 不会自动创建持久问题。
@@ -124,9 +124,12 @@ async def main():
     async with Runtime(engine, owned=True) as runtime:
         agent = runtime.create_agent(spec)
         run = await agent.submit("Check deployment", command_id="sdk-request-1")
-        observed = await run.wait()
+        observed = await run.wait_for_control(wait_timeout=10)
         print(observed.snapshot.state)
-        question = next((q for q in await run.pending() if q["kind"] == "input"), None)
+        question = next((q for q in observed.controls if q["kind"] == "input"), None)
+        if observed.wait_reason == "observation_timeout":
+            print(observed.wait_reason, run.ref.to_dict())
+            return
         if question is not None:
             receipt = await run.send_input(
                 question["pending_id"], question["target_digest"], "production",
@@ -135,7 +138,7 @@ async def main():
             if receipt.apply_state != "applied":
                 raise RuntimeError(receipt)
             print(receipt.apply_state)
-        result = await run.wait(terminal_only=True)
+        result = await run.wait(wait_timeout=10, terminal_only=True)
         print(result.snapshot.state, result.snapshot.result)
 
 
@@ -150,21 +153,28 @@ asyncio.run(main())
 
 开放问题让 Session 保持 busy。`Session.submit()` 和 `Session.run()` 请求的是**新 Turn**，可能抛出 `SessionBusy`，不能用来回答上一 Turn。应调用原 Run 的 `send_input()`，完成或显式取消该 Turn，再等待 Session idle；rebind 同样要求 idle。
 
-在 Team、图或嵌套子任务中，`root.pending()` 的 `ref` 包含问题原 owner 的 RunRef。下面是已有 Runtime 和 `root` handle 中的**用法片段**，不是独立程序：
+在 Team 或图中，子任务可能分别提出问题。下面的片段假设已有 `runtime` 和 `root`，并已由用户查看问题与回复 Schema，选定 `pending_id`、`target_digest` 与 `answer`。`command_id` 标识这一次回复。
 
 ```python
 from relf_agent import RunRef
 
-question = next(q for q in await root.pending() if q["kind"] == "input")
-owner = await runtime.aattach(RunRef.from_dict(question["ref"]))
-receipt = await owner.send_input(
-    question["pending_id"], question["target_digest"], "production",
-    command_id="child-answer-1",
-)
-print(receipt.apply_state)
+observed = await root.wait_for_control(wait_timeout=10)
+question = next((
+    q for q in observed.controls
+    if q["kind"] == "input" and q["pending_id"] == pending_id
+    and q["target_digest"] == target_digest
+), None)
+if question is None:
+    print(observed.wait_reason, observed.snapshot.state)
+else:
+    owner = await runtime.aattach(RunRef.from_dict(question["ref"]))
+    receipt = await owner.send_input(
+        pending_id, target_digest, answer, command_id=command_id,
+    )
+    print(receipt.apply_state)
 ```
 
-向该 owner 回答并保留其 target digest。兄弟任务仍在执行时，根任务 `wait()` 可以返回 `wait_reason="control_available"`，而权威快照依旧为 `running`。读取 `pending()` 找到实际 owner；这一观察不代表所有 handler 已停止。兄弟任务的审批或未知效果仍须分别处理。`terminal_only=True` 会继续等待终态，不适合发现尚未回答的问题。
+若没有匹配项，检查等待原因和当前请求，保留原 RunRef。不要将旧答案交给下一条问题。根任务仍为 `running` 时也可能返回 `control_available`，其他子任务的审批和未知写入需要分别处理。`terminal_only=True` 适合等待最终结果。详见 [API 参考](/zh/docs/api-reference/)。
 
 Local owned Runtime 在实际兄弟 handler 完成后，可以关闭并停放稳定的输入等待。保留原 RunRef、数据库与 release，在匹配 Runtime 中 attach 后检查 pending controls，再回答实际 owner。观察超时、取消 `wait()` 或连接断开不会回答或取消 Run。`CloseIncomplete` 要求先处理原来的未释放资源，再正常重试关闭，不能删除租约来强行重启。
 

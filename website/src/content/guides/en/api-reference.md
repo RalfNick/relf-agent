@@ -1,9 +1,9 @@
 ---
 title: API & CLI reference
-description: Find common Local Agent, Runtime, Session and CLI signatures, return values and recovery contracts.
+description: Look up Agent, Session and CLI calls and compare how Local and Temporal handle waits, controls and shutdown.
 locale: en
 slug: api-reference
-sources: [docs/api-reference.md, docs/agent-api.md, docs/session-api.md, docs/user-input.md, docs/sdk-model-tools.md, docs/recovery-guide.md, docs/runtime-assembly.md, docs/getting-started.md, docs/agent-stream-updates.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/node-adapter-contracts.md, docs/http-tools.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md, docs/close-diagnostics.md, docs/static-workflows.md, docs/http-run-controls.md]
+sources: [docs/api-reference.md, docs/agent-api.md, docs/session-api.md, docs/user-input.md, docs/sdk-model-tools.md, docs/recovery-guide.md, docs/runtime-assembly.md, docs/getting-started.md, docs/agent-stream-updates.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/node-adapter-contracts.md, docs/http-tools.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md, docs/close-diagnostics.md, docs/static-workflows.md, docs/http-run-controls.md, docs/temporal-agent-api.md]
 ---
 
 These are the common SDK and CLI entry points in a21. Start with the [application tutorial](/en/docs/app-tutorial/) for a complete program, or [models and tools](/en/docs/models-tools/) for provider setup. Backend-specific contracts are linked in [operations](/en/docs/operations/).
@@ -37,6 +37,7 @@ All facade calls below are awaited. `command_id` is required for submitting busi
 | `agent.submit(input, *, command_id, budget=32)` | `AgentRun` | Durably submits and wakes hosted execution. Keep `.ref` and `.receipt`. |
 | `agent.run(input, *, command_id, wait_timeout=None, terminal_only=False, budget=32)` | `WaitResult` | Submit followed by wait. It does not return the business output directly. |
 | `run.wait(*, wait_timeout=None, terminal_only=False)` | `WaitResult` | Observes committed facts. Default timeout is unbounded; default returns on terminal state or a human/recovery pause. |
+| `run.wait_for_control(*, wait_timeout=None)` | `ControlWaitResult` | Wait for actionable requests, terminal state or observation timeout. Read the available requests from `.controls`. |
 | `run.status()` | `RunSnapshot` | Pure observation: `state`, `result`, `error`, `pending`, `actions`, `state_revision`. |
 | `run.events(*, after=0, limit=1000)` | list of `RunEvent` | Ordered events. Page with the last `seq`; `event_id` is `run_id:seq`. |
 | `run.diagnostics()` | `RunDiagnostics` | Snapshot plus original manifest, release digest, budget and optional workflow details. |
@@ -95,7 +96,18 @@ A Session retains one unfinished Turn, including approval, input and unknown eff
 
 ## Pending work and controls
 
-`await run.pending()` returns original pending evidence, including nested owners. Each item includes `ref`; attach that owner with `runtime.attach(RunRef.from_dict(item["ref"]))`. Inspect `kind` before choosing a control. An `auxiliary` item may describe a context/memory/save obligation; it is not an approval request.
+`await run.pending()` returns current pending records. It can be empty or include child tasks. Check `kind` first. An `auxiliary` record can describe context, memory or save work and cannot be approved directly. To wait for actionable work, use `observed = await run.wait_for_control(wait_timeout=10)`.
+
+- For `control_available`, read `observed.controls`. Use each item's `ref` to reach the requesting task with `owner = await runtime.aattach(RunRef.from_dict(item["ref"]))`. The root may still be `running`.
+- `state_reached` indicates a terminal state here. `observation_timeout` means the wait expired. In both cases `controls` is an empty tuple. Inspect `observed.snapshot.state`. Ordinary `wait()` returns a `WaitResult` without `controls`.
+
+### Stale state after a Temporal approval
+
+In the [pinned source](/en/docs/installation/#install-the-pinned-source), live handles for one RunRef on the same Runtime share validated snapshots. `wait(wait_timeout=0)` reads only the cache. `status()` and `diagnostics()` return their own query results. A lower `state_revision` cannot replace a newer cached snapshot or update its `observed_at`.
+
+Once a control takes effect, a delayed old approval cannot become actionable again. `pending()` refreshes a stale result once, returning an empty list if still stale. `wait_for_control()` keeps polling within the original deadline. At expiry you may receive the pre-control snapshot with its original timestamp. Avoid approving again based on that snapshot. A transport `TimeoutError` propagates directly. [Temporal observation contract](repo:docs/temporal-agent-api.md#observation-and-explicit-controls)
+
+### Apply controls to the original owner
 
 | Awaited method on the original owner | Returns / contract |
 | --- | --- |
@@ -105,7 +117,7 @@ A Session retains one unfinished Turn, including approval, input and unknown eff
 | `run.cancel(*, command_id)` | `CommandReceipt`; records an explicit stop decision. |
 | `run.resume()` | `AgentRun`; wakes original hosted execution. No new submission or control receipt is created. |
 
-For approvals use the item's `action_id` and `digest`; for input use `pending_id` and `target_digest`. Hosted facade controls wake the original root; an applied input reply continues its original Run. Raw `engine.approve` / `engine.send_input` and CLI controls only record the decision: explicitly drive/resume afterward. See the complete [input reply sequence](/en/docs/user-input/) and [approval/recovery path](/en/docs/recovery/).
+For approvals use the item's `action_id` and `digest`; for input use `pending_id` and `target_digest`. Hosted facade controls wake the original root; an applied input reply continues its original Run. Raw Local `engine.approve` / `engine.send_input` and CLI controls only record the decision: explicitly drive/resume afterward. See the complete [input reply sequence](/en/docs/user-input/) and [approval/recovery path](/en/docs/recovery/).
 
 ## Identity, receipts and reconnect
 
@@ -120,13 +132,15 @@ For approvals use the item's `action_id` and `digest`; for input use `pending_id
 
 Use distinct, stable control IDs per Run/action/digest/decision. Repeating a decision retries that same ID. A fixed ID such as `approve-1` cannot approve every later action. `Scope(workspace="default", principal="local-owner")` comes from the trusted host; it is not enterprise authentication.
 
-After closing, reconstruct the original engine/components/database and Runtime, then `runtime.attach(saved_ref)` (or `await runtime.aattach(saved_ref)`). Attach/status/events are observations; explicitly `await run.resume()` or apply a required control to continue. A `RunRef` contains no client or credentials and is not an execution authority or a database backup.
+Rebuild the matching Runtime and reconnect with `await runtime.aattach(saved_ref)`. Local also supports synchronous `runtime.attach(saved_ref)`. Temporal clients require async attachment. Connecting and querying only observe the run. Use `await run.resume()` or an appropriate control when the run needs to advance. Preserve the original database or Temporal service and matching workers. `RunRef` stores addressing and identity information only.
 
 ## Ownership and errors
 
-Use `async with` for Agent/Runtime. Standalone Agent closes its created Runtime. Closing a borrowed Agent only detaches it. A Runtime drains its hosted work and closes the engine only with `owned=True`; `LocalEngine` owns its Store/Coordinator. Directly injected Providers, clients and other borrowed components remain their owner's responsibility. Profile builders can explicitly own resources.
+Use `async with` for Agent/Runtime. Standalone Agent closes its created Runtime. Closing a borrowed Agent only detaches it. A Local Runtime drains its hosted work and closes the engine only with `owned=True`; `LocalEngine` owns its Store/Coordinator. Directly injected Providers, clients and other borrowed components remain their owner's responsibility. Profile builders can explicitly own resources.
 
-Default close policy is `drain`, with a 30-second close timeout. `aclose()` returns `CloseReport(state, parked, owned)`. `CloseIncomplete` retains the report and shutdown responsibility: keep resources and retry `aclose()`. `close_policy="cancel"` requests cancellation and waits for actual managed work to settle; neither policy establishes rollback of remote writes.
+Temporal clients support only `close_policy="detach"`. Workers can continue after the client closes. Cancellation requires a separate control.
+
+The default Local close policy is `drain`, with a 30-second close timeout. `aclose()` returns `CloseReport(state, parked, owned)`. `CloseIncomplete` retains the report and shutdown responsibility: keep resources and retry `aclose()`. `close_policy="cancel"` requests cancellation and waits for actual managed work to settle; neither policy establishes rollback of remote writes.
 
 An owned Agent validates close options and call origin before detaching; a rejected preflight leaves it usable. Once shutdown actually starts, new work is refused even if the close wait times out or is cancelled, while retained cleanup remains retryable. Use and close async resources on their creation loop; reentrant closure from a resource callback differs from external concurrent close observation. A context-body error stays primary when close preflight also fails.
 

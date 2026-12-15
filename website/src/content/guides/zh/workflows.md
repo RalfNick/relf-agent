@@ -83,7 +83,7 @@ relf --db .ralf/tool-graph.sqlite --format text inspect RUN_ID
 
 `tool-runtime.toml` 显式声明 `providers = {}`，`tool-graph.json` 定义节点和映射，`agent_app/tool_runtime.py` 注册 `order-fixture` 及原恢复工厂。替换其中两个 async 函数即可接自己的业务；同步注册工厂只装配工具，异步客户端按[异步装配](repo:docs/async-assembly.md)管理，不能返回未等待的 coroutine。
 
-上述普通 Tool／Transform 流程使用有限 Local 图，`providers={}` 仍须显式填写。普通 Agent／混合图需要可解析的 Provider；下方另列 Temporal 无模型 executor 节点的显式注册条件。Tool 节点复用原 Action、预算、授权、审批、回执和未知效果核验；不是任意节点／reducer 或逐记录数据流。原 a8 包没有这些生成文件。
+上述普通 Tool／Transform 流程使用有限 Local 图，`providers={}` 仍须显式填写。普通 Agent／混合图需要可解析的 Provider；下方另列 Temporal 无模型 executor 节点的显式注册条件。Tool 节点复用原 Action、预算、授权、审批、回执和未知效果核验；不是任意节点／reducer 或逐记录数据流。
 
 ### 给新工具流程加审批
 
@@ -111,11 +111,11 @@ relf --db .ralf/tool-graph.sqlite --format text inspect RUN_ID
 
 已有异步业务组件、完整数组输入或独立配置时，可以使用 `GraphNode(executor="receipt", config={...})`，不必包装成模型 Agent。组件提供非空、有限 JSON 对象 `identity` 和真正的 `async execute(input, config, context)`；`NodeExecutorRegistry.register(NodeExecutorSpec(..., effect="..."), component)` 显式注册。`input` 是完整有限 JSON，`config` 是独立对象；同步函数返回 coroutine 不满足端口。组件无需继承框架类。`effect="queryable_write"` 还必须实现真正异步的 `reconcile(input, config, context)`；其他效果类别可选。
 
-回到安装所用的**固定框架源码根目录**，保持虚拟环境激活，选择不存在的 `../managed-node-app`：
+进入[固定源码](/zh/docs/installation/#安装固定源码)的仓库根目录，保持虚拟环境激活，选择不存在的 `../managed-node-app`：
 
 ```bash
 mkdir ../managed-node-app
-git show 05538b5faaf03c6a8a4be4e82c0bb33265e097fb:examples/managed_async_nodes.py > ../managed-node-app/managed_async_nodes.py
+git show 074b4ade19dc907d5b108e0c8e872b4e50fdc71d:examples/managed_async_nodes.py > ../managed-node-app/managed_async_nodes.py
 cd ../managed-node-app
 python managed_async_nodes.py --db .ralf/receipts.sqlite --command-id receipt-1 --pause-before-approval
 python managed_async_nodes.py --db .ralf/receipts.sqlite --command-id receipt-1
@@ -171,11 +171,11 @@ Temporal 的 SDK 入口为 `TemporalRuntime(providers={}, tools=ToolRegistry(), 
 - `FanOutDAGPlanner(worker="worker", reducer=None, items_path=(), max_items=32)` 将非空列表展开成初始 DAG。每项用 `map-0000` 等稳定键标识，对应输入下标。可选汇总成员在所有 Worker 结果被采纳后，接收这些键到结果的映射。配置汇总时将它计入 `max_steps`；并发、每个子 Run 的预算及审批仍由原定义控制。超量输入会被拒绝。
 - `BoundedLoopPolicy(worker="worker", max_iterations=3)` 同时注册为 Planner 和 PlanVerifier，定义选择 `planner="bounded-loop"` 与 `verifier="bounded-loop"`，并使用 `plan_mode="dag"`。每轮 Worker 接收 `task`、`previous`（首轮为 null）和从 1 开始的 `iteration`。默认检查采纳结果中的 `done == true`。达到上限还没满足条件时，核验失败并给出 `loop_iteration_limit`。如允许 N 轮，至少为原定义保留 N 个步骤和 N 个修订，以及足够预算。只选择 Planner 会让默认 Verifier 在首轮完成。
 
-在安装时的固定源码根目录运行下列命令，选择不存在的目标目录并保持虚拟环境激活。两个示例仅使用 Local SQLite 和只读算术。脚本仅对本地夹具内的已知操作自动批准。
+在[固定源码](/zh/docs/installation/#安装固定源码)根目录运行下列命令，选择不存在的目标目录并保持虚拟环境激活。两个示例仅使用 Local SQLite 和只读算术。脚本仅对本地夹具内的已知操作自动批准。
 ```bash
 mkdir ../bounded-workflow-app
-git show 05538b5faaf03c6a8a4be4e82c0bb33265e097fb:examples/fan_out_workflow.py > ../bounded-workflow-app/fan_out_workflow.py
-git show 05538b5faaf03c6a8a4be4e82c0bb33265e097fb:examples/bounded_loop_workflow.py > ../bounded-workflow-app/bounded_loop_workflow.py
+git show 074b4ade19dc907d5b108e0c8e872b4e50fdc71d:examples/fan_out_workflow.py > ../bounded-workflow-app/fan_out_workflow.py
+git show 074b4ade19dc907d5b108e0c8e872b4e50fdc71d:examples/bounded_loop_workflow.py > ../bounded-workflow-app/bounded_loop_workflow.py
 cd ../bounded-workflow-app
 python fan_out_workflow.py --db .ralf/batch.sqlite --command-id batch-1 --pause-before-approval
 python fan_out_workflow.py --db .ralf/batch.sqlite --command-id batch-1

@@ -3,7 +3,7 @@ title: Testing & evaluation
 description: Run an offline application regression, check model protocols, and separate fixture results from live task quality.
 locale: en
 slug: testing
-sources: [docs/sdk-model-tools.md, docs/business-evaluation.md, docs/task-evaluation.md, docs/planning-evaluation.md, docs/agent-api.md, docs/completion-verification.md, docs/agent-stream-updates.md, docs/managed-tools.md, docs/node-adapter-contracts.md, docs/adapter-contracts.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md, docs/http-tools.md, docs/current-delivery.md, docs/releases/0.1.0a21.md]
+sources: [docs/sdk-model-tools.md, docs/business-evaluation.md, docs/task-evaluation.md, docs/planning-evaluation.md, docs/agent-api.md, docs/completion-verification.md, docs/agent-stream-updates.md, docs/managed-tools.md, docs/node-adapter-contracts.md, docs/adapter-contracts.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md, docs/http-tools.md, docs/current-delivery.md, docs/releases/0.1.0a21.md, docs/temporal-agent-api.md, docs/temporal-execution.md, docs/session-api.md, docs/managed-memory.md, docs/extending.md]
 ---
 
 Install SDK `0.1.0a21` using [quickstart](/en/docs/quickstart/) and activate its virtual environment. The offline examples below use fixed providers and require no model key, external service or pytest.
@@ -198,7 +198,7 @@ The safe installed default is:
 relf-evaluate-planning
 ```
 
-It reports `not_run`, 20 total cases, zero calls and `model_quality: null`. To run the source fixture, return to the published repository checkout root used for installation (the file is not created in your test directory):
+Expect `not_run`, 20 cases, zero calls and `model_quality: null`. [Install the pinned source](/en/docs/installation/#install-the-pinned-source) and run the next example from its repository root to access the fixture file.
 
 ```bash
 relf-evaluate-planning --fixture evals/planning-fixtures.json \
@@ -237,6 +237,40 @@ After the existing offline regressions on this page, check these maintenance cap
 - Adapter failures: inspect business results, actual handler completion and resource cleanup separately. Keep original cleanup/leases after a failed close; do not create substitute requests after a return-value validation failure.
 
 These checks cover the documented examples and selected execution contracts. The [a21 release record](current-delivery:docs/current-delivery.md) covers the published artifacts. Use the checks below for model quality and your own service combinations.
+
+## Regression tests for sessions, controls and write recovery
+
+[Install the pinned source](/en/docs/installation/#install-the-pinned-source) and run these tests at the repository root. Use an isolated environment and test data. No live model or Temporal Service is required.
+
+```bash
+python -m pip install -e '.[dev,temporal]'
+python -m pytest -q \
+  tests/test_runtime_registration_boundaries.py \
+  tests/test_sqlite_obligation_index.py \
+  tests/test_memory_pipeline.py \
+  tests/test_temporal_agent_lifecycle.py \
+  tests/test_temporal_agent_controls.py \
+  tests/test_temporal_context_read_state.py \
+  tests/test_temporal_effect_registration.py \
+  tests/test_temporal_user_input.py
+```
+
+| Scenario | Expected evidence |
+| --- | --- |
+| SQLite upgrade, rollback and reopen | Original session blockers and unresolved writes remain discoverable. Settled history with no outstanding work avoids per-record loading. |
+| Custom policies and memory extraction | Explicit configuration survives. Replaying the [preference example](/en/docs/sessions-memory/) keeps one Fact for the selected field. |
+| Delayed approval and input queries | Old results cannot restore a handled prompt. Observation timeout does not trigger resubmission. |
+| Read timeout and write recovery | Admitted session reads retain the original Turn. A change of executor or journal cannot redirect reconciliation to a replacement implementation. |
+
+These checks use local resources and test doubles. Before deployment, verify restart, History replay and receipt recovery on your own Temporal Service, workers and journal backend.
+
+### Additional checks before deployment
+
+Four cases failed in the [SDK CI run for `074b4ade19dc`](https://github.com/RalfNick/relf-agent/actions/runs/49283144323). These observations apply to that run. Record the SDK commit and deployment configuration when repeating them.
+
+- Two **Connected Coding** cancellation tests on Python 3.13 timed out waiting for a test dependency to become ready. Verify readiness separately from cleanup after cancellation.
+- A **Temporal graph with file-backed Artifacts** returned `failed` in an approval and restart scenario. Verify that the original run and its children recover and reach `succeeded`.
+- For **Temporal dynamic graph checkpoints** with registry protocol v4, the source Run failed before reaching `waiting_approval`. Confirm that the original task pauses for approval before testing independent branch execution.
 
 ## Verify new workflow and HTTP integrations
 

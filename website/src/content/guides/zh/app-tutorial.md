@@ -8,7 +8,7 @@ sources: [docs/support-journey.md, docs/installation.md, docs/agent-api.md, docs
 
 围绕工单 `INC-001`，在同一生成应用中完成五个阶段：带只读工具的 Agent、持久 Session、本地 RAG、长期 Facts 和顺序 Workflow。每个阶段组合现有 SDK 组件。默认 Provider 是离线替身，无需模型凭据与网络服务，用于验证执行流程与证据传递。
 
-本教程面向固定源码提交 `05538b5faaf03c6a8a4be4e82c0bb33265e097fb` 的 **0.1.0a21 Local SDK**。先完成[安装](/zh/docs/installation/)和[审批首用教程](/zh/docs/quickstart/)。以下阶段不需要 Temporal、Docker、Embedding 或外部数据库。线上模型兼容性与任务质量需要另外进行[测试与评估](/zh/docs/testing/)。
+本教程使用 PyPI 的 **0.1.0a21 Local SDK**，也可在固定源码环境中运行。先完成[安装](/zh/docs/installation/)和[审批首用教程](/zh/docs/quickstart/)。以下阶段不需要 Temporal、Docker、Embedding 或外部数据库。线上模型兼容性与任务质量需要另外进行[测试与评估](/zh/docs/testing/)。
 
 ## 1. 生成可编辑的应用
 

@@ -80,6 +80,11 @@ def verify_command_recipes(locale, directory, sdk, env):
         return run(["bash", "-eu", "-c", code], cwd, env, timeout=timeout)
 
     quickstart = blocks(locale, "quickstart", "bash")
+    home = (WEBSITE / "src/components/Home.astro").read_text()
+    start_command = re.search(r"const runCode = ('.*');", home)
+    assert start_command and ast.literal_eval(start_command[1]) == quickstart[1], (
+        "Home and quickstart must create the same project and use the same database"
+    )
     checkout = directory / "quickstart" / "sdk"
     checkout.mkdir(parents=True)
     initial = json_records(bash(quickstart[1], checkout))[-1]
@@ -526,6 +531,17 @@ with TemporaryDirectory(prefix="relf-website-examples-") as tmp:
             output = execute(session, directory / "session_agent.py", env)
             assert output.count("succeeded {'order': '123'}") == 2, output
 
+        preferences = next(
+            code for code in blocks(locale, "sessions-memory") if "class OfflinePreferences" in code
+        )
+        for duplicate in (False, True):
+            output = execute(preferences, directory / "preferences.py", env)
+            assert output.splitlines() == [
+                "succeeded completed",
+                "['result', 'language'] zh-CN",
+                f"duplicate: {duplicate}",
+            ], output
+
         app_test = next(
             code for code in blocks(locale, "testing") if "class OfflineProvider" in code
         )
@@ -543,7 +559,7 @@ with TemporaryDirectory(prefix="relf-website-examples-") as tmp:
         output = run(["bash", "-eu", "-c", hybrid], directory, env)
         assert '"status": "index_call_completed"' in output and '"grounded": true' in output, output
         print(
-            f"{locale}: model→schema identity/replay, Session continuation/replay, app test, input and hybrid recipes passed"
+            f"{locale}: model→schema identity/replay, Session continuation/replay, memory field selection/replay, app test, input and hybrid recipes passed"
         )
         verify_command_recipes(locale, directory, sdk, env)
         verify_maintenance_recipes(locale, directory, sdk, env)

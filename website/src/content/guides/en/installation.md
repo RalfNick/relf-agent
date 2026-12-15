@@ -1,6 +1,6 @@
 ---
 title: Installation
-description: Install the SDK from PyPI and the document assistant from GitHub Releases.
+description: Install the SDK from PyPI or pinned source, verify the version and add the document assistant or extras.
 locale: en
 slug: installation
 sources: [docs/installation.md, docs/getting-started.md, docs/current-delivery.md, docs/releases/0.1.0a21.md, docs/document-ingestion.md]
@@ -35,6 +35,26 @@ relf-docs --help
 ```
 
 Follow the [document assistant tutorial (Chinese)](repo:examples/local_documents/README.md) to set up the document directory and model.
+
+## Install the pinned source
+
+The PyPI package is enough for the quickstart and application tutorial. To reproduce changes marked **Pinned source**, extract `examples/` scripts or run framework tests, open a new terminal and use Git and a separate environment in an empty directory.
+
+```bash
+git clone https://github.com/RalfNick/relf-agent.git
+cd relf-agent
+git checkout 074b4ade19dc907d5b108e0c8e872b4e50fdc71d
+git rev-parse HEAD
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+python -m pip check
+relf --version
+```
+
+`git rev-parse HEAD` should print the full commit above. This commit follows the [a21 release](repo:docs/releases/0.1.0a21.md) and still reports `0.1.0a21` through `relf --version`. Record both values. Run the `git show` and `pytest` commands in later guides from this `relf-agent/` root.
+
+For source extras use commands such as `python -m pip install -e '.[temporal]'`. To return to the PyPI tutorial, run `deactivate` and activate the original environment.
 
 ## Add optional dependencies
 
