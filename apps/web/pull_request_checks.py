@@ -232,8 +232,8 @@ class PullRequestChecks:
             "annotation_count": 0,
         }
 
-    def detail(self, check_id):
-        snapshot = self.snapshot()
+    def detail(self, check_id, *, fresh=False):
+        snapshot = self.snapshot(max_age=0) if fresh else self.snapshot()
         check = next((item for item in snapshot["checks"] if item["id"] == check_id), None)
         if check is None:
             raise PublicationError("check_not_found")

@@ -41,6 +41,7 @@ from .continuation import continuation_input, novel_text
 from .mixed import ARTIFACTS, MixedPlanner, mixed_definition, mixed_executors, mixed_providers
 from .native import ARTIFACTS as NATIVE_ARTIFACTS
 from .native import NativePlanner, native_definition
+from .pr_repair import remote_target, repair_plan
 from .publication import Publication, PublicationError
 from .pull_request_checks import PullRequestChecks
 from .repository import ARTIFACTS as REPOSITORY_ARTIFACTS
@@ -278,6 +279,18 @@ class WebApp:
                 return 201, {"id": session_id, "title": self.index.title(session_id), "mode": mode}
             raise HTTPError(405, "method_not_allowed")
 
+        if method == "POST" and path.endswith("/repair"):
+            source = SESSION_PATH.fullmatch(path.removesuffix("/repair"))
+            if not source or not source["check"]:
+                raise HTTPError(404, "not_found")
+            body = await read_json(
+                headers,
+                receive,
+                {"head", "check_sha", "job", "sync"},
+                optional={"plan_id", "id", "text", "test_command"},
+            )
+            return await self.repair(source, body)
+
         match = SESSION_PATH.fullmatch(path)
         if not match:
             raise HTTPError(404, "not_found")
@@ -391,6 +404,19 @@ class WebApp:
                 if mode not in APPROVED_TOOLS or mode not in self.agents:
                     raise HTTPError(409, "approval_unavailable")
                 body = await read_json(headers, receive, {"action_id", "digest"})
+                if mode == "repository":
+                    task = self.repository_turn(turn.command_id, mode)
+                    if task.get("missing_request"):
+                        raise HTTPError(409, "worktree_changed")
+                    if task.get("repair"):
+                        if not self.github_publication:
+                            raise HTTPError(409, "github_permission")
+                        try:
+                            await asyncio.to_thread(
+                                remote_target, self.github_publication, task["repair"]
+                            )
+                        except PublicationError as error:
+                            raise HTTPError(409, error.code) from error
                 return 200, await self.approve(run, body, mode)
             if action == "continue":
                 if mode != "single":
@@ -416,6 +442,126 @@ class WebApp:
                 workflow=mode != "single",
             )
             return None
+
+    async def repair_source(self, sid, seq):
+        # Imported records remain read-only. A repair always owns a new session.
+        row = self.db.execute("SELECT entry,evidence FROM recovered WHERE id=?", (sid,)).fetchone()
+        if row and seq == 1:
+            entry, evidence = map(json.loads, row)
+            published = evidence.get("published")
+            if published is None:
+                pr = (evidence.get("checks") or {}).get("pr", {})
+                if pr.get("url") != evidence["turn"]["publication_status"]["pr"]["url"]:
+                    raise HTTPError(409, "pr_changed")
+                published = {
+                    "state": "published",
+                    "commit": pr["sha"],
+                    "pr": pr,
+                    "target": {
+                        "repository": entry["project"],
+                        "head": pr["head"],
+                        "base": pr["base"],
+                    },
+                }
+            return published, self.data_dir / f"checks-{sid}.json"
+        row = self.db.execute(
+            "SELECT ref FROM sessions WHERE id=? AND mode='repository'", (sid,)
+        ).fetchone()
+        if not row or self.index.archived(sid):
+            raise HTTPError(409, "repair_repository")
+        async with self.runtime.attach_session(SessionRef.from_dict(json.loads(row[0]))) as session:
+            turns = await session.turns(after=seq - 1, limit=1)
+            if not turns or turns[0].turn_seq != seq:
+                raise HTTPError(404, "not_found")
+            directory = self.repository_workflow.tasks.directory(
+                self.repository_task_id(turns[0].command_id)
+            )
+        return json.loads((directory / "publication.json").read_text()), directory / "ci.json"
+
+    async def repair(self, source, body):
+        if not self.github_publication or not self.repository_workflow:
+            raise HTTPError(409, "repair_repository")
+        if type(body["sync"]) is not bool or type(body["job"]) is not int:
+            raise HTTPError(400, "invalid_fields")
+        start = {"plan_id", "id", "text", "test_command"}
+        if start.intersection(body) and not start <= body.keys():
+            raise HTTPError(400, "invalid_fields")
+        try:
+            published, cache = await self.repair_source(source["session"], int(source["seq"]))
+            monitor = PullRequestChecks(
+                self.github_publication,
+                published["target"]["repository"],
+                published["pr"]["number"],
+                cache,
+            )
+            detail = await asyncio.to_thread(monitor.detail, source["check"], fresh=True)
+            if (
+                body["head"] != published["commit"]
+                or body["check_sha"] != detail["check"]["sha"]
+                or body["job"] != (detail["check"].get("action") or {}).get("job")
+            ):
+                raise HTTPError(409, "pr_changed")
+            plan = await asyncio.to_thread(
+                repair_plan,
+                self.repository_workflow.tasks,
+                self.github_publication,
+                published,
+                detail,
+                body["sync"],
+            )
+        except PublicationError as error:
+            raise HTTPError(409, error.code) from error
+        except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError) as error:
+            raise HTTPError(409, "repair_repository") from error
+        if "plan_id" not in body:
+            return 200, plan
+        if body["plan_id"] != plan["plan_id"]:
+            raise HTTPError(409, "pr_changed")
+        sid = request_id(body["id"])
+        if not all(
+            isinstance(body[k], str)
+            and body[k].strip()
+            and len(body[k]) <= limit
+            and "\0" not in body[k]
+            for k, limit in (("text", 7400), ("test_command", 1000))
+        ):
+            raise HTTPError(400, "invalid_fields")
+        async with self.session_locks.setdefault(sid, asyncio.Lock()):
+            if self.db.execute("SELECT 1 FROM recovered WHERE id=?", (sid,)).fetchone():
+                raise HTTPError(409, "read_only")
+            row = self.db.execute("SELECT mode FROM sessions WHERE id=?", (sid,)).fetchone()
+            command = f"web-turn:{sid}:{sid}"
+            if row:
+                if (
+                    row[0] != "repository"
+                    or self.index.archived(sid)
+                    or not self.db.execute(
+                        "SELECT 1 FROM prompts WHERE session_id=? AND command=?", (sid, command)
+                    ).fetchone()
+                ):
+                    raise HTTPError(409, "idempotency_conflict")
+            session = await self.agents["repository"].open_session(
+                sid, command_id=f"web-open:{sid}"
+            )
+            async with session:
+                with self.db:
+                    self.db.execute(
+                        "INSERT OR IGNORE INTO sessions (id, ref, mode) VALUES (?, ?, ?)",
+                        (sid, json.dumps(session.ref.to_dict()), "repository"),
+                    )
+                await self.submit(
+                    session,
+                    sid,
+                    {
+                        "id": sid,
+                        "text": body["text"],
+                        "repository": plan["repository_id"],
+                        "test_command": body["test_command"],
+                    },
+                    mode="repository",
+                    repair=plan["repair"],
+                )
+        return 202, {"id": sid}
 
     async def recovered(self, method, sid, seq, action, check, artifact, send):
         row = self.db.execute("SELECT entry, evidence FROM recovered WHERE id=?", (sid,)).fetchone()
@@ -619,7 +765,7 @@ class WebApp:
                 )
         return await self.run_view(run, continuation, mode=mode)
 
-    async def submit(self, session, session_id, body, *, mode):
+    async def submit(self, session, session_id, body, *, mode, repair=None):
         command = f"web-turn:{session_id}:{request_id(body['id'])}"
         text = body["text"]
         if (
@@ -659,6 +805,7 @@ class WebApp:
                     body["repository"],
                     text,
                     body["test_command"],
+                    repair=repair,
                     **source,
                 )
             except (OSError, subprocess.SubprocessError, ValidationError, ValueError) as error:
@@ -709,6 +856,8 @@ class WebApp:
                 "test_command": task["test_command"],
                 "previous_seq": task.get("previous_seq"),
             }
+            if task.get("repair"):
+                value["repair"] = task["repair"]
             if task.get("previous") and (directory / "increment.patch").is_file():
                 value["increment"] = (directory / "increment.patch").read_text()
             if self.repository_workflow and task.get("id"):
@@ -721,7 +870,7 @@ class WebApp:
         try:
             publication = json.loads((directory / "publication.json").read_text())
             value["publication_status"] = {
-                key: publication[key] for key in ("state", "pr") if key in publication
+                key: publication[key] for key in ("state", "pr", "commit") if key in publication
             }
         except FileNotFoundError:
             pass

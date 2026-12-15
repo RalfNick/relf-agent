@@ -86,6 +86,36 @@ class GitHubPublication:
         return ref["object"]["sha"] if ref else None
 
     def push(self, checkout, repo, branch, commit):
+        self.transfer(
+            checkout, repo, "push", "--no-follow-tags", refspec=f"{commit}:refs/heads/{branch}"
+        )
+
+    def fetch_commit(self, checkout, repo, ref):
+        self.transfer(
+            checkout,
+            repo,
+            "fetch",
+            "--no-tags",
+            "--no-write-fetch-head",
+            "--no-recurse-submodules",
+            refspec=ref,
+        )
+
+    def update(self, checkout, repo, branch, commit, expected):
+        if git(
+            "-C", checkout, "merge-base", "--is-ancestor", expected, commit, check=False
+        ).returncode:
+            raise PublicationError("pr_changed")
+        self.transfer(
+            checkout,
+            repo,
+            "push",
+            "--no-follow-tags",
+            f"--force-with-lease=refs/heads/{branch}:{expected}",
+            refspec=f"{commit}:refs/heads/{branch}",
+        )
+
+    def transfer(self, checkout, repo, *operation, refspec):
         credentials = base64.b64encode(("x-access-token:" + self.token).encode()).decode()
         try:
             git(
@@ -97,10 +127,9 @@ class GitHubPublication:
                 "http.sslVerify=true",
                 "-c",
                 "credential.helper=",
-                "push",
-                "--no-follow-tags",
+                *operation,
                 f"https://github.com/{repo}.git",
-                f"{commit}:refs/heads/{branch}",
+                refspec,
                 env={
                     "GIT_TERMINAL_PROMPT": "0",
                     "GIT_CONFIG_COUNT": "1",
@@ -109,7 +138,9 @@ class GitHubPublication:
                 },
             )
         except subprocess.SubprocessError as error:
-            raise PublicationError("push_failed") from error
+            raise PublicationError(
+                "push_failed" if operation[0] == "push" else "github_unavailable"
+            ) from error
 
     @staticmethod
     def result(repo, pull, commit):
@@ -158,6 +189,7 @@ class Publication:
         self.repository = tasks.repos.get(self.request["repo"])
         self.checkout = Path(self.request["worktree"])
         self.parent = self.request["revision"]
+        self.repair = self.request.get("repair")
         self.root = self.request.get("root", task_id)
         self.branch = f"codex/web-repo-{self.root}"
         self.patch, self.document = diff.encode(), document
@@ -239,10 +271,19 @@ class Publication:
             raise PublicationError("review_changed") from error
 
     def new_review(self, repo, paths):
-        target = self.github.target(repo, self.parent)
+        if self.repair:
+            from .pr_repair import remote_target
+
+            if repo.lower() != self.repair["repository"].lower() or self.test_exit != 0:
+                raise PublicationError("repair_tests_required" if self.test_exit else "pr_changed")
+            remote_target(self.github, self.repair)
+            target = {k: self.repair[k] for k in ("repository", "base", "head", "visibility")}
+        else:
+            target = {**self.github.target(repo, self.parent), "head": self.branch}
         review = {
             "state": "review",
-            "target": {**target, "head": self.branch},
+            "target": target,
+            **({"repair": self.repair} if self.repair else {}),
             "files": paths,
             "body": publication_body(self.document, self.test_exit),
             "test_exit": self.test_exit,
@@ -268,6 +309,9 @@ class Publication:
     def commit(self, state, paths, candidate, full_patch):
         title, message = state["title"], state["message"]
         commit_message = title + ("\n\n" + message if message else "") + "\n"
+        parents = [self.parent]
+        if self.repair and self.repair.get("preview"):
+            parents = [self.repair["sha"], self.repair["base_sha"]]
         head = self.worktree_git("rev-parse", "HEAD").decode().strip()
         if head == self.parent:
             self.verify_checkout(paths, candidate, staged_patch=full_patch)
@@ -288,13 +332,36 @@ class Publication:
                 if configured.returncode != 0 or not configured.stdout.strip():
                     raise PublicationError("git_identity_required")
                 identity.extend(("-c", f"{key}={configured.stdout.decode().strip()}"))
-            self.worktree_git(
-                *identity, "commit", "--cleanup=verbatim", "-F", "-", input=commit_message.encode()
-            )
+            if len(parents) == 2:
+                tree = self.worktree_git("write-tree").decode().strip()
+                merge = (
+                    self.worktree_git(
+                        *identity,
+                        "commit-tree",
+                        tree,
+                        "-p",
+                        parents[0],
+                        "-p",
+                        parents[1],
+                        input=commit_message.encode(),
+                    )
+                    .decode()
+                    .strip()
+                )
+                self.worktree_git("update-ref", "HEAD", merge, self.parent)
+            else:
+                self.worktree_git(
+                    *identity,
+                    "commit",
+                    "--cleanup=verbatim",
+                    "-F",
+                    "-",
+                    input=commit_message.encode(),
+                )
             head = self.worktree_git("rev-parse", "HEAD").decode().strip()
         if (
             self.worktree_git("rev-list", "--parents", "-n", "1", head).decode().split()
-            != [head, self.parent]
+            != [head, *parents]
             or self.worktree_git("show", "-s", "--format=%B", head).decode().rstrip("\n")
             != commit_message.rstrip("\n")
             or self.worktree_git("diff", "--full-index", *DIFF_FLAGS, self.parent, head)
@@ -304,6 +371,8 @@ class Publication:
         return head
 
     def confirm(self, body):
+        if self.repair and self.test_exit != 0:
+            raise PublicationError("repair_tests_required")
         if self.test_exit != 0 and body.get("accept_failed_tests") is not True:
             raise PublicationError("failed_tests_confirmation_required")
         title, message = body.get("title"), body.get("message")
@@ -347,6 +416,12 @@ class Publication:
                 raise PublicationError("review_changed")
             state = {**review, **content, "state": "confirmed"}
             self.save(state)
+        elif self.repair:
+            from .pr_repair import remote_target
+
+            if state.get("repair") != self.repair:
+                raise PublicationError("review_changed")
+            remote_target(self.github, self.repair, allow_commit=state.get("commit"))
         else:
             # A lost response may leave the local commit ready to push long
             # after confirmation. Recheck the exact approved destination.
@@ -365,6 +440,10 @@ class Publication:
             state.update(state="committed", commit=head)
             self.save(state)
 
+        if self.repair:
+            from .pr_repair import push_repair
+
+            return push_repair(self, state, head)
         remote = self.github.head(repo, self.branch)
         if remote is None:
             self.github.push(self.checkout, repo, self.branch, head)

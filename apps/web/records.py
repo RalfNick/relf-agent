@@ -84,7 +84,12 @@ def read_bundle(bundle):
             "artifacts": ["changes.patch", "CHANGELOG.md", "tests.txt"],
             "publication_status": {"state": "published", "pr": pr},
         }
-        return entry, {"turn": turn, "test_log": log, "checks": checks}
+        evidence = {"turn": turn, "test_log": log, "checks": checks}
+        if all(published["target"].get(key) for key in ("base", "head")):
+            evidence["published"] = {
+                key: published[key] for key in ("target", "commit", "pr", "state")
+            }
+        return entry, evidence
     except (KeyError, TypeError, AttributeError, json.JSONDecodeError) as exc:
         raise StorageError("Malformed publication bundle") from exc
 
@@ -100,10 +105,17 @@ def import_record(directory, bundle, backups):
         initialize(db)
         content = json.dumps(evidence, ensure_ascii=False, sort_keys=True)
         row = db.execute("SELECT evidence FROM recovered WHERE id=?", (sid,)).fetchone()
-        if db.execute("SELECT 1 FROM sessions WHERE id=?", (sid,)).fetchone() or (
-            row and row[0] != content
-        ):
+        if db.execute("SELECT 1 FROM sessions WHERE id=?", (sid,)).fetchone():
             raise StorageError("An unrelated session already uses this ID")
+        if row and row[0] != content:
+            # An older import may only contain the verified evidence and CI snapshot.
+            prior = json.loads(row[0])
+            if "published" in prior or prior != {
+                k: v for k, v in evidence.items() if k != "published"
+            }:
+                raise StorageError("An unrelated session already uses this ID")
+            with db:
+                db.execute("UPDATE recovered SET evidence=? WHERE id=?", (content, sid))
         with db:
             db.execute(
                 "INSERT OR IGNORE INTO recovered VALUES (?,?,?)", (sid, json.dumps(entry), content)

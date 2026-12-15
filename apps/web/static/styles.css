@@ -458,3 +458,11 @@ main {
 #repair-limit { color: #f6bc93; font-size: 12px; }
 #draft-repair { background: var(--surface-hover); color: var(--accent); }
 #reuse-worktree { accent-color: var(--accent); }
+
+.ci-repair { padding: 12px; margin: 10px 0; border: 1px solid var(--border); border-radius: 9px; overflow-wrap: anywhere; }
+.ci-repair h4 { margin: 12px 0 6px; }
+.ci-sync { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.ci-sync input { accent-color: var(--accent); }
+.ci-repair textarea { resize: vertical; font-family: inherit; font-size: 13px; line-height: 1.55; }
+.reply .sync-notice { flex-basis: 100%; color: #e8c485; font-size: 12px; overflow-wrap: anywhere; }
+.ci-repair .publish-confirm { margin-top: 10px; }

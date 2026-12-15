@@ -54,7 +54,101 @@ function diagnosisPanel(info, element) {
   return section;
 }
 
-export function renderPullRequestChecks(pr, endpoint, request, element) {
+function repairForm(finding, job, endpoint, request, element, openRepair) {
+  const section = element("section", "ci-repair");
+  section.setAttribute("aria-label", "修复原 PR");
+  const syncLabel = element("label", "ci-sync");
+  const sync = element("input", "");
+  sync.type = "checkbox";
+  syncLabel.append(sync, "同时合入目标分支（使用 GitHub 合并预览）");
+  const generate = element("button", "publish-confirm", "生成修复计划");
+  generate.type = "button";
+  const status = element("p", "ci-status");
+  status.setAttribute("role", "status");
+  const editor = element("div", "");
+  const key = [endpoint, finding.head, finding.check_sha, job].join("|");
+  section.append(syncLabel, generate, editor, status);
+  sync.onchange = () => {
+    editor.replaceChildren();
+    status.textContent = "";
+    generate.hidden = false;
+  };
+  generate.onclick = async () => {
+    const source = {head:finding.head, check_sha:finding.check_sha, job, sync:sync.checked};
+    generate.disabled = sync.disabled = true;
+    status.textContent = "正在核对失败作业、远端提交、权限和本地仓库…";
+    try {
+      const plan = await request(endpoint, source);
+      const target = plan.repair;
+      const form = element("form", "publication-form");
+      form.append(element("h4", "", "修复计划 · PR #" + target.number));
+      form.append(element("p", "publication-destination", target.repository + " · " + target.head + " @ " + target.sha.slice(0,12)));
+      form.append(element("p", "ci-status", plan.path));
+      if (target.preview) form.append(syncNotice(target, element));
+      const savedKey = key + "|" + plan.plan_id;
+      const saved = JSON.parse(sessionStorage.getItem(savedKey) || "null");
+      function field(name, tag, value, limit) {
+        const label = element("label", "", name);
+        const input = element(tag, "");
+        input.required = true;
+        input.maxLength = limit;
+        if (tag === "textarea") input.rows = 7;
+        input.value = value;
+        label.append(input);
+        form.append(label);
+        return input;
+      }
+      const text = field("修复要求", "textarea", saved?.text ?? plan.text, 7400);
+      const command = field("容器测试命令", "textarea", saved?.test_command ?? plan.test_command, 1000);
+      command.rows = 3;
+      const start = element("button", "publish-confirm", "新建修复任务");
+      start.type = "submit";
+      form.append(element("p", "ci-status", "新会话将在批准后启动独立 worktree。测试通过并确认增量 diff 后才能更新原 PR。"), start);
+      let id = saved?.id;
+      function save() {
+        sessionStorage.setItem(savedKey, JSON.stringify({text:text.value, test_command:command.value, id}));
+      }
+      form.oninput = () => { id = null; save(); };
+      form.onsubmit = async event => {
+        event.preventDefault();
+        if (start.disabled || !text.value.trim() || !command.value.trim()) return;
+        id ??= crypto.randomUUID().replaceAll("-", "");
+        save();
+        start.disabled = sync.disabled = text.disabled = command.disabled = true;
+        status.textContent = "正在复核 PR 并创建任务…";
+        try {
+          const result = await request(endpoint, {...source, plan_id:plan.plan_id, id,
+            text:text.value.trim(), test_command:command.value.trim()});
+          sessionStorage.removeItem(savedKey);
+          if (section.isConnected) await openRepair(result.id);
+        } catch (error) {
+          status.textContent = error.message;
+          start.disabled = sync.disabled = text.disabled = command.disabled = false;
+        }
+      };
+      editor.replaceChildren(form);
+      generate.hidden = true;
+      status.textContent = "";
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      generate.disabled = sync.disabled = false;
+    }
+  };
+  return section;
+}
+
+export function syncNotice(target, element) {
+  const line = element("p", "sync-notice", "将合入 " + target.base + " @ " + target.base_sha.slice(0,12) + " · " + target.sync_stat + " ");
+  const compare = element("a", "ci-external", "查看主干变更");
+  compare.href = "https://github.com/" + target.repository + "/compare/" + target.sha + "..." + target.base_sha;
+  compare.target = "_blank";
+  compare.rel = "noopener noreferrer";
+  line.append(compare);
+  return line;
+}
+
+export function renderPullRequestChecks(pr, endpoint, request, element, openRepair) {
   const section = element("section", "pr-checks");
   section.setAttribute("aria-label", "PR 与 CI");
   const title = element("div", "pr-checks-heading");
@@ -130,6 +224,9 @@ export function renderPullRequestChecks(pr, endpoint, request, element) {
       if (finding && finding.check_id === check.id && finding.pr === pr.number &&
           finding.head === head && finding.check_sha === check.sha) {
         detail.append(diagnosisPanel(finding, element));
+        if (openRepair && (!pr.publishedCommit || pr.publishedCommit === head) && check.action?.job && info.check.action?.job === check.action.job && (!info.warnings.includes("check_log_unavailable") || info.steps.length)) {
+          detail.append(repairForm(finding, check.action.job, endpoint + "/" + check.id + "/repair", request, element, openRepair));
+        }
       }
       if (info.check.summary) detail.append(element("pre", "ci-output", info.check.summary));
       if (info.steps.length) {
@@ -178,6 +275,9 @@ export function renderPullRequestChecks(pr, endpoint, request, element) {
       const summary = data.checks.length ? `${count.pass} 通过 · ${count.fail} 失败 · ${count.cancelled} 取消 · ${count.active} 进行中或等待 · ${count.idle} 其他完成` : "当前提交尚未报告 CI 检查。";
       status.textContent = `${summary}\n${data.pr.head} → ${data.pr.base} · ${data.pr.sha.slice(0, 12)} · 更新于 ${new Date(data.checked_at * 1000).toLocaleString()}` +
         (data.stale ? " · GitHub 暂不可用，显示上次结果" : "") + (data.truncated ? " · 列表已截断" : "");
+      if (pr.publishedCommit && pr.publishedCommit !== data.pr.sha) {
+        status.textContent += "\nPR 当前提交与本轮发布的 " + pr.publishedCommit.slice(0, 12) + " 不同。下方检查属于 " + data.pr.sha.slice(0, 12) + "。";
+      }
       list.replaceChildren(...data.checks.map((check) => {
         const row = element("li", "ci-row");
         row.dataset.checkId = check.id;

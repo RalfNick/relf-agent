@@ -75,6 +75,17 @@ python -m apps.web --model gpt-6.2-sol --port 8769 \
 
 「筛选检查」将失败、取消、进行中等状态分开展示。点开失败作业可查看失败步骤、最近一次失败的 pytest 统计和排查建议。每个作业最多扫描 8 MiB 日志，只预览已读取部分的末尾 64 KiB。排查建议最多列出 8 个不同的失败用例，忽略参数值，与 PR 及检查提交绑定。页面分别提示扫描中断、用例未全部列出和预览截断。此功能只读，不会运行日志中的命令、提交代码或重试远端作业。
 
+### 在原 PR 上修复失败的 CI
+
+用上面的仓库任务命令启动工作台，并提供有仓库写入、PR 和 Actions 读取权限的 GitHub 凭据。工作台通过 GitHub origin 匹配一个已配置的干净仓库。原发布记录与当前 PR 的仓库、分支和提交必须一致。已导入的发布证据仍然只读，可以作为新修复会话的来源。只有明确启用了仓库执行器的工作台才能执行修复。
+
+1. 打开失败的 GitHub Actions 作业，点「生成修复计划」。如失败依赖目标分支的新代码，可先勾选「同时合入目标分支」。工作台会核对合并预览的两个父提交，并列出主干变更规模和比较链接。
+2. 编辑修复要求和容器测试命令。默认计划使用失败步骤编号和经过筛选的 pytest 标识。请核对项目依赖与测试范围。点击「新建修复任务」，到新会话批准容器执行后才创建独立 worktree。
+3. 查看测试结果、下载补丁并审阅增量 diff。默认相对原 PR 的提交，选择合入主干时相对已核对的合并预览。测试失败时可接续修复，禁止发布失败结果。
+4. 展开「审阅并更新 PR」，填写提交标题，核对目标分支、变更文件和同步范围。只有点击「确认提交并推送到原 PR」才会提交和推送。同步主干时生成双父提交，保留原 PR 的历史。工作台检查原提交是新提交的祖先，并要求远端分支仍位于已审阅的 SHA。
+5. 在同一 PR 跟踪新提交的检查。遇到断线可重新打开同一会话继续已确认的发布。若分支被其他人更新、PR 已关闭、权限变化或存在额外改动，请重新核对，工作台不会覆盖远端或新开 PR。
+
+
 ## 备份和恢复
 
 不要把长期工作台放在系统临时目录。服务独占数据目录，启动时校验数据库和 SDK 会话引用。已有历史但数据库缺失时会拒绝初始化。请先保留原目录和 worktree。
@@ -126,6 +137,7 @@ python -m apps.web --data-dir .ralf/web-app/recovered --read-github
 | `POST /api/sessions/{id}/turns/{seq}/publication` | 使用 `review_id`、`title`、`message` 确认提交、推送和创建 Draft PR。测试失败时另需布尔值 `accept_failed_tests: true` |
 | `GET /api/sessions/{id}/turns/{seq}/checks` | 读取已发布 PR 的状态、当前提交和 CI 检查列表 |
 | `GET /api/sessions/{id}/turns/{seq}/checks/{check_id}` | 读取当前列表中指定检查的详情、注释、Actions 日志预览及可用的 `diagnosis` |
+| `POST /api/sessions/{id}/turns/{seq}/checks/{check_id}/repair` | 提交 `head`、`check_sha`、`job`、`sync` 生成计划。追加 `plan_id`、新会话 `id`、`text`、`test_command` 创建待审批任务 |
 
 页面刷新时从服务端重新读取历史。进行中的任务会从头回放已记录的进度，并继续接收新事件。流式文字用于预览，最终回复以 Run 的结果为准。
 
@@ -144,7 +156,7 @@ RELF_WEB_TEST_IMAGE="$(docker image inspect --format '{{.Id}}' relf-web-python-t
   python -m pytest -q tests/test_web_repository_flow.py tests/test_web_publication.py
 ```
 
-浏览器验收使用单独的演示数据目录，避免向工作会话写入测试消息。启动后在另一终端用已安装的 Playwright CLI 执行。前两项通过实际 HTTP 和 SSE 工作，后两项模拟仓库及发布接口。
+浏览器验收使用单独的演示数据目录，避免向工作会话写入测试消息。启动后在另一终端用已安装的 Playwright CLI 执行。前两项通过实际 HTTP 和 SSE 工作，后三项模拟仓库及发布接口。
 
 ```bash
 python -m apps.web --port 18772 --data-dir .ralf/web-app/ui-tests
@@ -157,5 +169,6 @@ playwright-cli run-code --filename=apps/web/tests/workspace.js
 playwright-cli run-code --filename=apps/web/tests/continuation.js
 playwright-cli run-code --filename=apps/web/tests/review.js
 playwright-cli run-code --filename=apps/web/tests/iteration.js
+playwright-cli run-code --filename=apps/web/tests/pr-repair.js
 playwright-cli close
 ```

@@ -45,6 +45,11 @@ const errors = {
   draft_conflict: "该分支已有另一份 Pull Request。",
   git_operation_failed: "本地 Git 操作失败。请核对 worktree 状态。",
   git_identity_required: "请为此仓库配置 Git 提交姓名和邮箱。",
+  pr_changed: "PR、目标分支或失败检查已变化。请刷新检查，重新生成修复计划。",
+  repair_repository: "请配置唯一匹配该 PR 的本地仓库，并检查原始发布记录和 GitHub 权限。",
+  repair_repository_dirty: "原仓库有未提交改动，请先处理这些改动或选择干净的仓库。",
+  merge_unavailable: "GitHub 合并预览尚不可用或已过期。请刷新检查后重试。",
+  repair_tests_required: "请先修复未通过的测试，再更新原 PR。",
   checks_unavailable: "暂时无法读取该 PR 的检查状态。",
   check_not_found: "该检查已不在当前提交的检查列表中。",
   idempotency_conflict: "这条消息的请求已被使用。请重新发送。",
@@ -435,6 +440,10 @@ function renderTranscript(scroll = false) {
     if (turn.state === "succeeded" && answer) renderMarkdown(text, answer, element);
     text.hidden = !text.textContent;
     content.append(title);
+    if (turn.repair) {
+      const t = turn.repair;
+      content.append(element("p", "repository-target", "修复 PR #" + t.number + " · " + t.head + " @ " + t.sha.slice(0,12) + " · 作业 #" + t.job));
+    }
     if (turn.repository_input?.path) {
       content.append(element("p", "repository-target", `仓库 ${turn.repository_input.path}`));
       content.append(element("p", "repository-target", `测试 ${turn.repository_input.test_command}`));
@@ -450,6 +459,11 @@ function renderTranscript(scroll = false) {
       const slot = element("div", "artifact-slot");
       slot.append(renderArtifacts(turn, {
         url: turnURL(selected, turn.seq), archived: conversation.archived, request, element, renderControls,
+        openRepair: repository.options.length ? async sid => {
+          saveDraft();
+          await select(sid);
+          refreshInBackground();
+        } : null,
       }));
       content.append(slot);
     }

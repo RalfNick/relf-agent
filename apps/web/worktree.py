@@ -152,6 +152,7 @@ class WorkspaceTasks:
         previous=None,
         previous_diff=None,
         previous_seq=None,
+        repair=None,
     ):
         if not isinstance(repo_id, str) or repo_id not in self.repos:
             raise ValidationError("Select a configured repository")
@@ -165,6 +166,10 @@ class WorkspaceTasks:
         repo = self.repos[repo_id]
         directory = self.directory(task_id)
         request = {"id": task_id, "repo": repo_id, "task": task, "test_command": test_command}
+        if repair is not None:
+            if previous is not None:
+                raise ValidationError("Repair must start on a new worktree")
+            request["repair"] = repair
         if previous is not None:
             if not isinstance(previous_diff, str) or not previous_diff or previous == task_id:
                 raise ValidationError("A previous worktree patch is required")
@@ -178,8 +183,10 @@ class WorkspaceTasks:
 
         def retry():
             existing = self.load(task_id)
-            if existing.get("previous") != previous or any(
-                existing.get(key) != value for key, value in inputs.items()
+            if (
+                existing.get("previous") != previous
+                or (previous is None and existing.get("repair") != repair)
+                or any(existing.get(key) != value for key, value in inputs.items())
             ):
                 raise ValidationError("This request ID has different repository inputs")
             return existing
@@ -187,7 +194,11 @@ class WorkspaceTasks:
         if recorded.exists():
             return retry()
         if previous is None:
-            request["revision"] = repo.git("rev-parse", "HEAD").decode().strip()
+            request["revision"] = (
+                repair.get("preview", repair["sha"])
+                if repair
+                else repo.git("rev-parse", "HEAD").decode().strip()
+            )
             request["worktree"] = str(self.worktrees / f"web-repo-{task_id}" / repo.path.name)
         else:
             parent = self.load(previous)
@@ -198,6 +209,8 @@ class WorkspaceTasks:
                 worktree=parent["worktree"],
                 revision=parent["revision"],
             )
+            if "repair" in parent:
+                request["repair"] = parent["repair"]
             self.check_previous(request)
         directory.mkdir(mode=0o700, exist_ok=True)
         # Publish the complete request once, even across simultaneous retries.
