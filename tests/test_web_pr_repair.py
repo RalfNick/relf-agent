@@ -68,8 +68,11 @@ def repair(tmp_path, ready_task):  # noqa: F811
         "log": {"text": "run untrusted command"},
     }
 
-    def plan(sync=False):
-        return repair_plan(original.tasks, gh, state, detail, sync)
+    def plan(sync=False, *, tests=None):
+        if tests is None:
+            return repair_plan(original.tasks, gh, state, detail, sync)
+        finding = {**diagnostic, "failed_tests": tests}
+        return repair_plan(original.tasks, gh, state, {**detail, "diagnosis": finding}, sync)
 
     def prepare(sync=False):
         result = plan(sync)
@@ -150,12 +153,13 @@ def test_repair_must_fail_closed_before_commit(repair, change):
     assert gh.pushes == 1 and sha(pub.checkout) == old
 
 
-def test_preview_includes_main_without_replacing_pr_branch(repair):
-    original, gh, raw, info, prepare, _ = repair
+def add_upstream(original, gh, raw, files):
     repo = original.repository.path
     previous = sha(original.checkout)
-    (repo / "upstream.py").write_text("FIXED = True\n")
-    git("-C", repo, "add", "upstream.py")
+    for name, content in files.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(content)
+    git("-C", repo, "add", *files)
     git("-C", repo, "commit", "-qm", "Upstream fix")
     git("-C", repo, "push", gh.bare, "HEAD:refs/heads/main")
     base = sha(repo)
@@ -166,6 +170,13 @@ def test_preview_includes_main_without_replacing_pr_branch(repair):
         .strip()
     )
     raw["merge_commit_sha"] = preview
+    return previous, base, preview
+
+
+def test_preview_includes_main_without_replacing_pr_branch(repair):
+    original, gh, raw, info, prepare, _ = repair
+    repo = original.repository.path
+    previous, base, preview = add_upstream(original, gh, raw, {"upstream.py": "FIXED = True\n"})
     pub = prepare(True)
     review = pub.review()
     assert review["repair"]["base_sha"] == base and review["repair"]["preview"] == preview
@@ -181,6 +192,19 @@ def test_preview_includes_main_without_replacing_pr_branch(repair):
     ]
     assert gh.head("example/project", original.branch) == commit
     assert gh.creates == 1 and sha(original.checkout) == previous
+
+
+def test_installed_ci_paths_resolve_only_against_the_selected_tree(repair):
+    original, gh, raw, _, _, plan = repair
+    files = ["tests/test_a.py", "tests/test_b.py", "pkg/tests/test_b.py"]
+    add_upstream(original, gh, raw, dict.fromkeys(files, "def test_retry(): pass\n"))
+    staged = "artifact-contracts/tests/test_a.py::test_retry"
+    exact = "pkg/tests/test_b.py::test_retry"
+    canonical = "tests/test_a.py::test_retry"
+    assert staged in plan(tests=[staged])["test_command"]
+    result = plan(True, tests=[staged, canonical, exact])
+    assert result["test_command"].endswith(f" -- {canonical} {exact}")
+    assert staged not in result["text"] and exact in result["text"]
 
 
 def test_changes_after_plan_and_before_push_are_not_overwritten(repair):

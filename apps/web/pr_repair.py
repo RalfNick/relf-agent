@@ -78,6 +78,23 @@ def ensure_commit(repo, github, name, ref, revision):
         raise PublicationError("pr_changed")
 
 
+def checkout_tests(repo, revision, nodes):
+    """CI may run a staged copy of tests, e.g. artifact-contracts/tests/…."""
+    if not any("/tests/" in node for node in nodes):
+        return nodes
+    paths = set(repo.source_paths(revision))
+    selected = []
+    for node in nodes:
+        path, separator, test = node.partition("::")
+        _, marker, tail = path.partition("/tests/")
+        candidate = "tests/" + tail
+        if marker and path not in paths and candidate in paths:
+            node = candidate + separator + test
+        if node not in selected:
+            selected.append(node)
+    return selected
+
+
 def repair_plan(tasks, github, published, detail, sync=False):
     target, number, sha = published["target"], published["pr"]["number"], published["commit"]
     name = target["repository"]
@@ -121,7 +138,7 @@ def repair_plan(tasks, github, published, detail, sync=False):
             raise PublicationError("merge_unavailable")
         binding["preview"] = preview
         binding["sync_stat"] = repo.git("diff", "--shortstat", sha, preview).decode().strip()
-    tests = diagnosis["failed_tests"]
+    tests = checkout_tests(repo, binding.get("preview", sha), diagnosis["failed_tests"])
     steps = "、".join(map(str, diagnosis["failed_steps"])) or "未报告步骤号"
     text = f"修复 PR #{number} 的 CI 失败（作业 {action['job']}，步骤 {steps}）。"
     if sync:
