@@ -33,12 +33,16 @@ relf-docs --help
 
 从同一 GitHub Release 下载资料助手 sdist，核对 SHA-256 后解压配置与示例资料。操作见[资料助手教程](../examples/local_documents/README.md)。
 
-### a22 版本核对
+### a22 正式发布与安装验收
 
 [同提交完整门禁](https://github.com/RalfNick/relf-agent/actions/runs/49495052767)在首次运行中通过全部 12 项作业。Python 3.11、3.12、3.13 的回归和安装检查通过，Ubuntu 七组远程契约通过。两组 Composition 总耗时 36 分 35 秒。
 
 
 查看[发行说明](releases/0.1.0a22.md)和[同版本四份制品摘要](https://github.com/RalfNick/relf-agent/blob/v0.1.0a22/tools/unified_candidate_artifacts.json)。SDK 与资料助手应安装在同一环境中。
+
+- **发布。** 2026-12-15 通过[只读预检](https://github.com/RalfNick/relf-agent/actions/runs/49505325811)、[TestPyPI 演练](https://github.com/RalfNick/relf-agent/actions/runs/49505446854)和[正式 PyPI 发布](https://github.com/RalfNick/relf-agent/actions/runs/49505912980)。两个索引的 SDK wheel 与 sdist 均与冻结原包逐字节一致。发布标签指向 `adb6da42c12a545d30b312f14bdb7c129c6eecea`。
+- **独立安装。** 在 macOS ARM64、Python 3.12.7 上对两个索引分别使用独立的 wheel 和 sdist 环境。正式 PyPI 按版本号分别限定二进制包和源码包，核对安装报告中的下载摘要。四个环境均通过 `pip check`、SDK 导入、CLI 版本及帮助、离线审批、重复审批、跨进程恢复和重复提交验证。
+- **资料助手。** GitHub Release 的 wheel 与 sdist 下载后均与冻结原包逐字节一致。另用空环境按[安装指南](installation.md)安装正式 PyPI SDK 和带摘要的 GitHub 资料助手 wheel，核对 `relf-docs --help` 及离线工单流程。未使用真实模型。
 
 ### a21 正式发布与安装验收
 
