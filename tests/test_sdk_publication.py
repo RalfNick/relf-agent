@@ -1,4 +1,4 @@
-"""Alpha 21 publication accepts only the original qualified SDK archives."""
+"""Alpha 22 publication accepts only the original qualified SDK archives."""
 
 import hashlib
 import importlib
@@ -13,12 +13,12 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.fixture
 def release(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / "tools"))
-    return importlib.import_module("check_alpha21_publication")
+    return importlib.import_module("check_sdk_publication")
 
 
 @pytest.fixture
 def evidence(release):
-    names = (*release.SDK_FILES, "relf_local_documents_example-0.1.0a21.tar.gz")
+    names = (*release.SDK_FILES, "relf_local_documents_example-0.1.0a22.tar.gz")
     blobs = {name: f"frozen archive {name}".encode() for name in names}
     manifest = {
         "version": release.VERSION,
@@ -57,8 +57,8 @@ def evidence(release):
             },
             release.TAG_PATH: {"object": {"sha": release.RELEASE_SHA, "type": "commit"}},
             release.RELEASE_PATH: {
-                "id": 470326047,
-                "tag_name": "v0.1.0a21",
+                "id": 482935610,
+                "tag_name": "v0.1.0a22",
                 "target_commitish": release.RELEASE_SHA,
                 "draft": False,
                 "prerelease": True,
@@ -108,6 +108,8 @@ def test_prepares_only_original_sdk_bytes(release, evidence, tmp_path):
         ("JOBS_PATH", "jobs", []),
         ("TAG_PATH", "object", {"sha": "moved", "type": "commit"}),
         ("RELEASE_PATH", "draft", True),
+        ("RELEASE_PATH", "id", 470326047),
+        ("RUN_PATH", "id", 47515321691),
         ("RELEASE_PATH", "target_commitish", "changed"),
     ],
 )
@@ -151,10 +153,11 @@ def test_rejects_mixed_attempts_and_changed_assets(release, evidence, tmp_path, 
 
 
 def test_public_install_commands_use_pypi_sdk_and_frozen_example_wheel():
+    from relf_agent import __version__
+
     manifest = json.loads((ROOT / "tools/unified_candidate_artifacts.json").read_text())
     version = manifest["version"]
-    if version != "0.1.0a21":
-        pytest.skip("a21 is no longer the current installation entry")
+    assert version == __version__
     example = next(
         name
         for name in manifest["artifacts"]
@@ -209,3 +212,17 @@ def test_workflow_is_manual_and_verify_has_no_upload_permission():
     )
     assert handoff["if"] == publish["if"]
     assert handoff["with"]["name"] == receipt["with"]["name"]
+
+
+def test_trusted_workflow_selects_the_current_frozen_sdk_only(release):
+    path = ROOT / ".github/workflows/alpha21-pypi-publish.yml"
+    workflow = path.read_text()
+    assert "python tools/check_sdk_publication.py" in workflow
+    assert "actions/checkout@" not in workflow.split("\n  publish:", 1)[1]
+    assert all(workflow.count(name) == 2 for name in release.SDK_FILES)
+    assert "relf_local_documents_example" not in workflow
+    manifest = json.loads((ROOT / "tools/unified_candidate_artifacts.json").read_text())
+    assert release.VERSION == manifest["version"]
+    assert set(release.SDK_FILES) == {
+        key for key in manifest["artifacts"] if key.startswith("relf_agent-")
+    }

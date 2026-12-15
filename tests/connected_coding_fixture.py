@@ -1,5 +1,6 @@
 """Structural native peer with account RAM only; never persists login params."""
 
+from tests.coding_cli_fixture import ready_cli
 from tests.test_codex_connected_profile import native_results
 from tests.test_codex_runner import native_fixture
 
@@ -28,4 +29,6 @@ def connected_native_fixture(tmp_path, connection, mode="completed"):
 """.replace("AUTH_MODE", repr(mode))
     source = source.replace("  if method in control:result=control[method]", branch.rstrip())
     cli.write_text(source)
+    # The base fixture's handshake preceded the connected peer rewrite.
+    ready_cli(cli)
     return cli

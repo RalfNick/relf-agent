@@ -239,7 +239,7 @@ def fixture(calls, effects):
 
 async def pause(handle, wait_seconds):
     waiting = await handle.wait(wait_timeout=wait_seconds)
-    assert waiting.snapshot.state == "waiting_approval", waiting
+    assert waiting.snapshot.state == "waiting_approval", (waiting.snapshot.error, waiting)
     (item,) = await handle.pending()
     return item
 

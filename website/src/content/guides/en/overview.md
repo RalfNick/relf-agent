@@ -3,7 +3,7 @@ title: Capabilities overview
 description: Choose agents, tools, memory, knowledge and execution patterns for your task, then compose them gradually.
 locale: en
 slug: overview
-sources: [docs/basic-capabilities.md, docs/concepts.md, docs/support-journey.md, docs/agent-stream-updates.md, docs/agent-api.md, docs/managed-tools.md, docs/http-tools.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/node-adapter-contracts.md, docs/local-documents-assistant.md, docs/current-delivery.md, docs/record-streams.md, docs/static-workflows.md, docs/vision-inputs.md]
+sources: [docs/basic-capabilities.md, docs/concepts.md, docs/support-journey.md, docs/agent-stream-updates.md, docs/agent-api.md, docs/managed-tools.md, docs/http-tools.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/node-adapter-contracts.md, docs/local-documents-assistant.md, docs/current-delivery.md, docs/record-streams.md, docs/static-workflows.md, docs/vision-inputs.md, docs/session-api.md, docs/temporal-agent-api.md, docs/temporal-execution.md, docs/managed-memory.md, docs/extending.md]
 ---
 
 ## What Relf-Agent helps you build
@@ -12,7 +12,7 @@ Relf-Agent is an open-source Python agent framework. You define models, business
 
 The name expands to **Reliable and Extensible Lifecycle Framework for Intelligent Agents**. **Build intelligent agents. Run them reliably.** Model reasoning, planning and member collaboration provide intelligence; replaceable components support customization; durable execution handles approval and recovery.
 
-Relf-Agent lives at `RalfNick/relf-agent`. The current public SDK and companion document assistant are **0.1.0a21 Alpha**. The website uses the same SDK version for its tutorials and links to fixed source. Start with [installation](/en/docs/installation/) for the released wheels or a source checkout.
+Install the [SDK from PyPI](/en/docs/installation/) to run the offline ticket. The companion document assistant is available separately from GitHub Releases. Both are **0.1.0a22 Alpha**.
 
 A ticket flow might read a ticket, retrieve a runbook, propose a change, wait for approval, execute a tool and inspect the result. Start with one agent. Compose fixed steps into a workflow, then add plans or teams when the task needs delegation.
 
@@ -32,7 +32,18 @@ Complete the [offline quickstart](/en/docs/quickstart/) first. It uses Python 3.
 | Reuse MCP, HTTP endpoints, fixed CLIs or file references | Tool sources, workspaces, skills and explicit policies | [Integrations & extensions](/en/docs/integrations/) |
 | Configure components and optionally use independent workers | Runtime profiles, versioned assembly, Local and Temporal | [Runtime & deployment](/en/docs/operations/) |
 
-## Where the framework improvements help
+## Checks when upgrading from a21 to a22
+
+These changes ship in a22. Use the [pinned source](/en/docs/installation/#install-the-pinned-source) to run the corresponding tests.
+
+| Scenario | What to verify |
+| --- | --- |
+| Opening an existing SQLite database | Allow time to backfill the index on first writable open. Check that the session is idle before the next turn. [Sessions and memory](/en/docs/sessions-memory/) |
+| Adding custom components | Supply scope from the host and review explicit policy objects and memory fields. [Runtime configuration](/en/docs/operations/) |
+| Acting on a Temporal run | Wait for actionable controls on the original RunRef. A recorded approval can precede a query result. [Controls and observation](/en/docs/api-reference/) |
+| Losing a worker during a write | Check the original operation against business records and preserve its receipt. [Recovery steps](/en/docs/recovery/) |
+
+## Build from the examples
 
 - **A lighter application entry:** start with `Agent(model=..., tools=...)`, then wait, observe and control through AgentRun. Shared Runtimes retain original resource ownership. See [models and tools](/en/docs/models-tools/).
 - **Continuous application development:** generated `agent_app.journey`/`customize` connects Sessions, RAG, Facts, Workflows and component replacement. See the [application tutorial](/en/docs/app-tutorial/).
@@ -40,11 +51,11 @@ Complete the [offline quickstart](/en/docs/quickstart/) first. It uses Python 3.
 - **Fan out a batch or iterate within a limit:** Expand a list into bounded parallel work, optionally aggregate adopted results, or check results one round at a time. See [workflows](/en/docs/workflows/).
 - **Complete JSON async business nodes:** `GraphNode(executor=...)` receives complete input and separate config. Local and explicitly enabled stateless Temporal subsets retain the original execution protocol. See [workflows](/en/docs/workflows/).
 - **Bounded observation and adapter checks:** `subscribe_events`/`stream_updates` use original cursors; JSON/TOML can select display policy. `node-executor/core` supplies N01–N10 checks with no default execution. See [runtime configuration](/en/docs/operations/) and [testing](/en/docs/testing/).
-- **Local document assistant.** Install the two public a21 wheels together. Query Markdown or TXT with source citations, and approve a new report before saving it. See the [companion application](/en/docs/app-tutorial/).
+- **Local document assistant.** Install the two public a22 wheels together. Query Markdown or TXT with source citations, and approve a new report before saving it. See the [companion application](/en/docs/app-tutorial/).
 
 Use the [release record](current-delivery:docs/current-delivery.md) for checks on the published artifacts. Verify your own model, external services and recovery scenarios before deploying. A wait timeout or end of a display stream is separate from business completion.
 
-### What you can do in a21
+### What you can do in a22
 
 | Task | Start here |
 | --- | --- |

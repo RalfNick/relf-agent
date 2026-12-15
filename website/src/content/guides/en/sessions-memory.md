@@ -68,6 +68,12 @@ A wait timeout ends the observation window, while the task may still be executin
 
 Reusing a command ID retrieves its original receipt, including a saved busy rejection. After resolving the blocker and confirming idle, use a new ID for a new submission attempt. Across processes, retain the original session and run references, configuration and data. Attaching or querying status does not resume execution.
 
+### A session stays busy after a database upgrade
+
+On first writable open of an older SQLite database, the [pinned source](/en/docs/installation/#install-the-pinned-source) scans historical Runs in one transaction to index outstanding work. Allow time for large databases. A read-only open of an unmigrated database falls back to scanning. Database triggers maintain the index on subsequent writes.
+
+The index narrows the candidates. Admission still checks the original Run and Scope. Child work, unresolved writes or execution that has yet to stop can keep a session busy after the root finishes. Follow `SessionBusy.run_ref`, resolve the work and check that `(await session.status()).busy` is `False`. A concurrent submission can still be rejected. Reusing its command ID replays the recorded rejection. [Session contract](repo:docs/session-api.md)
+
 ## Run an offline knowledge assistant
 
 With the SDK installed, choose a new directory:
@@ -174,6 +180,49 @@ Recall can bound item counts, characters and candidate scans. Context assembly s
 
 Retrieved sources are checked for version, digest and expiry; the application still validates generated answers and citations. Trusted scopes and resource bindings constrain reads, but do not independently provide authentication or enterprise document ACLs. Continue to [runtime and deployment](/en/docs/operations/) to manage component configuration and ownership.
 
+
+### Remember only the language preference
+
+Opt in to `MemoryPipeline` explicitly. The default policy allows the whole `result` subject to limits such as size. Here `MemoryAdmissionPolicy` selects only `result.language`. Save this as `preferences.py` in an empty directory.
+
+```python
+import asyncio
+from relf_agent import (
+    AgentSpec, LocalEngine, MemoryAdmissionPolicy, MemoryPipeline,
+    ModelResponse, SQLiteStore, ToolRegistry,
+)
+
+
+class OfflinePreferences:
+    identity = {"kind": "preferences-demo", "version": "1"}
+
+    async def complete(self, messages, tools):
+        return ModelResponse(output={"language": "zh-CN", "ticket": "INC-001"})
+
+
+async def main():
+    policy = MemoryAdmissionPolicy({"language": ("result", "language")})
+    with LocalEngine(
+        SQLiteStore("preferences.sqlite"),
+        providers={"default": OfflinePreferences()},
+        tools=ToolRegistry(),
+    ) as engine:
+        result = await MemoryPipeline(engine, policy=policy).run(
+            AgentSpec("preferences", "Return preferences"),
+            "Language?", command_id="prefs-1",
+        )
+        print(result["task"]["state"], result["memory"]["status"])
+        (fact,) = engine.memory.facts(engine.scope, "auto-memory")
+        print(fact["value"]["source_path"], fact["value"]["value"])
+        print("duplicate:", result["memory"]["facts"][0]["duplicate"])
+
+
+asyncio.run(main())
+```
+
+Run `python preferences.py` twice. Both runs print `succeeded completed` and `['result', 'language'] zh-CN`. On replay `duplicate` changes from `False` to `True` and `auto-memory` still contains one Fact. The original Run retains the full result, including the ticket number. Check task completion and memory completion separately.
+
+The [pinned source](/en/docs/installation/#install-the-pinned-source) selects default policies and extractors only for `None`. It rejects `False` and empty dictionaries and keeps valid custom objects even if they evaluate to false. Give any explicit rule or model extractor the same field policy as the pipeline. [Managed memory](repo:docs/managed-memory.md)
 
 ## Observe the current Turn
 

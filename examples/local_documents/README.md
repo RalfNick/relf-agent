@@ -11,18 +11,19 @@
 
 按[安装指南](../../docs/installation.md)创建独立虚拟环境，从正式 PyPI 安装 SDK，再从 GitHub Release 安装同版本资料助手 wheel。命令中的 SHA-256 核对资料助手原包。安装后运行 `pip check` 和 `relf-docs --help`。
 
-再从同一 [GitHub Release](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a21) 下载 `relf_local_documents_example-0.1.0a21.tar.gz`。将 `APP_SDIST` 改为实际路径，核对摘要后提取配置和示例资料。
+再从同一 [GitHub Release](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a22) 下载 `relf_local_documents_example-0.1.0a22.tar.gz`。将 `APP_SDIST` 改为实际路径，从同一发行页复制该文件的 SHA-256 到 `APP_SHA256`，核对后提取配置和示例资料。
 
 ```bash
-APP_SDIST="/实际路径/relf_local_documents_example-0.1.0a21.tar.gz"
-python - "$APP_SDIST" <<'PY' || exit 1
+APP_SDIST="/实际路径/relf_local_documents_example-0.1.0a22.tar.gz"
+APP_SHA256="替换为发行页上的 64 位 SHA-256"
+python - "$APP_SDIST" "$APP_SHA256" <<'PY' || exit 1
 import hashlib
 import sys
 from pathlib import Path
 
 with Path(sys.argv[1]).open('rb') as stream:
     actual = hashlib.file_digest(stream, 'sha256').hexdigest()
-expected = 'e07c16e741fe5f1b5d07c60ff80d64d790a3821f4f9c9613548ab934c867dab6'
+expected = sys.argv[2]
 if actual != expected:
     raise SystemExit('资料助手 sdist 的 SHA-256 不匹配')
 PY

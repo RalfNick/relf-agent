@@ -13,12 +13,12 @@ Use **Python 3.11–3.13** to install the SDK, create an offline ticket applicat
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install relf-agent==0.1.0a21
+python -m pip install relf-agent==0.1.0a22
 python -m pip check
 relf --version
 ```
 
-Confirm that `relf --version` prints `Relf-Agent 0.1.0a21`. If this version is already installed, start at step 2. See [installation](/en/docs/installation/) for the document assistant and optional dependencies.
+Confirm that `relf --version` prints `Relf-Agent 0.1.0a22`. If this version is already installed, start at step 2. See [installation](/en/docs/installation/) for the document assistant and optional dependencies.
 
 ## 2. Create an offline ticket project
 

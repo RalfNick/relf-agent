@@ -27,7 +27,7 @@ async function fixture(run: (website: string, root: string) => void) {
       repository: repositoryInfo,
       guides: { fixture: {
         translations: { zh: hash, en: hash },
-        sources: { 'docs/extending.md': '8d972ecf44342c33096562592434079a09fadadda3e1d7add98d7631384951e3' },
+        sources: { 'docs/extending.md': '31eae254cb2c470c1a6f4106fe7887d65b300248790945878aaad147669fae28' },
       } },
     }));
     run(website, root);
@@ -51,7 +51,7 @@ test('missing pinned Git objects fail clearly without falling back to working-tr
       env: { ...process.env, GIT_OBJECT_DIRECTORY: join(root, 'missing-objects'), GIT_ALTERNATE_OBJECT_DIRECTORIES: '' },
     });
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /Cannot read pinned documentation source 05538b5faaf03c6a8a4be4e82c0bb33265e097fb:docs\/extending.md/);
+    assert.match(result.stderr, /Cannot read pinned documentation source 79a1d7911b6f7ddca08f99794e688ef53ea04bc8:docs\/extending.md/);
     assert.match(result.stderr, /A full checkout containing this Git object is required/);
   });
 });

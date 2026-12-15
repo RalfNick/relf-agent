@@ -3,7 +3,7 @@ title: 审批与恢复
 description: 检查原操作、保存人工决定，并根据真实业务证据恢复原 Run。
 locale: zh
 slug: recovery
-sources: [docs/recovery-guide.md, docs/getting-started.md, docs/concepts.md, docs/agent-api.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/local-documents-assistant.md, docs/close-diagnostics.md, docs/static-workflows.md, docs/session-api.md]
+sources: [docs/recovery-guide.md, docs/getting-started.md, docs/concepts.md, docs/agent-api.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/local-documents-assistant.md, docs/close-diagnostics.md, docs/static-workflows.md, docs/session-api.md, docs/temporal-execution.md, docs/temporal-agent-api.md]
 ---
 
 ## 先观察原任务
@@ -73,6 +73,16 @@ with create_engine(".ralf/runs.sqlite") as engine:
 ```
 
 上面是操作模板。替换 Run、Action 和已核验的实际结果，不能把占位数据作为业务证据。无法确认时保持等待。框架不承诺跨系统 exactly-once。
+
+### Temporal 写入期间更换 Worker
+
+在[固定源码](/zh/docs/installation/#安装固定源码)中，先按原 Run、Action 和 `effect_key` 找到对应的执行器与效果日志（EffectJournal）。不要把同一笔写入作为新任务重新提交。
+
+1. **写入有回执。** 若执行器在写入期间发生变化，原日志仍有效时，已完成写入的回执可保留在原意图下。恢复原发布和队列对应的 Worker。仅缺日志确认（ACK）时，修复日志连接后执行 `await engine.drive(run_id)`。
+2. **结果仍未知。** 日志注册变化或证据不足时，保留未知状态。恢复匹配的 Worker 后，用原 `effect_key` 向业务系统核验。底层 TemporalEngine 的 `reconcile(..., query=True)` 用于查证未知效果。无法核实时继续保留原记录。
+3. **上下文读取超时。** 仅独立 Run 为指定 Artifact 资源准备上下文时，符合条件的规划读取可重试一次。History 必须先确认原读取未获准或已实际结束。此规则不覆盖 Session Turn、摘要模型调用和 Artifact 写入。
+
+参阅[外部写入协议](repo:docs/temporal-execution.md#external-effects)和[运行配置](/zh/docs/operations/)。
 
 ## 取消与关闭
 

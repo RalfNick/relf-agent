@@ -291,7 +291,9 @@ def native_fixture(
             "elif a[0]=='kill':",
             "elif a[0]=='kill':\n (root/'kill.started').touch();time.sleep(.1)",
         )
-    cli.write_text(f"#!{sys.executable}\n" + source)
+    # This stdlib-only peer is started for each simulated Docker command.
+    # Do not run the host's site hooks during bounded startup and shutdown.
+    cli.write_text(f"#!{sys.executable} -S\n" + source)
     cli.chmod(0o700)
     ready_cli(cli)
     return cli
@@ -450,6 +452,9 @@ def test_native_uncertainty_is_fenced_and_cold_reconcile_never_restarts(tmp_path
 
 @pytest.mark.parametrize("startup_delay", [0, 1.6])
 def test_caller_cancellation_waits_actual_native_resource_retirement(tmp_path, startup_delay):
+    import gc
+
+    gc.collect()
     # The fixture's simulated startup sleep must not consume the three seconds
     # budgeted for real preparation and protocol work.
     timeout = 3 + startup_delay

@@ -68,6 +68,12 @@ asyncio.run(main())
 
 同一命令 ID 回读原回执；曾因 busy 被拒绝的命令也会回读原拒绝。处理阻塞、确认空闲后，新的提交尝试使用新的命令 ID。跨进程恢复保留原 Session 引用、Run 引用、配置和数据，不把 `attach` 或 `status` 当作执行恢复。
 
+### 旧库升级后仍然 busy
+
+[固定源码](/zh/docs/installation/#安装固定源码)会在首次可写打开旧 SQLite 库时，在一个事务内扫描历史 Run，为待处理工作补建索引。大库请预留升级时间。只读打开未升级的库会回退到扫描，后续写入由数据库触发器同步维护索引。
+
+索引只缩小候选范围，是否能开始新 Turn 仍按原 Run 和 Scope 核验。即使根任务已结束，子任务、待确认的写入或尚未停止的执行仍可能占用会话。沿 `SessionBusy.run_ref` 找回原任务，处理后确认 `(await session.status()).busy` 为 `False`。并发提交仍可能被拒绝，已记录的拒绝会按原命令 ID 重放。[会话契约](repo:docs/session-api.md)
+
 ## 先跑一个离线知识助手
 
 在已安装 SDK 的环境中，选择新目录：
@@ -174,6 +180,49 @@ asyncio.run(main())
 
 检索来源会校验版本、摘要与有效期；模型输出的答案和引用仍需应用验证。可信 Scope 与资源绑定控制读取范围，但不单独提供认证或企业文档 ACL。继续阅读[运行与部署](/zh/docs/operations/)，管理这些组件的配置与生命周期。
 
+
+### 只把语言偏好写入长期记忆
+
+`MemoryPipeline` 需要显式启用。默认策略允许提取整个 `result`，受大小等限制。下面用 `MemoryAdmissionPolicy` 只选取 `result.language`。在空目录保存为 `preferences.py`。
+
+```python
+import asyncio
+from relf_agent import (
+    AgentSpec, LocalEngine, MemoryAdmissionPolicy, MemoryPipeline,
+    ModelResponse, SQLiteStore, ToolRegistry,
+)
+
+
+class OfflinePreferences:
+    identity = {"kind": "preferences-demo", "version": "1"}
+
+    async def complete(self, messages, tools):
+        return ModelResponse(output={"language": "zh-CN", "ticket": "INC-001"})
+
+
+async def main():
+    policy = MemoryAdmissionPolicy({"language": ("result", "language")})
+    with LocalEngine(
+        SQLiteStore("preferences.sqlite"),
+        providers={"default": OfflinePreferences()},
+        tools=ToolRegistry(),
+    ) as engine:
+        result = await MemoryPipeline(engine, policy=policy).run(
+            AgentSpec("preferences", "Return preferences"),
+            "Language?", command_id="prefs-1",
+        )
+        print(result["task"]["state"], result["memory"]["status"])
+        (fact,) = engine.memory.facts(engine.scope, "auto-memory")
+        print(fact["value"]["source_path"], fact["value"]["value"])
+        print("duplicate:", result["memory"]["facts"][0]["duplicate"])
+
+
+asyncio.run(main())
+```
+
+连续两次执行 `python preferences.py`。两次都应输出 `succeeded completed` 和 `['result', 'language'] zh-CN`。第二次 `duplicate` 从 `False` 变为 `True`，`auto-memory` 中仍只有一条 Fact。原 Run 仍保存完整结果，包括工单号。检查任务状态和记忆状态时，请分别判断两者是否成功。
+
+[固定源码](/zh/docs/installation/#安装固定源码)仅在策略或提取器为 `None` 时选择默认组件。传入 `False` 或空字典会报错，合法但布尔值为假的自定义对象会保留。自配规则或模型提取器时，与管道共用同一份字段策略。[托管记忆](repo:docs/managed-memory.md)
 
 ## 观察当前 Turn
 

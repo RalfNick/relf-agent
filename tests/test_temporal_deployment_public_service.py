@@ -8,6 +8,7 @@ Run state, closure, scheduler decisions, or SDK ownership.
 
 import asyncio
 import copy
+import gc
 import json
 import os
 import sqlite3
@@ -772,6 +773,9 @@ class PublicSystem:
 async def public_system(
     directory, *, hold=False, approval=False, options=None, profile=None, roots=1
 ):
+    # Reclaim cycles left by earlier SDK Workers before starting this case's
+    # event loop work. Never suspend collection or change Activity deadlines.
+    gc.collect()
     clients, namespace = await _clients()
     queue = "deployment-public-" + uuid.uuid4().hex
     policy = DeploymentAdmissionPolicy(queue, max_active_root_runs=roots)

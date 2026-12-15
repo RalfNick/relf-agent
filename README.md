@@ -15,7 +15,7 @@ Relf-Agentï¼ˆReliable and Extensible Lifecycle Framework for Intelligent Agentsï
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install relf-agent==0.1.0a21
+python -m pip install relf-agent==0.1.0a22
 relf --db demo.sqlite --format text demo --ticket INC-001
 ```
 
