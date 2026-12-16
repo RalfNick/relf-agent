@@ -45,7 +45,7 @@ class Remote(GitHubPublication):
             return {
                 "number": 1,
                 "state": "open",
-                "draft": True,
+                "draft": not (self.bare.parent / "ready").exists(),
                 "head": {"sha": head, "ref": "work", "repo": {"full_name": REPO}},
                 "base": {"ref": "main", "repo": {"full_name": REPO}},
             }
@@ -181,13 +181,15 @@ def test_repair_http_confirm_and_follow_same_pr_after_restart(tmp_path):
             == 409
         )
         assert gh.head(REPO, "work") == original
+        (tmp_path / "ready").touch()
         updated = client.post(endpoint + "/publication", json=body).raise_for_status().json()
-        assert updated["pr"] == pr and updated["commit"] != original
+        assert updated["pr"] == {**pr, "draft": False} and updated["commit"] != original
         assert client.post(endpoint + "/publication", json=body).json() == updated
     with launch() as client:
         (turn,) = client.get(session).raise_for_status().json()["turns"]
         assert turn["publication_status"]["commit"] == updated["commit"]
         snapshot = client.get(endpoint + "/checks").raise_for_status().json()
         assert snapshot["pr"]["sha"] == updated["commit"] == gh.head(REPO, "work")
+        assert snapshot["pr"]["draft"] is False
         assert snapshot["checks"][0]["state"] == "success"
         assert client.post(url, json=task).status_code == 409
