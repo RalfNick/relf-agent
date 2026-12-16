@@ -71,7 +71,8 @@ def installed_wheel(tmp_path_factory):
         timeout=60,
     )
     environment = work / "environment"
-    venv.EnvBuilder(with_pip=True).create(environment)
+    # Match python -m venv on POSIX. A copied uv Python on macOS loses its relative libpython.
+    venv.EnvBuilder(with_pip=True, symlinks=os.name == "posix").create(environment)
     python = environment / "bin" / "python"
     purelib = Path(
         subprocess_result(

@@ -56,7 +56,7 @@ Static graphs support explicit dependencies, conditions, input mapping and joins
 
 ## Run async Tool flows without a model
 
-The a21 SDK's graph template also generates a separate order/stock Tool application. Start from a writable working directory and choose a new target:
+The a22 SDK's graph template also generates a separate order/stock Tool application. Start from a writable working directory and choose a new target:
 
 ```bash
 relf --format text init ../my-tool-flow --template graph
@@ -83,7 +83,7 @@ relf --db .ralf/tool-graph.sqlite --format text inspect RUN_ID
 
 `tool-runtime.toml` explicitly declares `providers = {}`, `tool-graph.json` defines nodes/mappings, and `agent_app/tool_runtime.py` registers `order-fixture` and the original recovery factory. Replace its two async functions for your business. The synchronous registration factory only assembles tools; manage async clients through [async assembly (Chinese)](repo:docs/async-assembly.md), never by returning an unawaited coroutine.
 
-The ordinary Tool/Transform recipe above uses a finite Local graph, with explicit `providers={}`. Ordinary Agent/mixed graphs need a resolvable Provider; the Temporal model-free executor registration requirements are listed below. Tool nodes retain original Actions, budgets, authorization, approvals, receipts and unknown-effect reconciliation. They are not arbitrary nodes/reducers or record-by-record dataflow. Original a8 archives do not generate these files.
+The ordinary Tool/Transform recipe above uses a finite Local graph, with explicit `providers={}`. Ordinary Agent/mixed graphs need a resolvable Provider; the Temporal model-free executor registration requirements are listed below. Tool nodes retain original Actions, budgets, authorization, approvals, receipts and unknown-effect reconciliation. They are not arbitrary nodes/reducers or record-by-record dataflow.
 
 ### Add approval to a new Tool flow
 
@@ -111,11 +111,11 @@ After approving the first node, resume may pause for the second. Inspect its new
 
 For an existing async business component, complete array input or separate configuration, use `GraphNode(executor="receipt", config={...})`. The component supplies a nonempty, finite JSON object `identity` and a real `async execute(input, config, context)` method; register it explicitly with `NodeExecutorRegistry.register(NodeExecutorSpec(..., effect="..."), component)`. `input` is the complete finite JSON value and `config` is a separate object. A synchronous function returning a coroutine does not satisfy the port. No framework base class is required. `effect="queryable_write"` additionally requires a real async `reconcile(input, config, context)`; it is optional for other effect categories.
 
-Return to the **fixed framework source root** used for installation, keep the environment active, and choose a nonexistent `../managed-node-app`:
+From the [pinned source](/en/docs/installation/#install-the-pinned-source) repository root, keep the environment active, and choose a nonexistent `../managed-node-app`:
 
 ```bash
 mkdir ../managed-node-app
-git show 05538b5faaf03c6a8a4be4e82c0bb33265e097fb:examples/managed_async_nodes.py > ../managed-node-app/managed_async_nodes.py
+git show 79a1d7911b6f7ddca08f99794e688ef53ea04bc8:examples/managed_async_nodes.py > ../managed-node-app/managed_async_nodes.py
 cd ../managed-node-app
 python managed_async_nodes.py --db .ralf/receipts.sqlite --command-id receipt-1 --pause-before-approval
 python managed_async_nodes.py --db .ralf/receipts.sqlite --command-id receipt-1
@@ -171,11 +171,11 @@ The new default `NodeCapacityOwner` still has 16 execution slots. When they are 
 - `FanOutDAGPlanner(worker="worker", reducer=None, items_path=(), max_items=32)` expands a nonempty list into an initial DAG. Stable keys such as `map-0000` correspond to the input indices. After all worker results are adopted, an optional reducer member receives the key-to-result mapping. Include the reducer in `max_steps`. The original definition controls concurrency, child budgets and approval. Oversized inputs are rejected.
 - Register `BoundedLoopPolicy(worker="worker", max_iterations=3)` as both the Planner and PlanVerifier. Select `planner="bounded-loop"` and `verifier="bounded-loop"` with `plan_mode="dag"`. Each worker receives `task`, `previous` (null in the first round), and a one-based `iteration`. By default the verifier checks `done == true` on the last adopted result. Exhaustion reports failed verification with `loop_iteration_limit`. To allow N rounds, reserve at least N steps, N revisions and enough original budget. Selecting only the Planner leaves the default Verifier to finish after the first round.
 
-From the pinned SDK checkout used for installation, keep its virtual environment activated and choose a new destination directory. The two examples use Local SQLite and read-only arithmetic. Automatic approval in these scripts is for their known local fixtures.
+From the [pinned SDK checkout](/en/docs/installation/#install-the-pinned-source), keep its virtual environment activated and choose a new destination directory. The two examples use Local SQLite and read-only arithmetic. Automatic approval in these scripts is for their known local fixtures.
 ```bash
 mkdir ../bounded-workflow-app
-git show 05538b5faaf03c6a8a4be4e82c0bb33265e097fb:examples/fan_out_workflow.py > ../bounded-workflow-app/fan_out_workflow.py
-git show 05538b5faaf03c6a8a4be4e82c0bb33265e097fb:examples/bounded_loop_workflow.py > ../bounded-workflow-app/bounded_loop_workflow.py
+git show 79a1d7911b6f7ddca08f99794e688ef53ea04bc8:examples/fan_out_workflow.py > ../bounded-workflow-app/fan_out_workflow.py
+git show 79a1d7911b6f7ddca08f99794e688ef53ea04bc8:examples/bounded_loop_workflow.py > ../bounded-workflow-app/bounded_loop_workflow.py
 cd ../bounded-workflow-app
 python fan_out_workflow.py --db .ralf/batch.sqlite --command-id batch-1 --pause-before-approval
 python fan_out_workflow.py --db .ralf/batch.sqlite --command-id batch-1

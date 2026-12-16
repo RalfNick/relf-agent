@@ -37,7 +37,15 @@ for (const [file, html] of documents) {
       throw new Error('Incomplete search snapshot');
     if (searchSnapshots.has(locale) && searchSnapshots.get(locale) !== payload) throw new Error('Inconsistent locale snapshots');
     if (!searchSnapshots.has(locale)) {
-      for (const [query, slug] of [['node-executor', 'testing'], ['subscribe_events', 'operations'], [locale === 'zh' ? '审批' : 'approval', 'recovery']]) {
+      for (const [query, slug] of [
+        ['node-executor', 'testing'],
+        ['subscribe_events', 'operations'],
+        ['wait_for_control', 'api-reference'],
+        ['MemoryAdmissionPolicy', 'sessions-memory'],
+        ['session_writes', 'operations'],
+        [locale === 'zh' ? '固定源码' : 'pinned source', 'installation'],
+        [locale === 'zh' ? '审批' : 'approval', 'recovery'],
+      ]) {
         const matches = await Promise.all((await index.search(query)).results.map((result) => result.data()));
         if (!matches.some((match) => match.url === `/${locale}/docs/${slug}/`)) throw new Error(`Search probe failed: ${query}`);
       }

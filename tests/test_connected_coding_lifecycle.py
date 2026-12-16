@@ -2,6 +2,7 @@
 
 import asyncio
 import copy
+import gc
 import json
 import secrets
 
@@ -14,7 +15,11 @@ from relf_agent.errors import DefinitionMismatch
 from relf_agent.runner_journal import RunnerJournal
 from relf_agent.storage import SQLiteStore
 from tests.helpers import ScriptedProvider
-from tests.test_connected_coding_loop import application, assert_no_key_files
+from tests.test_connected_coding_loop import (
+    CONNECTED_TEST_TIMEOUT,
+    application,
+    assert_no_key_files,
+)
 
 
 class SyntheticCredentials:
@@ -62,6 +67,27 @@ class SyntheticCredentials:
 
     async def aclose(self):
         self.close_calls += 1
+
+
+def test_connected_peer_is_prepared_after_the_last_rewrite(tmp_path, monkeypatch):
+    from tests import connected_coding_fixture as fixture
+    from tests.coding_cli_fixture import ready_cli
+
+    prepared = []
+
+    def prepare(cli):
+        ready_cli(cli)
+        prepared.append(cli.read_bytes())
+
+    monkeypatch.setattr(fixture, "ready_cli", prepare)
+    engine, runner, journal = application(tmp_path, source=SyntheticCredentials(synthetic_key()))
+    try:
+        assert prepared == [(tmp_path / "codex_rpc_docker_fixture").read_bytes()]
+        assert not (tmp_path / "docker.json").exists()
+    finally:
+        asyncio.run(runner.aclose())
+        journal.close()
+        engine.close()
 
 
 def synthetic_key():
@@ -138,6 +164,7 @@ def test_source_failures_cannot_leak_exception_chain_or_start_native_business(tm
 
 @pytest.mark.parametrize("stop", ["caller_cancel", "runner_close"])
 def test_cancelled_resolution_retires_original_owner_without_auth_or_reread(tmp_path, stop):
+    gc.collect()  # Retire earlier fixtures before the bounded native launch.
     key = synthetic_key()
     source = SyntheticCredentials(key, "blocked")
     engine, runner, journal = application(tmp_path, source=source)
@@ -145,8 +172,18 @@ def test_cancelled_resolution_retires_original_owner_without_auth_or_reread(tmp_
     async def scenario():
         run_id = await approve_original_action(engine)
         driving = asyncio.create_task(engine.drive(run_id))
-        async with asyncio.timeout(5):
-            await source.entered.wait()
+        entered = asyncio.create_task(source.entered.wait())
+        try:
+            async with asyncio.timeout(CONNECTED_TEST_TIMEOUT):
+                done, _ = await asyncio.wait(
+                    {entered, driving}, return_when=asyncio.FIRST_COMPLETED
+                )
+            if driving in done:
+                driving.result()
+                pytest.fail("Drive finished before cancellation of blocked credential resolution")
+        finally:
+            entered.cancel()
+            await asyncio.gather(entered, return_exceptions=True)
         assert source.calls == 1
         assert not (tmp_path / "auth-methods.txt").exists()
         engine.cancel(run_id, command_id="cancel")

@@ -33,6 +33,14 @@ def rpc(method, params):
     return {"jsonrpc": "2.0", "id": "original", "method": method, "params": params}
 
 
+def assert_optional_progress(updates, task_id):
+    # Polling can observe the running Task before its result is available.
+    assert len(updates) <= 1
+    for update in updates:
+        assert update["kind"] == "status-update" and update["taskId"] == task_id
+        assert update["status"]["state"] == "working" and update["final"] is False
+
+
 @pytest.mark.parametrize("blocking", [False, True])
 def test_standard_message_stream_and_resubscribe_share_the_original_run(tmp_path, blocking):
     async def scenario():
@@ -68,9 +76,10 @@ def test_standard_message_stream_and_resubscribe_share_the_original_run(tmp_path
                     if line.startswith("data: ")
                 ]
                 assert {item["id"] for item in envelopes} == {"original"}
-                first, artifact, last = [item["result"] for item in envelopes]
+                first, *updates, artifact, last = [item["result"] for item in envelopes]
                 assert first["kind"] == "task" and first["status"]["state"] == "submitted"
                 ident = first["id"]
+                assert_optional_progress(updates, ident)
                 assert artifact["kind"] == "artifact-update" and artifact["taskId"] == ident
                 assert artifact["artifact"]["parts"][0]["data"] == {"result": {"approved": True}}
                 assert last["kind"] == "status-update" and last["taskId"] == ident
@@ -297,8 +306,15 @@ def test_response_budget_truncates_stream_without_claiming_final_state(tmp_path)
                 async with aclosing(A2AClient(URL, client=http, headers=HEADERS)) as client:
                     async with aclosing(client.stream_message("large", "hello")) as stream:
                         accepted = await anext(stream)
+                        assert (
+                            accepted["kind"] == "task"
+                            and accepted["status"]["state"] == "submitted"
+                        )
+                        updates = []
                         with pytest.raises(A2AError, match="before a final status"):
-                            await anext(stream)
+                            async for update in stream:
+                                updates.append(update)
+                        assert_optional_progress(updates, accepted["id"])
                 (record,) = audit.sink.records
                 assert record.operation == "message/stream" and record.outcome == "rpc_error"
                 assert engine.status(accepted["id"]).state == "succeeded"

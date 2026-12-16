@@ -31,10 +31,10 @@ from .types import (
     RunEvent,
     RunHandle,
     RunSnapshot,
-    Scope,
     credits,
     digest,
     submission_request,
+    trusted_scope,
 )
 from .workflow_fork import USE_SOURCE_INPUT
 
@@ -104,8 +104,7 @@ class TemporalEngine:
         drive_timeout=120,
     ):
         text(task_queue, "Temporal task queue")
-        if scope is not None and not isinstance(scope, Scope):
-            raise ValidationError("TemporalEngine requires a trusted Scope")
+        self.scope = trusted_scope(scope)
         from .temporal_startup_options import validate_seconds
 
         for value in (activity_timeout, drive_timeout):
@@ -118,10 +117,7 @@ class TemporalEngine:
         ):
             raise DefinitionMismatch("Temporal Client belongs to a different namespace")
         self.client, self.task_queue = client, task_queue
-        self.scope, self.namespace = (
-            scope or Scope(),
-            namespace or configured_namespace or "default",
-        )
+        self.namespace = namespace or configured_namespace or "default"
         self._release = validate_manifest(release)
         from .temporal_deployment_protocol import public_selected
 

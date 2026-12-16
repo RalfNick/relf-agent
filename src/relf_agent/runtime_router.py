@@ -21,9 +21,9 @@ from .types import (
     RunDiagnostics,
     RunHandle,
     RunSnapshot,
-    Scope,
     canonical,
     submission_request,
+    trusted_scope,
 )
 from .workflow_fork import USE_SOURCE_INPUT, fork_request
 from .workflow_runtime import workflow_details
@@ -73,9 +73,7 @@ def _reader_receipt(value, command_id, kind, run_id=None):
 class SQLiteRunReader:
     def __init__(self, db_path, *, scope=None):
         self.db_path = str(Path(db_path).resolve())
-        self.scope = Scope() if scope is None else scope
-        if not isinstance(self.scope, Scope):
-            raise ValidationError("Read scope must be supplied by a trusted host")
+        self.scope = trusted_scope(scope)
 
     def _run(self, store, run_id):
         from dataclasses import asdict
@@ -173,9 +171,7 @@ class ProfiledEngine:
             raise ValidationError("ProfiledEngine requires a RuntimeCatalog")
         self.catalog = catalog
         self.db_path = str(Path(db_path).resolve())
-        self.scope = Scope() if scope is None else scope
-        if not isinstance(self.scope, Scope):
-            raise ValidationError("Runtime scope must be supplied by a trusted host")
+        self.scope = trusted_scope(scope)
         self.builder = RuntimeBuilder(base_dir=catalog.base_dir) if builder is None else builder
         if not _synchronous(getattr(self.builder, "build", None)):
             raise ValidationError("Runtime builder requires build")

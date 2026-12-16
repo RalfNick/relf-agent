@@ -10,6 +10,8 @@ import relf_agent as r
 from relf_agent.model_continuation import ContinuedModelResponse, ModelContinuation
 from relf_agent.types import canonical, digest
 
+from .helpers import wait_for_completed_turn
+
 FIRST_FINAL = ' { "answer" : "first-original" } '
 SECOND_FINAL = ' { "answer" : "second-original" } '
 
@@ -103,8 +105,7 @@ def test_two_turns_keep_original_native_messages_and_current_knowledge_query(tmp
                 session = await runtime.create_agent(spec()).open_session("same", command_id="open")
                 for index, task in enumerate(("first-task", "second-task")):
                     run = await session.submit(task, command_id=f"turn-{index}")
-                    waited = await run.wait(wait_timeout=2)
-                    assert waited.snapshot.state == "succeeded"
+                    await wait_for_completed_turn(session, run, wait_timeout=2)
                     runs.append(engine.store.run(run.ref.run_id))
         else:
             with engine:

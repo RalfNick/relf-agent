@@ -31,7 +31,7 @@ Tools still run through registration, authorization, approval, actions and recei
 
 Adapters declare protocol capabilities. Verify your account, region, model, tool round trips and streaming cancellation in your environment. Applications explicitly select models; failures do not silently fall back to offline results or another protocol. Credentials come from the environment or a trusted credential service; profiles retain credential variable names.
 
-The original Provider SSE path supplies temporary display data; tool proposals still require a complete, validated and recorded response. The a21 SDK can explicitly combine `StreamedModelProvider` and `StreamUpdatePolicy` to record bounded display updates in original Run events. This does not provide token-level model resumption. See the [model adapter guide (Chinese)](repo:docs/model-adapters.md).
+The original Provider SSE path supplies temporary display data; tool proposals still require a complete, validated and recorded response. The a22 SDK can explicitly combine `StreamedModelProvider` and `StreamUpdatePolicy` to record bounded display updates in original Run events. This does not provide token-level model resumption. See the [model adapter guide (Chinese)](repo:docs/model-adapters.md).
 
 ## Run a real offline MCP tool
 
@@ -72,7 +72,7 @@ A timeout or cancelled wait does not prove the remote operation stopped. Follow 
 
 ## Fixed HTTP GET and query parameters
 
-`HTTPToolSource` still defaults to POST. The a21 SDK also supports explicit `method="GET"` and parameter mapping. This async startup factory is a configuration example: replace the fixed endpoint with your trusted service and confirm read-only semantics before calling it and injecting the returned tools:
+`HTTPToolSource` still defaults to POST. The a22 SDK also supports explicit `method="GET"` and parameter mapping. This async startup factory is a configuration example: replace the fixed endpoint with your trusted service and confirm read-only semantics before calling it and injecting the returned tools:
 
 ```python
 from relf_agent import HTTPToolSource, ToolDescriptor, ToolPolicy, ToolRegistry, register_tool_source

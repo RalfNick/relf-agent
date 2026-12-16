@@ -160,6 +160,76 @@ def evaluate(runtime, state):
     return action, request, response
 
 
+def assert_session_completion_evidence(state, *, is_quiet):
+    from relf_agent.temporal_session_state import quiet
+
+    evidence = state.session_completion_evidence()
+    diagnostics = state.diagnostics()
+    assert evidence == {
+        "snapshot": {"state": diagnostics["snapshot"]["state"]},
+        "budget": {key: diagnostics["budget"][key] for key in ("reserved", "unknown")},
+        "workflow": {
+            key: diagnostics["workflow"][key]
+            for key in (
+                "backend",
+                "quiescent",
+                "remote_stop_confirmed",
+                "unknown_remote_execution",
+                "reconciliation_pending",
+                "evidence_ack_pending",
+            )
+        },
+    }
+    assert evidence["workflow"]["backend"] == "temporal-parent"
+    assert quiet(evidence) is is_quiet
+    assert quiet(diagnostics) is is_quiet
+    return evidence
+
+
+@pytest.mark.parametrize("status", ["accept", "reject"])
+def test_terminal_parent_session_completion_evidence_is_quiet(status):
+    runtime, state, _, _ = setup(status=status)
+    candidate(state)
+    evaluate(runtime, state)
+    evidence = assert_session_completion_evidence(state, is_quiet=True)
+    assert evidence["snapshot"]["state"] == ("succeeded" if status == "accept" else "failed")
+    assert evidence["budget"] == {"reserved": 0, "unknown": 0}
+
+
+@pytest.mark.parametrize(
+    ("uncertain", "pending"), [(False, "evidence_ack_pending"), (True, "reconciliation_pending")]
+)
+def test_parent_session_completion_evidence_includes_unsettled_child(uncertain, pending):
+    runtime, state, _, _ = setup(stage=True)
+    candidate(state)
+    evaluate(runtime, state)
+    verifier = next(call for call in state.next_calls() if call.get("role") == "verifier")
+    child = next(call for call in state.children if call["id"] == verifier["id"])
+    child.update(uncertain=uncertain, observed_flow={pending: True})
+    evidence = assert_session_completion_evidence(state, is_quiet=False)
+    assert evidence["budget"] == {
+        "reserved": 0 if uncertain else child["cap"],
+        "unknown": child["cap"] if uncertain else 0,
+    }
+    flow = evidence["workflow"]
+    assert flow["quiescent"] is False and flow["remote_stop_confirmed"] is False
+    assert flow["unknown_remote_execution"] is uncertain
+    assert flow["reconciliation_pending"] is (pending == "reconciliation_pending")
+    assert flow["evidence_ack_pending"] is (pending == "evidence_ack_pending")
+
+
+def test_parent_session_completion_evidence_includes_unknown_session_stage():
+    runtime, state, _, _ = setup()
+    candidate(state)
+    evaluate(runtime, state)
+    state.session_stages["root"] = {"status": "outcome_unknown"}
+    evidence = assert_session_completion_evidence(state, is_quiet=False)
+    flow = evidence["workflow"]
+    assert flow["quiescent"] is False and flow["remote_stop_confirmed"] is False
+    assert flow["reconciliation_pending"] is True
+    assert flow["evidence_ack_pending"] is False
+
+
 def review_dag(*, stage=False, status="accept"):
     from relf_agent.dag_planning import DAGNode, DAGProposal
     from relf_agent.workflow import Literal

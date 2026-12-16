@@ -2,16 +2,16 @@
   "note": "Record only after reviewing both locales against the listed repository sources.",
   "repository": {
     "url": "https://github.com/RalfNick/relf-agent",
-    "ref": "05538b5faaf03c6a8a4be4e82c0bb33265e097fb",
-    "sdkVersion": "0.1.0a21",
-    "verifiedAt": "2026-12-06",
+    "ref": "79a1d7911b6f7ddca08f99794e688ef53ea04bc8",
+    "sdkVersion": "0.1.0a22",
+    "verifiedAt": "2026-12-15",
     "publishedRef": "refs/heads/main"
   },
   "guides": {
     "api-reference": {
       "translations": {
-        "zh": "3abcf9c365ca9444eb7df4e898e8a97d7621fe652ffb96ca36f82737007de999",
-        "en": "aea83e5770e5e4966bc4b1ef9a09ea02c6bc70bd66368560b31024aab27ec1fd"
+        "zh": "6f83a6f165e2d1907011c724bf154243e73e5d9b3574d3c6c99f0b25da2d74df",
+        "en": "723f9ba6af570a39be769db044b7564bb3dba9b3048f87be72475df346fcd834"
       },
       "sources": {
         "docs/agent-api.md": "08376d9c593b9f1ca24002c227b22b4db4696209550bea5088db052ece8e5bd8",
@@ -20,7 +20,7 @@
         "docs/bounded-loop-workflows.md": "1f495c2b016089772890e49ac409fc48407e64be06168bb080c6633a9e18bfb6",
         "docs/close-diagnostics.md": "86f26a061e7e57c25b72f9feb1839aab1c74a4c728fca41084e59e346ba247fb",
         "docs/fan-out-workflows.md": "aeee7a629c575c92fbfc5e2eaf9c4316b6663d139d71ad8baf418db8649760a6",
-        "docs/getting-started.md": "5d41b268cfca9c8524ccdab4de3bee88fd6f647201d4121e899b89744aae02e3",
+        "docs/getting-started.md": "59e3fc1bc9020129cb51834e3ca1c3a51102790dbd5cc624cde7dc942ebab119",
         "docs/http-run-controls.md": "dfa9524ab28120d5f1144a8403e95d89e293b6d0c7eb1445e821e81cb70dbfc2",
         "docs/http-tools.md": "374984912d49767e5870fd678c5ff4358a9fd739a7e90fdc93c4ccc910a2489c",
         "docs/managed-async-nodes.md": "6dfff0ca7f687248e99d3033db7475056fdc816826f401edae7cc373d2be2edc",
@@ -28,29 +28,30 @@
         "docs/recovery-guide.md": "36b04a3a12ce6c9542c96f493e0a8b97d53c48e9c21cb7c9f0aca084f5fa3d1b",
         "docs/runtime-assembly.md": "baa701b6aeb87d7410e09323af567253f72ad741d15c1f2acfc4bf9fd4c12c52",
         "docs/sdk-model-tools.md": "0a50f0ce22e30527657626367de512fb43a36ffdce7d128850328b1c014b8f0f",
-        "docs/session-api.md": "2658464fa4a6bae77e8468b646fa366eb6d8615ed0c1cb411d6887f3ae9a30d3",
+        "docs/session-api.md": "6a65041219f1148516ab08d92e65b210362cc44e7335971583c88f990297f63e",
         "docs/static-workflows.md": "b475bdf25ec9669dee6286d606d2fba215ea6d07e88695cb55edbee12e667b76",
+        "docs/temporal-agent-api.md": "60e6f69c3e923e06e7822697ce8d8b96fd299e792965c65e9be93771748d979f",
         "docs/temporal-managed-nodes.md": "80657d6b15fe73149957801665feacf37c4162417bfa5bc2f0a7af7d40311914",
         "docs/user-input.md": "094ac011872ef025de2d0f817adaf3d1fcf70d9c7a843d41f287f1150cccb705"
       }
     },
     "app-tutorial": {
       "translations": {
-        "zh": "6b16644a9b647aec3b23737051b24e2d5aa4cecd4ae6c0f41797ceb38a3ab4b3",
-        "en": "2a3eeccc1564a21d6f89e3f739b81e1e53d4f77a0ef48fc36b055c19eb619f5a"
+        "zh": "46c1f7e4ab494efe573c7748908860f21490356ffad97c8838481d99f77ebf2e",
+        "en": "87eb7b6d6a765d582ca965eccd6419d60f9b0f0a4201d6e09b181907ad497f44"
       },
       "sources": {
         "docs/agent-api.md": "08376d9c593b9f1ca24002c227b22b4db4696209550bea5088db052ece8e5bd8",
-        "docs/current-delivery.md": "9de2052e0a4754ea9921f2191993e4107a8a592463e44dd5bb0f6d4c20546111",
-        "docs/installation.md": "be4b83edbafc99d372caa750ae0108aead7659b535b182ec3b9c8abe2b059f49",
-        "docs/local-documents-assistant.md": "a161b8662c95b8d855fd7d6c5d05585c75095aeb402a8d40b91f684c5d39cb1f",
-        "docs/managed-memory.md": "d1d17f204d65b96aaeb8ed3e1d916a255d2d0fdf025b876659681446975d5cd9",
+        "docs/current-delivery.md": "e9ed6d4d4391f066f6db90383a1e0070fb955b9def723ba2b1d94f1ff33e0b24",
+        "docs/installation.md": "c7391d9b57b4492c51bb688d62e8eb4bd5613076d32377dd88d18cde1f874f64",
+        "docs/local-documents-assistant.md": "b99d1e4f2a6fc3562d6652dd074c82267f3cd2f83dd4ea3acd1302832a1178be",
+        "docs/managed-memory.md": "827e1d48b1037ba25fd75fe989fb2459cdfef5c69be9795a18c83303aa12d4cc",
         "docs/orchestration.md": "6de5974d2d62ab70f2b48f9629cc01eb4a368a4f2e156cc4a58080a6dd30ce1d",
         "docs/recall-and-rag.md": "3b5069ce3e488164a86bf5b52485aa58bd5e77b7628ffff027db2d0d31e429a6",
         "docs/recovery-guide.md": "36b04a3a12ce6c9542c96f493e0a8b97d53c48e9c21cb7c9f0aca084f5fa3d1b",
-        "docs/releases/0.1.0a21.md": "fbed7beba3e38c44e9899f0aedf8748292d82f9b4f51151ab2366d898170fa44",
-        "docs/session-api.md": "2658464fa4a6bae77e8468b646fa366eb6d8615ed0c1cb411d6887f3ae9a30d3",
-        "docs/support-journey.md": "85e2e0557885dbf849cd4e3c29b303ecaa6343484ba599d9c4859879b82304c9"
+        "docs/releases/0.1.0a22.md": "3bfad920e0e7340cfe358befbde25617f3d8965fe3ddd45f898c2e68bef1dc8b",
+        "docs/session-api.md": "6a65041219f1148516ab08d92e65b210362cc44e7335971583c88f990297f63e",
+        "docs/support-journey.md": "5c0e0618edace3e7c00244b366139dd39c712787df2279913471a6fe1f251edf"
       }
     },
     "concepts": {
@@ -69,26 +70,26 @@
     },
     "installation": {
       "translations": {
-        "zh": "567cf7b891a89a90f2930e23b1f99f70c5488e5d4b016770da76034c79181eec",
-        "en": "7af7d77902cadb20475917e218de701599a94323c486741ed6f2744edb20a5a3"
+        "zh": "fd1c6d782a63b8f00ab67e45bc55e031302559fa159ac68b8839d381540d88b5",
+        "en": "fe004fa1ff73d186dc92da7049e98d9bc856ecd0ed85ad474e759b6b1e0c9d02"
       },
       "sources": {
-        "docs/current-delivery.md": "9de2052e0a4754ea9921f2191993e4107a8a592463e44dd5bb0f6d4c20546111",
+        "docs/current-delivery.md": "e9ed6d4d4391f066f6db90383a1e0070fb955b9def723ba2b1d94f1ff33e0b24",
         "docs/document-ingestion.md": "6f9b83f1195e84b85821e6b7f87748314346ccfc11c1f5cdc44fef03f7bfb5c0",
-        "docs/getting-started.md": "5d41b268cfca9c8524ccdab4de3bee88fd6f647201d4121e899b89744aae02e3",
-        "docs/installation.md": "be4b83edbafc99d372caa750ae0108aead7659b535b182ec3b9c8abe2b059f49",
-        "docs/releases/0.1.0a21.md": "fbed7beba3e38c44e9899f0aedf8748292d82f9b4f51151ab2366d898170fa44"
+        "docs/getting-started.md": "59e3fc1bc9020129cb51834e3ca1c3a51102790dbd5cc624cde7dc942ebab119",
+        "docs/installation.md": "c7391d9b57b4492c51bb688d62e8eb4bd5613076d32377dd88d18cde1f874f64",
+        "docs/releases/0.1.0a22.md": "3bfad920e0e7340cfe358befbde25617f3d8965fe3ddd45f898c2e68bef1dc8b"
       }
     },
     "integrations": {
       "translations": {
-        "zh": "3d26b9e47e9c164f8879533ab2d1546f3b0eae185ee123c52dc1201695eaf293",
-        "en": "83ec46f9e19790a3fd6c4fa39d1cd22b2ef60508b187132561ba3d842c4bffbe"
+        "zh": "77f8ef0e5379b5729a5123276be047687ed5c4aba1998f84331c354b32e6d66d",
+        "en": "53df288f2ec9ab76b027a95aa441984ae6639ebeafa394b529409e9db1237045"
       },
       "sources": {
         "docs/agent-stream-updates.md": "106cf7070664c6923f6072cfc2f6d9614e031da44b9067b4198232a2dede5dcc",
         "docs/cli-tools.md": "8d2dfe00cde83832d85b6d45772c2230b238d255c574af93b663b293dd6003e5",
-        "docs/extending.md": "8d972ecf44342c33096562592434079a09fadadda3e1d7add98d7631384951e3",
+        "docs/extending.md": "31eae254cb2c470c1a6f4106fe7887d65b300248790945878aaad147669fae28",
         "docs/http-tools.md": "374984912d49767e5870fd678c5ff4358a9fd739a7e90fdc93c4ccc910a2489c",
         "docs/managed-tools.md": "380bc101a9c476e91ffb281e9bc603581e904b01eae2c91d38e6be68e08c6ac9",
         "docs/mcp-http.md": "8bca4c1768b2f13b00d6ca28a73c6a0bdb91ecd44d115b31e905722df527d317",
@@ -105,11 +106,11 @@
         "en": "69cd255232e3eea787359b9876eacb4a62e55d3fc9274cf9f361a31818dfb3c4"
       },
       "sources": {
-        "README.md": "ae1555e2c187f61753290ea8edc1a909669090d78d5b36fb741e90a2fa229da0",
+        "README.md": "62f9fd62ce53016fa43a913589aaf6ce33a94dfb1e3e61bebeb0f7379437a423",
         "docs/agent-api.md": "08376d9c593b9f1ca24002c227b22b4db4696209550bea5088db052ece8e5bd8",
         "docs/completion-verification.md": "22c10c5277f9968d9070c425814f678d9e39c1e84babd2558c8c81fcd6e947f8",
-        "docs/extending.md": "8d972ecf44342c33096562592434079a09fadadda3e1d7add98d7631384951e3",
-        "docs/getting-started.md": "5d41b268cfca9c8524ccdab4de3bee88fd6f647201d4121e899b89744aae02e3",
+        "docs/extending.md": "31eae254cb2c470c1a6f4106fe7887d65b300248790945878aaad147669fae28",
+        "docs/getting-started.md": "59e3fc1bc9020129cb51834e3ca1c3a51102790dbd5cc624cde7dc942ebab119",
         "docs/managed-async-nodes.md": "6dfff0ca7f687248e99d3033db7475056fdc816826f401edae7cc373d2be2edc",
         "docs/model-adapters.md": "8002c675f12cbb5722f0ec78c2e57c10221efed676aec8392cf91b0981e27629",
         "docs/schema-validation.md": "74342948a9835bcbdf89e3f70126225b0a6103c93feb5dbcee364648c97964b1",
@@ -119,80 +120,93 @@
     },
     "operations": {
       "translations": {
-        "zh": "1a79e6f4cf50092ea74228ada1b440b554e723626c18617b84b660022aac11f0",
-        "en": "49d51bedfed02908fbead6b96e11c0536fcc83ccca921836398108a6cd3366c9"
+        "zh": "7e577a796827640a3575930b542258989afef7cbe1f4b490ce25c214515f5668",
+        "en": "bc9f47a04e954a4b2e5bca0930d85d2aeda00a96a954d4ee09db7fd7f0552188"
       },
       "sources": {
         "docs/agent-api.md": "08376d9c593b9f1ca24002c227b22b4db4696209550bea5088db052ece8e5bd8",
         "docs/agent-limits.md": "456dbc1dde6357cf1a2dd318b298a9e6b68bdaa3dec1ad8d9ccefa10cc597472",
         "docs/agent-stream-updates.md": "106cf7070664c6923f6072cfc2f6d9614e031da44b9067b4198232a2dede5dcc",
         "docs/close-diagnostics.md": "86f26a061e7e57c25b72f9feb1839aab1c74a4c728fca41084e59e346ba247fb",
-        "docs/current-delivery.md": "9de2052e0a4754ea9921f2191993e4107a8a592463e44dd5bb0f6d4c20546111",
+        "docs/current-delivery.md": "e9ed6d4d4391f066f6db90383a1e0070fb955b9def723ba2b1d94f1ff33e0b24",
+        "docs/extending.md": "31eae254cb2c470c1a6f4106fe7887d65b300248790945878aaad147669fae28",
         "docs/http-events.md": "b3516e456a78f3dd594ba4d6fa5a49c1311050160090e17fe997ebf80d923ab3",
         "docs/http-run-controls.md": "dfa9524ab28120d5f1144a8403e95d89e293b6d0c7eb1445e821e81cb70dbfc2",
         "docs/recovery-guide.md": "36b04a3a12ce6c9542c96f493e0a8b97d53c48e9c21cb7c9f0aca084f5fa3d1b",
         "docs/runtime-assembly.md": "baa701b6aeb87d7410e09323af567253f72ad741d15c1f2acfc4bf9fd4c12c52",
-        "docs/temporal-execution.md": "3f9a9736c2160ddf4306fd53e7791247ab1c5b01cee942eb5cbe643830c49b2d",
-        "docs/temporal-managed-nodes.md": "80657d6b15fe73149957801665feacf37c4162417bfa5bc2f0a7af7d40311914"
+        "docs/temporal-agent-api.md": "60e6f69c3e923e06e7822697ce8d8b96fd299e792965c65e9be93771748d979f",
+        "docs/temporal-execution.md": "abab30758b3eeee9deb24b61520107a819509c9b64fcf771a923b2b2415af313",
+        "docs/temporal-managed-nodes.md": "80657d6b15fe73149957801665feacf37c4162417bfa5bc2f0a7af7d40311914",
+        "docs/temporal-session-data-reads.md": "f68eb03bf633301be29888ca1c9899aba3c51e2aa1493334c79d6b71f74f561a",
+        "docs/temporal-session-data-writes.md": "fcaf1586222e613e26f793ae277b1e3c3ef718c3b48e7ba2b61a7294b42c9302",
+        "docs/temporal-session-trees.md": "7707e31a224774be11f20ac46048bef7c4cb05028ad5eadee15bbd00c84705b8",
+        "docs/temporal-sessions.md": "6487723112a8779134590e272c308c6f256f9020b5e89d1f3dbabdb73de58ad0"
       }
     },
     "overview": {
       "translations": {
-        "zh": "9645549778683c0ccc962fb15050463dd17ad3fff75e87e6833847f30f859561",
-        "en": "a67c073040549b0b1870b7572700866e3f9725fb6d98afef480cce975e5984f4"
+        "zh": "b17939bdab9c1b2d8651a2ec3509f2761d48a69a71fad0df98230085dfae0107",
+        "en": "9395a746ed8fc2e651e919b2903fa32c8e02eed65f943371c6cd8411f40c6057"
       },
       "sources": {
         "docs/agent-api.md": "08376d9c593b9f1ca24002c227b22b4db4696209550bea5088db052ece8e5bd8",
         "docs/agent-stream-updates.md": "106cf7070664c6923f6072cfc2f6d9614e031da44b9067b4198232a2dede5dcc",
         "docs/basic-capabilities.md": "308c84bdf4f81c2cc473c73cb17f8c8b4784893d349e8ee22e2ff0fc45bfa532",
         "docs/concepts.md": "ad1881ff612c4e4b15de63cf840dcbe3f93740b47de0164fd38e852e19802d48",
-        "docs/current-delivery.md": "9de2052e0a4754ea9921f2191993e4107a8a592463e44dd5bb0f6d4c20546111",
+        "docs/current-delivery.md": "e9ed6d4d4391f066f6db90383a1e0070fb955b9def723ba2b1d94f1ff33e0b24",
+        "docs/extending.md": "31eae254cb2c470c1a6f4106fe7887d65b300248790945878aaad147669fae28",
         "docs/http-tools.md": "374984912d49767e5870fd678c5ff4358a9fd739a7e90fdc93c4ccc910a2489c",
-        "docs/local-documents-assistant.md": "a161b8662c95b8d855fd7d6c5d05585c75095aeb402a8d40b91f684c5d39cb1f",
+        "docs/local-documents-assistant.md": "b99d1e4f2a6fc3562d6652dd074c82267f3cd2f83dd4ea3acd1302832a1178be",
         "docs/managed-async-nodes.md": "6dfff0ca7f687248e99d3033db7475056fdc816826f401edae7cc373d2be2edc",
+        "docs/managed-memory.md": "827e1d48b1037ba25fd75fe989fb2459cdfef5c69be9795a18c83303aa12d4cc",
         "docs/managed-tools.md": "380bc101a9c476e91ffb281e9bc603581e904b01eae2c91d38e6be68e08c6ac9",
         "docs/node-adapter-contracts.md": "6da884b7b301b495efcd67245bf1210a04faf3d1fcf8e703932712de43a02fd5",
         "docs/record-streams.md": "50bdfc076ece67333c17741e6b0ea9d574c14643d1a896be1eefd739634a5b40",
+        "docs/session-api.md": "6a65041219f1148516ab08d92e65b210362cc44e7335971583c88f990297f63e",
         "docs/static-workflows.md": "b475bdf25ec9669dee6286d606d2fba215ea6d07e88695cb55edbee12e667b76",
-        "docs/support-journey.md": "85e2e0557885dbf849cd4e3c29b303ecaa6343484ba599d9c4859879b82304c9",
+        "docs/support-journey.md": "5c0e0618edace3e7c00244b366139dd39c712787df2279913471a6fe1f251edf",
+        "docs/temporal-agent-api.md": "60e6f69c3e923e06e7822697ce8d8b96fd299e792965c65e9be93771748d979f",
+        "docs/temporal-execution.md": "abab30758b3eeee9deb24b61520107a819509c9b64fcf771a923b2b2415af313",
         "docs/temporal-managed-nodes.md": "80657d6b15fe73149957801665feacf37c4162417bfa5bc2f0a7af7d40311914",
         "docs/vision-inputs.md": "b4fe21f822d139da104abc4dd0b88beffb55df923364ce2642fbde5589f103f1"
       }
     },
     "quickstart": {
       "translations": {
-        "zh": "ff26a6189656dae4504d332eeee1cbbfbac9eb4bde626a80f3a853318424b8bd",
-        "en": "ba2b7c4922a3b276e56961f04c1b1bb32cdb2fe6089c96ecda65574b7a8e2d78"
+        "zh": "2b092bf77c6061d72d90b799b0c73981ec732970494e1f3c6eb02da9fa39d363",
+        "en": "f1640abd63bfdcb80cba6c556ee198d063589140a4cd5b5dfb35f5c4228d7579"
       },
       "sources": {
-        "docs/current-delivery.md": "9de2052e0a4754ea9921f2191993e4107a8a592463e44dd5bb0f6d4c20546111",
-        "docs/getting-started.md": "5d41b268cfca9c8524ccdab4de3bee88fd6f647201d4121e899b89744aae02e3",
-        "docs/installation.md": "be4b83edbafc99d372caa750ae0108aead7659b535b182ec3b9c8abe2b059f49",
+        "docs/current-delivery.md": "e9ed6d4d4391f066f6db90383a1e0070fb955b9def723ba2b1d94f1ff33e0b24",
+        "docs/getting-started.md": "59e3fc1bc9020129cb51834e3ca1c3a51102790dbd5cc624cde7dc942ebab119",
+        "docs/installation.md": "c7391d9b57b4492c51bb688d62e8eb4bd5613076d32377dd88d18cde1f874f64",
         "docs/recovery-guide.md": "36b04a3a12ce6c9542c96f493e0a8b97d53c48e9c21cb7c9f0aca084f5fa3d1b"
       }
     },
     "recovery": {
       "translations": {
-        "zh": "cfdb355f1471efa46728e8213c50387fa76b40c4af167934d1944b0468cbb0ff",
-        "en": "e23ed837c03183d8d54fe89cd30e8eb5cd6371593b5528c90ce32a7103204225"
+        "zh": "f1f5165905973bd3a452a4504f67a44b1b95b8c3c94296658345b3a5da3a9cc7",
+        "en": "9eddbce0459c0ef1ee69dd140b852b3c60d0db800144564b44c647e9fd62a6cc"
       },
       "sources": {
         "docs/agent-api.md": "08376d9c593b9f1ca24002c227b22b4db4696209550bea5088db052ece8e5bd8",
         "docs/close-diagnostics.md": "86f26a061e7e57c25b72f9feb1839aab1c74a4c728fca41084e59e346ba247fb",
         "docs/concepts.md": "ad1881ff612c4e4b15de63cf840dcbe3f93740b47de0164fd38e852e19802d48",
-        "docs/getting-started.md": "5d41b268cfca9c8524ccdab4de3bee88fd6f647201d4121e899b89744aae02e3",
-        "docs/local-documents-assistant.md": "a161b8662c95b8d855fd7d6c5d05585c75095aeb402a8d40b91f684c5d39cb1f",
+        "docs/getting-started.md": "59e3fc1bc9020129cb51834e3ca1c3a51102790dbd5cc624cde7dc942ebab119",
+        "docs/local-documents-assistant.md": "b99d1e4f2a6fc3562d6652dd074c82267f3cd2f83dd4ea3acd1302832a1178be",
         "docs/managed-async-nodes.md": "6dfff0ca7f687248e99d3033db7475056fdc816826f401edae7cc373d2be2edc",
         "docs/recovery-guide.md": "36b04a3a12ce6c9542c96f493e0a8b97d53c48e9c21cb7c9f0aca084f5fa3d1b",
-        "docs/session-api.md": "2658464fa4a6bae77e8468b646fa366eb6d8615ed0c1cb411d6887f3ae9a30d3",
+        "docs/session-api.md": "6a65041219f1148516ab08d92e65b210362cc44e7335971583c88f990297f63e",
         "docs/static-workflows.md": "b475bdf25ec9669dee6286d606d2fba215ea6d07e88695cb55edbee12e667b76",
+        "docs/temporal-agent-api.md": "60e6f69c3e923e06e7822697ce8d8b96fd299e792965c65e9be93771748d979f",
+        "docs/temporal-execution.md": "abab30758b3eeee9deb24b61520107a819509c9b64fcf771a923b2b2415af313",
         "docs/temporal-managed-nodes.md": "80657d6b15fe73149957801665feacf37c4162417bfa5bc2f0a7af7d40311914"
       }
     },
     "sessions-memory": {
       "translations": {
-        "zh": "05e8e4482a92c47c2e820828b839588e6703c86a7dcab338355caf74ba3d8404",
-        "en": "24a1078603055d74b72ad576b5990e74a3ca6a87e609bd1f7badad9a6a4b1c1e"
+        "zh": "e626f48ac77be2ab6e59b2812e7e8489d696927523a2336c37ab4bf8f9901896",
+        "en": "a67421e9e72c044b1153010c97877d8417ce59b3b7aa33bcc8b58117a0787d16"
       },
       "sources": {
         "docs/agent-api.md": "08376d9c593b9f1ca24002c227b22b4db4696209550bea5088db052ece8e5bd8",
@@ -201,18 +215,18 @@
         "docs/docx-ingestion.md": "72f1470de40412255b98ffe07a31ecd56285681d0005b18b908dd299beb47b19",
         "docs/html-ingestion.md": "dd1cce79bc93b49d210680a57925624a0d0e331240f1a57612a2f16be7a66d08",
         "docs/hybrid-retrieval.md": "b06fce446ba6bde0666d37fd73b996c91b6ba7dbc675afede39a8ed148857a50",
-        "docs/managed-memory.md": "d1d17f204d65b96aaeb8ed3e1d916a255d2d0fdf025b876659681446975d5cd9",
+        "docs/managed-memory.md": "827e1d48b1037ba25fd75fe989fb2459cdfef5c69be9795a18c83303aa12d4cc",
         "docs/pdf-ingestion.md": "4ca0a2012adf799be79b7ab98372d7f55b4f975eee1479138a9dcbf2213355ba",
         "docs/recall-and-rag.md": "3b5069ce3e488164a86bf5b52485aa58bd5e77b7628ffff027db2d0d31e429a6",
-        "docs/session-api.md": "2658464fa4a6bae77e8468b646fa366eb6d8615ed0c1cb411d6887f3ae9a30d3",
+        "docs/session-api.md": "6a65041219f1148516ab08d92e65b210362cc44e7335971583c88f990297f63e",
         "docs/static-workflows.md": "b475bdf25ec9669dee6286d606d2fba215ea6d07e88695cb55edbee12e667b76",
-        "docs/support-journey.md": "85e2e0557885dbf849cd4e3c29b303ecaa6343484ba599d9c4859879b82304c9"
+        "docs/support-journey.md": "5c0e0618edace3e7c00244b366139dd39c712787df2279913471a6fe1f251edf"
       }
     },
     "testing": {
       "translations": {
-        "zh": "30b666457125399c29b3b88c0d344ad3b952363ea9904c4f29e0ec5031e9adac",
-        "en": "cf230926cd367461aaca6dd56766d455578f805d19d9cc5430915c8a5fa833f8"
+        "zh": "815e09bbb00b0b9a31451944216065838e7bc1006fa4c2ec77a0c9c5b7bfc01a",
+        "en": "70f8402bd06fc3ff5e634eb0dcfbe87951444577e3f4dc9c256817064c843934"
       },
       "sources": {
         "docs/adapter-contracts.md": "216ed488e21fa2e791cc7c44d98160ea4c93f9c78fa46b25a40021bfd4f9c800",
@@ -221,35 +235,41 @@
         "docs/bounded-loop-workflows.md": "1f495c2b016089772890e49ac409fc48407e64be06168bb080c6633a9e18bfb6",
         "docs/business-evaluation.md": "b46f8414bcb49595e412061acb19c83a94e0eeeb54cae34304310eaa4de50851",
         "docs/completion-verification.md": "22c10c5277f9968d9070c425814f678d9e39c1e84babd2558c8c81fcd6e947f8",
-        "docs/current-delivery.md": "9de2052e0a4754ea9921f2191993e4107a8a592463e44dd5bb0f6d4c20546111",
+        "docs/current-delivery.md": "e9ed6d4d4391f066f6db90383a1e0070fb955b9def723ba2b1d94f1ff33e0b24",
+        "docs/extending.md": "31eae254cb2c470c1a6f4106fe7887d65b300248790945878aaad147669fae28",
         "docs/fan-out-workflows.md": "aeee7a629c575c92fbfc5e2eaf9c4316b6663d139d71ad8baf418db8649760a6",
         "docs/http-tools.md": "374984912d49767e5870fd678c5ff4358a9fd739a7e90fdc93c4ccc910a2489c",
+        "docs/managed-memory.md": "827e1d48b1037ba25fd75fe989fb2459cdfef5c69be9795a18c83303aa12d4cc",
         "docs/managed-tools.md": "380bc101a9c476e91ffb281e9bc603581e904b01eae2c91d38e6be68e08c6ac9",
         "docs/node-adapter-contracts.md": "6da884b7b301b495efcd67245bf1210a04faf3d1fcf8e703932712de43a02fd5",
         "docs/planning-evaluation.md": "9cf380d61672be52e5a1174d605d123717cfd8d5881de655ec7a257e97999b68",
-        "docs/releases/0.1.0a21.md": "fbed7beba3e38c44e9899f0aedf8748292d82f9b4f51151ab2366d898170fa44",
+        "docs/releases/0.1.0a22.md": "3bfad920e0e7340cfe358befbde25617f3d8965fe3ddd45f898c2e68bef1dc8b",
         "docs/sdk-model-tools.md": "0a50f0ce22e30527657626367de512fb43a36ffdce7d128850328b1c014b8f0f",
-        "docs/task-evaluation.md": "dd1cdd11083a7c5109a7381d9054cc69e1b76225d5f41a4254c9791137b396be"
+        "docs/session-api.md": "6a65041219f1148516ab08d92e65b210362cc44e7335971583c88f990297f63e",
+        "docs/task-evaluation.md": "dd1cdd11083a7c5109a7381d9054cc69e1b76225d5f41a4254c9791137b396be",
+        "docs/temporal-agent-api.md": "60e6f69c3e923e06e7822697ce8d8b96fd299e792965c65e9be93771748d979f",
+        "docs/temporal-execution.md": "abab30758b3eeee9deb24b61520107a819509c9b64fcf771a923b2b2415af313"
       }
     },
     "user-input": {
       "translations": {
-        "zh": "34f7bd345e2a713f86384e99f83f623b455320309d0a912ed321fa84b5332dae",
-        "en": "54095dfa8a3ba9f97365f863ad00485eed9545d302d034db653df5435e2237ca"
+        "zh": "0872c73aea5917fe8b5d027e28d929e2a207ef00e70968b9e61edcf149ceb0cb",
+        "en": "cf7426fdce42386e7ac32daa1a6306d4de92a699884a0b153b81f7738d453957"
       },
       "sources": {
         "docs/agent-api.md": "08376d9c593b9f1ca24002c227b22b4db4696209550bea5088db052ece8e5bd8",
         "docs/http-run-controls.md": "dfa9524ab28120d5f1144a8403e95d89e293b6d0c7eb1445e821e81cb70dbfc2",
         "docs/mcp-http.md": "8bca4c1768b2f13b00d6ca28a73c6a0bdb91ecd44d115b31e905722df527d317",
         "docs/recovery-guide.md": "36b04a3a12ce6c9542c96f493e0a8b97d53c48e9c21cb7c9f0aca084f5fa3d1b",
-        "docs/session-api.md": "2658464fa4a6bae77e8468b646fa366eb6d8615ed0c1cb411d6887f3ae9a30d3",
+        "docs/session-api.md": "6a65041219f1148516ab08d92e65b210362cc44e7335971583c88f990297f63e",
+        "docs/temporal-agent-api.md": "60e6f69c3e923e06e7822697ce8d8b96fd299e792965c65e9be93771748d979f",
         "docs/user-input.md": "094ac011872ef025de2d0f817adaf3d1fcf70d9c7a843d41f287f1150cccb705"
       }
     },
     "workflows": {
       "translations": {
-        "zh": "1fd41c6f25f9f09fcf8323cde6716fa478839b29b272ddb12552cad7bed8e6b4",
-        "en": "6c92897d2c363330fb57a4dcf91c97e9f49ecd2395aee81a4bfa3848d86193e7"
+        "zh": "c90d71b8964f04a16de5f432c56e3f9179b799cd6250e56f6993d7f3812e7415",
+        "en": "075ee2048d539506cd0ab57cbc3e8af1110f275098e2aedec251b74e22fbf275"
       },
       "sources": {
         "docs/bounded-loop-workflows.md": "1f495c2b016089772890e49ac409fc48407e64be06168bb080c6633a9e18bfb6",

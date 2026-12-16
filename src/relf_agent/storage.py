@@ -8,6 +8,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import sqlite_obligations
 from .errors import BudgetExceeded, IdempotencyConflict, NotFound, ValidationError
 from .run_listing import STATUS_TIMESTAMP_KEY
 from .run_timing import TERMINAL_STATES, TIMING_KEY
@@ -127,7 +128,12 @@ class SQLiteStore:
         self.conn.execute("INSERT OR IGNORE INTO metadata VALUES ('schema_version','1')")
         from .sqlite_run_pages import prepare
 
-        prepare(self.conn)
+        try:
+            prepare(self.conn)
+            sqlite_obligations.prepare(self.conn)
+        except BaseException:
+            self._conn.close()
+            raise
 
     @property
     def conn(self):
@@ -205,13 +211,8 @@ class SQLiteStore:
 
         if type(scope) is not Scope:
             raise ValidationError("Delegated pending query requires the original Scope")
-        rows = self.conn.execute(
-            "SELECT data FROM runs WHERE json_extract(data,'$.scope.workspace')=? AND json_extract(data,'$.scope.principal')=? AND json_type(data,'$.actions')='array'",
-            (scope.workspace, scope.principal),
-        )
         result = []
-        for row in rows:
-            run = json.loads(row[0])
+        for run in self._obligation_runs(scope):
             if not _delegated_settled(run):
                 result.append(run["id"])
                 if len(result) > 10000:
@@ -500,17 +501,22 @@ class SQLiteStore:
         self._assert_file_identity()
         return page(self.conn, scope, query)
 
-    def _scoped_runs(self, scope):
-        for row in self.conn.execute("SELECT data FROM runs"):
+    def _obligation_runs(self, scope):
+        # Read-only observers may open an older file without migrating it.
+        if self.readonly and not sqlite_obligations.available(self.conn):
+            rows = self.conn.execute("SELECT data FROM runs")
+        else:
+            rows = sqlite_obligations.candidates(self.conn)
+        for row in rows:
             run = json.loads(row[0])
-            if run["scope"] == {"workspace": scope.workspace, "principal": scope.principal}:
+            if run.get("scope") == {"workspace": scope.workspace, "principal": scope.principal}:
                 yield run
 
     def session_owner(self, scope, session_id):
         return next(
             (
                 run["id"]
-                for run in self._scoped_runs(scope)
+                for run in self._obligation_runs(scope)
                 if session_id in run.get("session_ids", [run["session_id"]])
                 and (
                     run["state"] not in {"succeeded", "failed", "cancelled"}
@@ -556,7 +562,7 @@ class SQLiteStore:
             owner = self.create_session_admission().route_owner(scope, resource)
             if owner is not None:
                 return owner
-        for run in self._scoped_runs(scope):
+        for run in self._obligation_runs(scope):
             if any(same_session_address(resource, claim) for claim in run_session_claims(run)) and (
                 run["state"] not in {"succeeded", "failed", "cancelled"}
                 or run.get("workflow", {}).get("quiescent") is False
@@ -568,7 +574,7 @@ class SQLiteStore:
 
     def unresolved_effect(self, scope, tool, arguments, exclude_action_id):
         argument_identity = canonical(arguments)
-        for run in self._scoped_runs(scope):
+        for run in self._obligation_runs(scope):
             for action in run["actions"]:
                 if (
                     action["kind"] == "tool"

@@ -8,7 +8,7 @@ import pytest
 import relf_agent as r
 from relf_agent.errors import AuthorizationDenied, DefinitionMismatch, ValidationError
 
-from .helpers import ScriptedProvider
+from .helpers import ScriptedProvider, wait_for_completed_turn
 from .test_agent_runtime import engine
 
 
@@ -79,7 +79,7 @@ def test_open_and_submit_replay_before_current_configuration_resolution(tmp_path
             agent = runtime.create_agent(r.AgentSpec("a", "Answer"))
             session = await agent.open_session("s", command_id="open")
             run = await session.submit("q", command_id="one")
-            await run.wait(wait_timeout=1)
+            await wait_for_completed_turn(session, run, wait_timeout=1)
             raw.providers.clear()
             assert (await agent.open_session("s", command_id="open")).ref == session.ref
             assert (await session.submit("q", command_id="one")).receipt == run.receipt
@@ -99,7 +99,7 @@ def test_idle_cas_rebind_preserves_history_and_refuses_stale_handle(tmp_path):
                 "s", command_id="open"
             )
             first = await session.submit("q", command_id="one")
-            await first.wait(wait_timeout=1)
+            await wait_for_completed_turn(session, first, wait_timeout=1)
             changed = await session.rebind(
                 r.AgentSpec("b", "New instructions"),
                 expected_binding_revision=1,

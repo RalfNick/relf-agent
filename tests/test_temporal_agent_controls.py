@@ -318,3 +318,76 @@ def test_deep_wire_tree_is_bounded_before_unlimited_queries(monkeypatch):
             assert client.tool_calls == 0
 
     asyncio.run(scenario())
+
+
+def test_root_wait_drops_child_prompt_after_owner_approval(monkeypatch):
+    from .temporal_agent_fixture import StateHandle
+
+    async def scenario():
+        client, _, runtime, root = await system(monkeypatch)
+        async with runtime:
+            (item,) = await root.pending()
+            owner = await runtime.aattach(r.RunRef.from_dict(item["ref"]))
+            original = StateHandle.query
+            entered, resume = asyncio.Event(), asyncio.Event()
+
+            async def delayed(handle, name, value):
+                result = await original(handle, name, value)
+                if (
+                    handle.run_id == owner.ref.run_id
+                    and value.get("kind") == "diagnostics"
+                    and not entered.is_set()
+                ):
+                    result = copy.deepcopy(result)
+                    entered.set()
+                    await resume.wait()
+                return result
+
+            monkeypatch.setattr(StateHandle, "query", delayed)
+            observer = asyncio.create_task(root.wait_for_control(wait_timeout=2))
+            try:
+                await asyncio.wait_for(entered.wait(), 1)
+                await owner.approve(item["action_id"], item["digest"], command_id="ok")
+            finally:
+                resume.set()
+            result = await observer
+            assert result.controls == () and result.snapshot.state == "succeeded"
+            assert client.tool_calls == 1
+
+    asyncio.run(scenario())
+
+
+def test_overlapping_pending_reads_share_child_revisions_without_attaching(monkeypatch):
+    async def scenario():
+        _, raw, runtime, root = await system(monkeypatch)
+        async with runtime:
+            (item,) = await root.pending()
+            original = raw.diagnostics
+            entered, resume = asyncio.Event(), asyncio.Event()
+
+            async def query(view, run_id):
+                info = await original(run_id)
+                if run_id != item["ref"]["run_id"]:
+                    return info
+                if not entered.is_set():
+                    entered.set()
+                    await resume.wait()
+                    return info
+                # Another client advanced only the child. The parent is unchanged.
+                return replace(
+                    info,
+                    snapshot=replace(
+                        info.snapshot, pending=[], state_revision=info.snapshot.state_revision + 1
+                    ),
+                )
+
+            raw.diagnostics = MethodType(query, raw)
+            delayed = asyncio.create_task(root.pending())
+            try:
+                await asyncio.wait_for(entered.wait(), 1)
+                assert not await root.pending()
+            finally:
+                resume.set()
+            assert not await delayed
+
+    asyncio.run(scenario())

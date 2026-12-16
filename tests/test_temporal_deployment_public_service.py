@@ -8,6 +8,7 @@ Run state, closure, scheduler decisions, or SDK ownership.
 
 import asyncio
 import copy
+import gc
 import json
 import os
 import sqlite3
@@ -772,6 +773,9 @@ class PublicSystem:
 async def public_system(
     directory, *, hold=False, approval=False, options=None, profile=None, roots=1
 ):
+    # Reclaim cycles left by earlier SDK Workers before starting this case's
+    # event loop work. Never suspend collection or change Activity deadlines.
+    gc.collect()
     clients, namespace = await _clients()
     queue = "deployment-public-" + uuid.uuid4().hex
     policy = DeploymentAdmissionPolicy(queue, max_active_root_runs=roots)
@@ -1242,10 +1246,7 @@ def test_actual_zero_cost_commit_manual_evidence_and_ack_do_not_replace_real_end
                 ]
             )
             async with system.worker(client=fault):
-                engine = system.facade(timeout=1)
-                original = await system.submit(
-                    AgentSpec("writer", "Write once", ("write",)), {}, engine=engine
-                )
+                original = await system.submit(AgentSpec("writer", "Write once", ("write",)), {})
                 assert await asyncio.to_thread(write.started.wait, 20)
                 genuine, calls = write.committed()[0]
                 assert calls == 1 and not write.ended.is_set()

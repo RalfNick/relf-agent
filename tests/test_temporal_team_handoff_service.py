@@ -99,9 +99,9 @@ def test_actual_handoff_profile_worker_restart_keeps_original_children_and_appro
                 )
                 assert len({child["run_id"] for child in children}) == len(children)
                 assert info.budget["reserved"] == info.budget["unknown"] == 0
-                for workflow_id in [ref.run_id, *(c["run_id"] for c in children)]:
-                    history = await client.get_workflow_handle(workflow_id).fetch_history()
-                    (tmp_path / f"{workflow_id}.json").write_text(history.to_json())
+                for run_id in [ref.run_id, *(c["run_id"] for c in children)]:
+                    history = await client.get_workflow_handle(run_id).fetch_history()
+                    (tmp_path / f"{run_id}.json").write_text(history.to_json())
                     await replay_temporal_history(history, namespace=client.namespace)
         finally:
             await second.aclose()

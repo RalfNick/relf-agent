@@ -2036,7 +2036,7 @@ class TemporalRunWorkflow:
         from .temporal_session_state import quiet
 
         if getattr(self, "_session_notified", None) != self.state.revision and quiet(
-            self.state.diagnostics()
+            self.state.session_completion_evidence()
         ):
             await workflow.get_external_workflow_handle(turn["coordinator_id"]).signal(
                 "wake", {"scope": self.state.scope}

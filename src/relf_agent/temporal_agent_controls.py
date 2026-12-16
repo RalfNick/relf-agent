@@ -81,7 +81,16 @@ def validate_pruning(call, child):
 
 
 async def pending_controls(runtime, ref, view):
-    info = await runtime._observe_with(view, ref, "diagnostics")
+    observed = []
+
+    async def read(owner):
+        # Child approvals carry the child's revision, never the parent's.
+        observation = runtime._observation_for(owner)
+        info = await runtime._observe_with(view, owner, "diagnostics")
+        observed.append((observation, info.snapshot.state_revision))
+        return info
+
+    info = await read(ref)
     todo, seen, pending = [(ref, info, 0, False)], {ref.run_id}, []
     while todo:
         owner, info, depth, closed = todo.pop()
@@ -130,8 +139,10 @@ async def pending_controls(runtime, ref, view):
             if not call["started"] or call["settled"]:
                 validate_pruning(call, child)
                 continue
-            value = await runtime._observe_with(view, child, "diagnostics")
+            value = await read(child)
             if value.manifest != info.manifest:
                 raise DefinitionMismatch("Temporal child manifest differs from its parent")
             todo.append((child, value, depth + 1, closed))
+    if any(entry.revision > revision for entry, revision in observed):
+        return None
     return pending

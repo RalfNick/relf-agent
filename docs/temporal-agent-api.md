@@ -79,13 +79,25 @@ its client polling is zero-duration and Workers keep execution ownership.
 
 wait returns on terminal or human-wait states; `terminal_only=True` waits for a
 terminal state. wait_timeout bounds slow remote queries too. A timed-out query
-returns the last validated snapshot with its actual `observed_at`, rather than
-claiming fresh server state. Handles receive an initial snapshot at submission/
-async attachment; `wait_timeout=0` uses that observation. Query errors propagate;
-caller cancellation propagates CancelledError and stops only observation.
-Transport/query TimeoutError propagates; only expiration of this wait's own timer
-becomes observation_timeout. Cached/returned values are detached. Timeout never creates a business timed_out
-state, cancels Activities or proves external effects have stopped.
+returns the last validated snapshot with its actual `observed_at`. Submission and
+async attachment seed the cache. In the current source, a delayed observation with
+a lower `state_revision` cannot replace a newer snapshot or refresh its timestamp.
+Direct `status()` and `diagnostics()` report their own query results. A zero-timeout
+wait reads the retained snapshot without issuing a query. Live handles for the
+same RunRef on one Runtime share validated observations. An applied control
+receipt raises the minimum revision for that Run. A delayed pending query,
+including a child approval, cannot reinstate an older prompt. A direct `pending()`
+read refreshes once if a newer observation overtakes it. If that refresh is also
+stale, the call returns no controls. `wait_for_control()` keeps polling within its
+original deadline. If only a pre-command snapshot is available at timeout,
+the result reports `observation_timeout` with that snapshot's original timestamp
+and no actionable controls.
+
+Query errors, including a transport `TimeoutError`, propagate to the caller.
+Cancelling the wait raises `CancelledError` and stops only observation. Only the
+wait's own timer produces `observation_timeout`. Cached and returned values are
+detached. A timeout never creates a business `timed_out` state, cancels Activities
+or proves that external effects have stopped.
 
 approve/reject via `approved=False`, cancel and manual reconcile keep existing
 CommandReceipt semantics. Only explicit resume emits drive. Richer reconciliation

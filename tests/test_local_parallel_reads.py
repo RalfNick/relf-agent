@@ -20,6 +20,8 @@ from relf_agent import (
 from relf_agent.errors import SessionBusy, ValidationError
 from relf_agent.storage import SQLiteStore
 
+from .helpers import wait_for_completed_turn
+
 SCHEMA = {"type": "object", "properties": {"key": {"type": "string"}}, "required": ["key"]}
 
 
@@ -230,8 +232,7 @@ def test_sequence_session_adopts_parallel_reads_before_advancing(tmp_path, cance
                 target = (pending["action_id"], pending["digest"])
                 receipt = await original.approve(*target, command_id="approve")
                 assert await original.approve(*target, command_id="approve") == receipt
-                done = await original.wait(wait_timeout=5, terminal_only=True)
-                assert done.snapshot.state == "succeeded"
+                done = await wait_for_completed_turn(attached, original, wait_timeout=5)
                 assert done.snapshot.result == ["first", "second", "review"]
                 assert len(next_step) == 1 and approvals == [target[0]]
             else:
@@ -364,9 +365,7 @@ def test_parent_controls_original_nested_sequence_with_parallel_reads(tmp_path, 
                 target = (pending["action_id"], pending["digest"])
                 receipt = await owner.approve(*target, command_id="approve")
                 assert await owner.approve(*target, command_id="approve") == receipt
-                assert (
-                    await original.wait(wait_timeout=5, terminal_only=True)
-                ).snapshot.state == "succeeded"
+                await wait_for_completed_turn(session, original, wait_timeout=5)
                 assert finishes == [["first", "second", "review"]]
                 assert reviews == [(leaf_id, target[0])]
             assert runtime.engine.store.budget(leaf_id)["held"] == 0

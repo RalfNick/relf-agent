@@ -301,23 +301,29 @@ class TemporalParentState(TemporalRunState):
 
         accept(self, action_id, response)
 
+    def _unsettled_child_credits(self):
+        reserved = unknown = 0
+        for call in self.children:
+            if not call.get("settled"):
+                if call.get("uncertain"):
+                    unknown += call["cap"]
+                else:
+                    reserved += call["cap"]
+        return reserved, unknown
+
     @property
     def budget(self):
         own = TemporalRunState.budget.fget(self)
-        held = sum(call["cap"] for call in self.children if not call.get("settled", False))
-        unknown = sum(
-            call["cap"]
-            for call in self.children
-            if not call.get("settled") and call.get("uncertain")
-        )
+        reserved, unknown = self._unsettled_child_credits()
         spent = sum(call.get("spent", 0) for call in self.children if call.get("settled", False))
         return {
             "allowance": self.request["budget"],
-            "reserved": held - unknown + own["reserved"],
+            "reserved": reserved + own["reserved"],
             "unknown": unknown + own["unknown"],
             "spent": spent + own["spent"],
             "remaining": self.request["budget"]
-            - held
+            - reserved
+            - unknown
             - spent
             - own["reserved"]
             - own["unknown"]
@@ -362,6 +368,38 @@ class TemporalParentState(TemporalRunState):
             "consistency": "authoritative",
         }
 
+    def _parent_workflow_evidence(self):
+        quiescent = self.quiescent
+        return {
+            "backend": "temporal-parent",
+            "quiescent": quiescent,
+            "remote_stop_confirmed": quiescent,
+            "unknown_remote_execution": self.remote_uncertain
+            or any(c.get("uncertain", False) for c in self.children if not c.get("settled")),
+            "reconciliation_pending": any(
+                s["status"] == "outcome_unknown" for s in self.session_stages.values()
+            )
+            or any(
+                c.get("observed_flow", {}).get("reconciliation_pending", False)
+                for c in self.children
+                if not c.get("settled")
+            ),
+            "evidence_ack_pending": any(
+                c.get("observed_flow", {}).get("evidence_ack_pending", False)
+                for c in self.children
+                if not c.get("settled")
+            ),
+        }
+
+    def session_completion_evidence(self):
+        reserved, unknown = self._unsettled_credits()
+        child_reserved, child_unknown = self._unsettled_child_credits()
+        return {
+            "snapshot": {"state": self.state},
+            "budget": {"reserved": reserved + child_reserved, "unknown": unknown + child_unknown},
+            "workflow": self._parent_workflow_evidence(),
+        }
+
     def diagnostics(self):
         from .temporal_session_model_history import bundle
 
@@ -394,26 +432,9 @@ class TemporalParentState(TemporalRunState):
                 else {}
             ),
             "workflow": {
-                "backend": "temporal-parent",
+                **self._parent_workflow_evidence(),
                 "kind": self.kind,
                 "stage": self.stage,
-                "quiescent": self.quiescent,
-                "remote_stop_confirmed": self.quiescent,
-                "unknown_remote_execution": self.remote_uncertain
-                or any(c.get("uncertain", False) for c in self.children if not c.get("settled")),
-                "reconciliation_pending": any(
-                    s["status"] == "outcome_unknown" for s in self.session_stages.values()
-                )
-                or any(
-                    c.get("observed_flow", {}).get("reconciliation_pending", False)
-                    for c in self.children
-                    if not c.get("settled")
-                ),
-                "evidence_ack_pending": any(
-                    c.get("observed_flow", {}).get("evidence_ack_pending", False)
-                    for c in self.children
-                    if not c.get("settled")
-                ),
                 "children": children,
                 "plan_revision": self.plan_revision,
                 "planning_revision": self.planning_revision,

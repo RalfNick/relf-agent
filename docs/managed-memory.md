@@ -6,6 +6,12 @@ dev21 adds an explicit application pipeline over the existing execution and
 memory ports. Business success and memory completion have separate receipts.
 Importing the SDK or using a normal LocalEngine does not enable model extraction.
 
+In the current source, only `None` selects the pipeline's default policy or rule
+extractor. The default policy admits the entire result. To retain selected fields
+and set an expiry, pass a `MemoryAdmissionPolicy` to the pipeline and to any explicit
+rule or model extractor. A custom extractor may return no proposals. Empty mappings
+and booleans are rejected as configuration.
+
 ```bash
 relf init my-memory-app --template memory
 cd my-memory-app

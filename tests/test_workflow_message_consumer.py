@@ -147,6 +147,41 @@ def test_local_consumer_reconnects_original_before_ack_and_releases_capacity(tmp
     asyncio.run(asyncio.wait_for(run(), 25))
 
 
+async def wait_for_dead_letter_ready(run, state):
+    # Rejection or cancellation can commit while the paused driver is exiting.
+    # Observe quiescence before the one publication attempt, without retrying it.
+    async with asyncio.timeout(3):
+        result = await run.wait(wait_timeout=3, terminal_only=True)
+        assert result.snapshot.state == state
+        while not (await run.diagnostics()).workflow["quiescent"]:  # noqa: ASYNC110
+            await asyncio.sleep(0.01)
+
+
+def test_dead_letter_waits_for_quiescence(monkeypatch):
+    from types import SimpleNamespace
+
+    calls = []
+    quiescence = iter((False, True))
+
+    class Run:
+        async def wait(self, *, wait_timeout, terminal_only):
+            assert terminal_only
+            calls.append("wait")
+            return SimpleNamespace(snapshot=SimpleNamespace(state="failed"))
+
+        async def diagnostics(self):
+            quiescent = next(quiescence)
+            calls.append(quiescent)
+            return SimpleNamespace(workflow={"quiescent": quiescent})
+
+    async def sleep(_delay):
+        calls.append("sleep")
+
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+    asyncio.run(wait_for_dead_letter_ready(Run(), "failed"))
+    assert calls == ["wait", False, "sleep", True]
+
+
 @pytest.mark.parametrize("failure", ["publish_reply", "outbox_commit"])
 def test_dead_letter_recovers_publication_before_ack(tmp_path, failure):
     class InterruptedBus(r.InMemoryMessageBus):
@@ -226,9 +261,7 @@ def test_dead_letter_recovers_publication_before_ack(tmp_path, failure):
                         command_id="reject-original",
                         approved=False,
                     )
-                assert (
-                    await handle.wait(wait_timeout=3, terminal_only=True)
-                ).snapshot.state == terminal
+                await wait_for_dead_letter_ready(handle, terminal)
 
                 with pytest.raises(
                     (r.MessageBusError, r.HandoffError), match="interrupted publication"
@@ -333,9 +366,7 @@ def test_redrive_after_lost_publish_uses_new_run_and_original_business_id(tmp_pa
                     await action.wait(wait_timeout=3, terminal_only=True)
                 ).snapshot.state == "failed"
                 original_run = await runtime.aattach(initial.ref)
-                assert (
-                    await original_run.wait(wait_timeout=3, terminal_only=True)
-                ).snapshot.state == "failed"
+                await wait_for_dead_letter_ready(original_run, "failed")
                 archived = await source.dead_letter(initial.delivery, outbox=outbox, topic="failed")
                 tampered = archived.message.payload
                 tampered["original"]["payload"]["amount"] = 9000
@@ -381,9 +412,7 @@ def test_redrive_after_lost_publish_uses_new_run_and_original_business_id(tmp_pa
                 run = await runtime.aattach(reattached.ref)
                 if fail_again:
                     await run.cancel(command_id="cancel-redrive")
-                    assert (
-                        await run.wait(wait_timeout=3, terminal_only=True)
-                    ).snapshot.state == "cancelled"
+                    await wait_for_dead_letter_ready(run, "cancelled")
                     follow_up = await replay.dead_letter(
                         reattached.delivery, outbox=outbox, topic="failed"
                     )

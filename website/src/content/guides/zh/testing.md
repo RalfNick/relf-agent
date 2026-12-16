@@ -3,10 +3,10 @@ title: 测试与评估
 description: 运行离线应用回归、检查模型协议，并区分固定样例结果与真实任务质量。
 locale: zh
 slug: testing
-sources: [docs/sdk-model-tools.md, docs/business-evaluation.md, docs/task-evaluation.md, docs/planning-evaluation.md, docs/agent-api.md, docs/completion-verification.md, docs/agent-stream-updates.md, docs/managed-tools.md, docs/node-adapter-contracts.md, docs/adapter-contracts.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md, docs/http-tools.md, docs/current-delivery.md, docs/releases/0.1.0a21.md]
+sources: [docs/sdk-model-tools.md, docs/business-evaluation.md, docs/task-evaluation.md, docs/planning-evaluation.md, docs/agent-api.md, docs/completion-verification.md, docs/agent-stream-updates.md, docs/managed-tools.md, docs/node-adapter-contracts.md, docs/adapter-contracts.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md, docs/http-tools.md, docs/current-delivery.md, docs/releases/0.1.0a22.md, docs/temporal-agent-api.md, docs/temporal-execution.md, docs/session-api.md, docs/managed-memory.md, docs/extending.md]
 ---
 
-按[快速开始](/zh/docs/quickstart/)安装 SDK `0.1.0a21`，并激活对应虚拟环境。下面的离线示例使用固定 Provider，无需模型密钥、外部服务或 pytest。
+按[快速开始](/zh/docs/quickstart/)安装 SDK `0.1.0a22`，并激活对应虚拟环境。下面的离线示例使用固定 Provider，无需模型密钥、外部服务或 pytest。
 
 ## 先选择需要的证据
 
@@ -198,7 +198,7 @@ team: completed 5/5 calls=17 model_quality=None
 relf-evaluate-planning
 ```
 
-它报告 `not_run`、20 个总案例、零调用及 `model_quality: null`。执行源码 fixture 时，先回到安装所用的已发布仓库 checkout 根目录（测试目录不会生成此文件）：
+预期为 `not_run`，共 20 个案例、零调用，`model_quality: null`。要执行下方的示例，先[安装固定源码](/zh/docs/installation/#安装固定源码)。在仓库根目录运行，示例文件位于仓库内。
 
 ```bash
 relf-evaluate-planning --fixture evals/planning-fixtures.json \
@@ -236,7 +236,41 @@ relf-evaluate-business --provider openai --model-env RELF_EVAL_MODEL \
 - [无模型 Tool 图](/zh/docs/workflows/)：默认流程和两次逐节点审批最终均为两个 Tool Action、0 个 Model Action、2 credits；重复控制不额外派发。
 - 自有适配器故障：分别观察业务结果、实际处理器结束和资源关闭；关闭失败不得丢弃原 cleanup／租约，返回校验失败不得新建替代请求。
 
-这些检查覆盖文档示例和部分执行契约。公开制品的验收见 [a21 交付记录](current-delivery:docs/current-delivery.md)。真实模型质量和实际服务组合需要按下文的方法验证。
+这些检查覆盖文档示例和部分执行契约。公开制品的验收见 [a22 交付记录](current-delivery:docs/current-delivery.md)。真实模型质量和实际服务组合需要按下文的方法验证。
+
+## 回归验证会话、控制与写入恢复
+
+[安装固定源码](/zh/docs/installation/#安装固定源码)后，在仓库根目录运行以下测试。使用独立环境和测试数据，无需真实模型或 Temporal Service。
+
+```bash
+python -m pip install -e '.[dev,temporal]'
+python -m pytest -q \
+  tests/test_runtime_registration_boundaries.py \
+  tests/test_sqlite_obligation_index.py \
+  tests/test_memory_pipeline.py \
+  tests/test_temporal_agent_lifecycle.py \
+  tests/test_temporal_agent_controls.py \
+  tests/test_temporal_context_read_state.py \
+  tests/test_temporal_effect_registration.py \
+  tests/test_temporal_user_input.py
+```
+
+| 场景 | 要验证的结果 |
+| --- | --- |
+| SQLite 旧库升级、回滚和重开 | 原会话占用与未解决写入仍可查到，已完成且无待办的历史记录不参与逐条加载。 |
+| 自定义策略和记忆提取 | 显式配置不会被默认组件覆盖。重放[偏好示例](/zh/docs/sessions-memory/)时只保留一条指定字段的 Fact。 |
+| 延迟的审批和输入查询 | 已处理的请求不会因旧查询重新出现。等待超时后不重复提交。 |
+| 读取超时与写入恢复 | 已获准的会话读取保留原 Turn。执行器或日志变化时，核验不会切换到新的业务实现。 |
+
+这些测试使用本地环境和测试替身。上线前请在自己的 Temporal Service、Worker 和日志后端上另行验证重启、History 回放与回执恢复。
+
+### 部署前还要验证哪些场景
+
+[提交 `074b4ade19dc` 的 SDK CI](https://github.com/RalfNick/relf-agent/actions/runs/49283144323) 有四个用例未通过。以下是该次运行观察到的现象，复测时请记录 SDK 提交号和实际部署配置。
+
+- **Connected Coding** 的两例取消测试在 Python 3.13 上等待模拟依赖就绪时超时。分开确认依赖是否已就绪、取消后资源是否已释放。
+- **Temporal 与文件型 Artifact** 的图工作流在审批和重启场景中返回 `failed`。检查原 Run 及子任务能否恢复并到达 `succeeded`。
+- **Temporal 动态图检查点** 在注册表协议 v4 下，源 Run 到达 `waiting_approval` 前已失败。先确认原任务能停在审批点，再验证分支能否独立继续。
 
 ## 验证新编排与 HTTP 接入
 

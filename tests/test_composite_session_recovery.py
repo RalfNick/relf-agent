@@ -8,6 +8,7 @@ import relf_agent as r
 from relf_agent.errors import DefinitionMismatch, ValidationError
 
 from .composite_session_fixture import Provider, definitions, engine, root_messages
+from .helpers import wait_for_completed_turn
 
 
 @pytest.mark.parametrize("kind", ["team", "nested", "parallel"])
@@ -275,8 +276,7 @@ def test_idle_native_composite_rebind_is_cas_and_schema_upgrade_monotonic(tmp_pa
             )
             assert composite.ref.binding_revision == 2
             run = await composite.submit("q", command_id="one", budget=64)
-            assert (await run.wait(wait_timeout=2)).snapshot.state == "succeeded"
-            await asyncio.sleep(0.02)
+            await wait_for_completed_turn(composite, run, wait_timeout=2)
             native = await composite.rebind(
                 r.AgentSpec("a", "A"), expected_binding_revision=2, command_id="native"
             )
@@ -352,8 +352,12 @@ def test_malformed_persisted_descendant_ownership_cannot_release_turn(tmp_path, 
                 "s", command_id="open"
             )
             run = await session.submit("q", command_id="one", budget=64)
-            await run.wait(wait_timeout=2)
-            await asyncio.sleep(0.02)
+            # A done task can still have its completion callback queued. Let
+            # the host finish reading the valid tree before corrupting it.
+            async with asyncio.timeout(2):
+                await wait_for_completed_turn(session, run, wait_timeout=2)
+                while runtime.hosting_status["running"]:  # noqa: ASYNC110 -- observe host cleanup
+                    await asyncio.sleep(0.01)
             with raw.store.transaction():
                 parent = raw.store.run(run.ref.run_id)
                 call = parent["orchestration"]["children"][0]

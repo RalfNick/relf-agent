@@ -3,7 +3,7 @@ title: 运行与部署
 description: 选择 Local 或 Temporal，管理版本化配置、执行额度、观察与资源生命周期。
 locale: zh
 slug: operations
-sources: [docs/runtime-assembly.md, docs/agent-api.md, docs/agent-limits.md, docs/temporal-execution.md, docs/recovery-guide.md, docs/agent-stream-updates.md, docs/temporal-managed-nodes.md, docs/close-diagnostics.md, docs/current-delivery.md, docs/http-events.md, docs/http-run-controls.md]
+sources: [docs/runtime-assembly.md, docs/agent-api.md, docs/agent-limits.md, docs/temporal-execution.md, docs/recovery-guide.md, docs/agent-stream-updates.md, docs/temporal-managed-nodes.md, docs/close-diagnostics.md, docs/current-delivery.md, docs/http-events.md, docs/http-run-controls.md, docs/extending.md, docs/temporal-agent-api.md, docs/temporal-sessions.md, docs/temporal-session-data-reads.md, docs/temporal-session-data-writes.md, docs/temporal-session-trees.md]
 ---
 
 ## 先选择执行后端
@@ -20,9 +20,28 @@ Local 不会自动变成分布式调度器；Temporal 也不是把 LocalEngine �
 
 官网是静态网站，可以由 Cloudflare 托管；Python Agent 应用需要自己的 Python 执行环境或 Worker。托管官网不会启动 Python Agent 或提供 Temporal Service。
 
+## 选择 Temporal 会话存储
+
+先确定谁需要读写对话数据。以下配置在 Worker 的 `TemporalRuntime` 上选择，执行顺序、Turn 准入与恢复仍由原 Workflow History 管理。
+
+| 目标 | 所需配置与限制 |
+| --- | --- |
+| [共享会话](repo:docs/temporal-sessions.md) | `enable_sessions=True` 启用由 History 管理的会话。 |
+| [读取外部记录](repo:docs/temporal-session-data-reads.md) | 原生 Agent 和顺序 Workflow 可提供 `session_store` 或注册 session 资源。未启用 `session_writes` 时仅做有界读取，已有会话不会自动迁移。 |
+| [保存原生或顺序会话](repo:docs/temporal-session-data-writes.md) | 在外部资源基础上启用 `enable_sessions=True` 和 `session_writes=True`。save-v1 要求顺序流程所有步骤使用同一实际数据源和命名空间。 |
+| [根会话和成员私有会话](repo:docs/temporal-session-trees.md) | 支持的复合工作流还须配置编排发布和 `session_topology=CompositeSessionTopology()`，使用 tree-v1／save-v2。 |
+
+[固定源码](/zh/docs/installation/#安装固定源码)中，已获准的上下文读取超时后，原 Turn 会继续占用会话，直到 History 收到实际结束证据。先查看原任务和 Worker，再决定是否提交下一轮。详见[恢复指南](/zh/docs/recovery/)。
+
+## 核对权限范围和注册策略
+
+[固定源码](/zh/docs/installation/#安装固定源码)仅在可选 `scope=None` 时采用默认的 `Scope("default", "local-owner")`。由可信宿主按已认证身份构建 `Scope(workspace, principal)`。空字典、空字符串和附加身份字段都会被拒绝。Profile 构建器、Temporal 上下文构建器、工具执行器和召回策略也仅在传入 `None` 时使用默认值。自定义对象即使布尔值为假，仍按显式配置校验。[扩展约定](repo:docs/extending.md)
+
+Temporal 授权策略是同步函数。允许时返回 `None`，拒绝时抛出约定的拒绝异常。显式 `policy_identity` 必须配合可调用策略，否则自定义策略应保持自身 `identity` 稳定。Worker 在派发前核对注册对象、调用方法和发布身份，处理用户输入时也会检查。替换策略需要重新注册，并为旧任务保留匹配的 Worker。这些检查只覆盖进程内注册，跨 Worker 的代码和依赖一致性仍由部署方保证。
+
 ## 用一个 Profile 管理组件
 
-已经完成源码安装后，在新目录生成离线配置项目：
+安装 SDK 后，在新目录生成离线配置项目。
 
 ```bash
 relf init my-config-agent --template config
@@ -87,7 +106,7 @@ CLI 的 JSON stderr 可附上相同的 `diagnostics`，text 模式显示阶段�
 
 ## 用 Agent 观察事件并重连
 
-在安装了 a21 SDK 的独立目录中，保存为 `observe_agent.py`，执行 `python observe_agent.py`。这是无密钥、无外部服务的完整例子：提交后等待、先读一条持久事件，再从已交付游标继续，关闭后在原数据库重连。
+在安装了 a22 SDK 的独立目录中，保存为 `observe_agent.py`，执行 `python observe_agent.py`。这是无密钥、无外部服务的完整例子：提交后等待、先读一条持久事件，再从已交付游标继续，关闭后在原数据库重连。
 
 ```python
 import asyncio
@@ -143,11 +162,11 @@ asyncio.run(main())
 
 ## 显式展示模型文本与异步工具进度
 
-回到安装所用的**固定框架源码根目录**，虚拟环境保持激活，选择不存在的 `../stream-app`：
+进入[固定源码](/zh/docs/installation/#安装固定源码)的仓库根目录，虚拟环境保持激活，选择不存在的 `../stream-app`：
 
 ```bash
 mkdir ../stream-app
-git show 05538b5faaf03c6a8a4be4e82c0bb33265e097fb:examples/stream_updates.py > ../stream-app/stream_updates.py
+git show 79a1d7911b6f7ddca08f99794e688ef53ea04bc8:examples/stream_updates.py > ../stream-app/stream_updates.py
 cd ../stream-app
 python stream_updates.py --db .ralf/stream-example.sqlite --command-id stream-1
 python stream_updates.py --db .ralf/stream-example.sqlite --command-id stream-1
@@ -198,7 +217,7 @@ API 和部分组合仍在 Alpha 阶段。部署判断使用你的实际组件与
 
 ## 验证基线与支持边界
 
-本站文档对应公开 SDK **0.1.0a21 Alpha**，并固定示例源码。公开制品的检查结果见[当前交付记录](current-delivery:docs/current-delivery.md)。
+首用教程使用公开 SDK **0.1.0a22 Alpha**。复现仓库测试请使用[固定源码](/zh/docs/installation/#安装固定源码)。公开制品的验收范围见[交付记录](current-delivery:docs/current-delivery.md)。
 
 | 组合 | 文档状态 | 使用前继续验证 |
 | --- | --- | --- |

@@ -74,13 +74,13 @@ def recall_registration(policy, planner):
         raise ValidationError("Temporal recall requires MemoryRecallPolicy")
     if planner is not None:
         return {"planner": component_identity(planner, ("plan",), synchronous=True)}
-    return {"policy": (policy or MemoryRecallPolicy()).identity}
+    return {"policy": (MemoryRecallPolicy() if policy is None else policy).identity}
 
 
 def _query(runtime, request):
     planner = runtime.recall_planner
     scope, step = Scope(**request["scope"]), request["step"]
-    policy = runtime.recall_policy or MemoryRecallPolicy()
+    policy = MemoryRecallPolicy() if runtime.recall_policy is None else runtime.recall_policy
     if planner is not None:
         policy = planner.plan(
             scope,

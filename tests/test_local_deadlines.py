@@ -836,7 +836,7 @@ def test_original_approval_time_corruption_is_rejected_before_granting_permissio
 
 @pytest.mark.parametrize("late_failure", ["invalid_response", "provider_drift"])
 def test_late_validation_failure_does_not_replace_the_original_deadline_cause(
-    tmp_path, late_failure
+    tmp_path, late_failure, advance_deadline_clock
 ):
     async def scenario():
         started, release = asyncio.Event(), asyncio.Event()
@@ -862,6 +862,8 @@ def test_late_validation_failure_does_not_replace_the_original_deadline_cause(
             handle = engine.submit(AgentSpec("agent", "Answer"), "task", command_id="s")
             task = asyncio.create_task(engine.drive(handle.run_id))
             await asyncio.wait_for(started.wait(), 2)
+            run = engine.store.run(handle.run_id)
+            advance_deadline_clock(run["local_deadlines"]["run_expires_at"])
             await eventually(lambda: engine.status(handle.run_id).error is not None)
             if late_failure == "provider_drift":
                 provider.identity = {"kind": "changed-after-expiry", "version": "2"}

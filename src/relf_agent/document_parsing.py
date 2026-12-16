@@ -27,7 +27,7 @@ class TextDocumentParser:
         ):
             raise ValidationError("Default parser supports text/plain and text/markdown")
         try:
-            text = source.data.decode("utf-8")
+            text = source.data.decode("utf-8-sig")
         except UnicodeDecodeError:
             raise ValidationError("Source is not valid UTF-8") from None
         return ParsedDocument(

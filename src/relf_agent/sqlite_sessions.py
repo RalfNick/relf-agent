@@ -203,7 +203,7 @@ class SQLiteSessionAdmission:
         from .session_resources import run_session_claims, same_session_address
 
         resource = {"backend_id": self.session_backend_id, "session_id": address}
-        for run in self.transaction_owner._scoped_runs(scope):
+        for run in self.transaction_owner._obligation_runs(scope):
             if run["id"] == exclude_run_id:
                 continue
             if any(same_session_address(resource, claim) for claim in run_session_claims(run)) and (
@@ -244,7 +244,7 @@ class SQLiteSessionAdmission:
     def remote_owner(self, scope, address, *, exclude_run_id=None):
         from .session_resources import run_session_claims
 
-        for run in self.transaction_owner._scoped_runs(scope):
+        for run in self.transaction_owner._obligation_runs(scope):
             if run["id"] == exclude_run_id:
                 continue
             if any(c["session_id"] == address for c in run_session_claims(run)) and (

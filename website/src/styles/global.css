@@ -1258,6 +1258,8 @@ svg {
   font-size: 13px !important;
   line-height: 1.8 !important;
   background: #0b1420 !important;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   overflow-x: auto;
 }
 .code-copy {
