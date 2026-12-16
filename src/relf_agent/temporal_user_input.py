@@ -279,10 +279,11 @@ def authorize_tool(runtime, tool, arguments, request):
     authorization = authorization_evidence(
         digest(request), tool.spec.name, arguments, tool.manifest, runtime.policy_identity
     )
-    if runtime.policy is not None:
-        if not is_sync_callable(runtime.policy):
+    policy = runtime._authorization_policy()
+    if policy is not None:
+        if not is_sync_callable(policy):
             raise ValidationError("Input authorization policy must execute synchronously")
-        result = runtime.policy(
+        result = policy(
             Scope(**request["scope"]), copy.deepcopy(tool.spec), copy.deepcopy(arguments)
         )
         if result is not None:

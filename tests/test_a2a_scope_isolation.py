@@ -2,7 +2,7 @@
 
 import asyncio
 import sqlite3
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import asdict
 
 import httpx
@@ -40,11 +40,11 @@ class Provider:
 def hosted(tmp_path, *, uncertain=False, audit=None, enable_task_streaming=False, **options):
     business = tmp_path / "business.sqlite"
     authority = tmp_path / "runs.sqlite"
-    with sqlite3.connect(business) as db:
+    with closing(sqlite3.connect(business)) as db, db:
         db.execute("CREATE TABLE attempts (effect_key TEXT NOT NULL)")
 
     def write(args, context):
-        with sqlite3.connect(business) as db:
+        with closing(sqlite3.connect(business)) as db, db:
             db.execute("INSERT INTO attempts VALUES (?)", (context.effect_key,))
         if uncertain:
             raise ConnectionError("Original response lost after commit")
@@ -123,12 +123,12 @@ async def rpc(http, name, method, params, *, request_id=1):
 
 
 def persisted(tmp_path):
-    with sqlite3.connect(tmp_path / "runs.sqlite") as db:
+    with closing(sqlite3.connect(tmp_path / "runs.sqlite")) as db:
         authority = {
             table: db.execute("SELECT * FROM " + table + " ORDER BY rowid").fetchall()
             for table in ("runs", "events", "commands", "budgets", "reservations")
         }
-    with sqlite3.connect(tmp_path / "business.sqlite") as db:
+    with closing(sqlite3.connect(tmp_path / "business.sqlite")) as db:
         return authority, db.execute("SELECT effect_key FROM attempts ORDER BY rowid").fetchall()
 
 

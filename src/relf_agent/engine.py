@@ -72,6 +72,7 @@ from .types import (
     digest,
     runtime_profile_identity,
     submission_request,
+    trusted_scope,
 )
 from .workflow import image_recipients, is_parallel_plan
 from .workflow_fork import USE_SOURCE_INPUT
@@ -139,6 +140,7 @@ class LocalEngine:
             if not name.startswith("_")
         ):
             raise ValidationError("Store must implement the version 1 ExecutionStore port")
+        self.scope = trusted_scope(scope)
         self._validate_policy(policy)
         from .stream_updates import policy_identity
 
@@ -287,7 +289,6 @@ class LocalEngine:
         self._orchestration = OrchestrationRuntime(
             self, team_strategies=team_strategies, planners=planners, plan_verifiers=plan_verifiers
         )
-        self.scope = scope or Scope()
         from .binding_catalog import BindingCatalog
         from .binding_runtime import AgentBindingResolver
 

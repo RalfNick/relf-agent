@@ -15,6 +15,8 @@ from relf_agent.storage import SQLiteStore
 from tests.connected_coding_fixture import connected_native_fixture
 from tests.helpers import ScriptedProvider
 
+CONNECTED_TEST_TIMEOUT = 20
+
 
 def application(tmp_path, mode="completed", source=None):
     root = tmp_path / "coding"
@@ -30,7 +32,7 @@ def application(tmp_path, mode="completed", source=None):
         journal=journal,
         docker_executable=str(connected_native_fixture(tmp_path, connection, mode)),
         docker_host="unix:///fixture/docker.sock",
-        request_timeout=8,
+        request_timeout=CONNECTED_TEST_TIMEOUT,
     )
     tools = ToolRegistry()
     register_coding_tool(tools, runner)

@@ -488,6 +488,8 @@ class TemporalRuntime:
             raise ValidationError("Temporal requires explicit model providers")
         if not isinstance(tools, ToolRegistry):
             raise ValidationError("Temporal requires an explicit ToolRegistry")
+        if policy is None and policy_identity is not None:
+            raise ValidationError("Temporal policy_identity requires an authorization policy")
         if policy is not None and not is_sync_callable(policy):
             raise ValidationError("Authorization policy must execute synchronously")
         if harness is not None:
@@ -617,8 +619,8 @@ class TemporalRuntime:
             or not default_policy(self.harness)
             or any(k[0] == "decision_policy" for k in self._catalog_objects)
         )
-        self.context = context_builder or ContextAssembler()
-        self.executor = tool_executor or PythonToolExecutor(tools)
+        self.context = ContextAssembler() if context_builder is None else context_builder
+        self.executor = PythonToolExecutor(tools) if tool_executor is None else tool_executor
         self.journal = journal
         self.knowledge = knowledge
         from .temporal_knowledge import KnowledgeRegistration
@@ -703,15 +705,78 @@ class TemporalRuntime:
             or any(role == "artifacts" for role, _, _ in self._catalog_objects)
             else []
         )
+        # Local bindings are Worker-owned, never serialized into History.
+        self._policy_owner = policy
+        self._policy_binding = None if policy is None else _method_binding(policy)
+        self._policy_declared = policy is not None and policy_identity is None
         if policy is None:
             self.policy_identity = {"kind": "allow-all", "version": "1"}
         else:
-            self.policy_identity = detached(policy_identity or getattr(policy, "identity", None))
+            self.policy_identity = detached(
+                getattr(policy, "identity", None) if self._policy_declared else policy_identity
+            )
             if not isinstance(self.policy_identity, dict) or not self.policy_identity:
                 raise ValidationError(
                     "Custom Temporal policies require an explicit policy identity"
                 )
         self._manifest = validate_manifest(self._current_manifest())
+        self._executor_owner, self._journal_owner = self.executor, self.journal
+        self._effect_methods = tuple(
+            (owner, name, _method_binding(getattr(owner, name)))
+            for owner, names in (
+                (self.executor, ("execute", "reconcile")),
+                (self.journal, ("begin", "observation", "received", "acknowledge")),
+            )
+            if owner is not None
+            for name in names
+        )
+
+    def _check_effect_ports(self):
+        from .binding_artifacts import _method_matches
+
+        host = getattr(self, "_selected_host", self)
+        if (
+            self.executor is not self._executor_owner
+            or self.journal is not self._journal_owner
+            or host.executor is not self._executor_owner
+            or host.journal is not self._journal_owner
+            or any(
+                not _method_matches(getattr(owner, name, None), pin)
+                for owner, name, pin in self._effect_methods
+            )
+        ):
+            raise DefinitionMismatch("Original Temporal effect registration changed")
+
+    async def _record_observation(self, envelope, observation):
+        # The original intent owns the receipt even if the Worker is reconfigured
+        # while the business operation is in flight. Never redirect that evidence.
+        from .binding_artifacts import _method_matches
+
+        journal = self._journal_owner
+        if journal is None:
+            return
+        if digest(journal.identity) != digest(self._manifest["effect_journal"]) or any(
+            not _method_matches(getattr(owner, name, None), pin)
+            for owner, name, pin in self._effect_methods
+            if owner is journal
+        ):
+            raise DefinitionMismatch("Original Temporal effect journal changed")
+        _completed_none(await journal.received(envelope, observation), "EffectJournal.received")
+        if digest(journal.identity) != digest(self._manifest["effect_journal"]):
+            raise DefinitionMismatch("Original Temporal effect journal changed")
+        self._check_effect_ports()
+
+    def _authorization_policy(self):
+        from .binding_artifacts import _method_matches
+
+        policy = self._policy_owner
+        if (
+            self.policy is not policy
+            or (policy is not None and not _method_matches(policy, self._policy_binding))
+            or self.policy_identity != self._manifest["policy"]
+        ):
+            raise DefinitionMismatch("Original Temporal authorization policy changed")
+        return policy
 
     def _current_manifest(self):
         if self.deployment_sessions is not self._deployment_sessions_pin:
@@ -1124,6 +1189,12 @@ class TemporalRuntime:
         from .task_controls import _binding
         from .temporal_components import orchestration_identity
 
+        self._check_effect_ports()
+        if self._policy_declared and digest(
+            getattr(self._policy_owner, "identity", None)
+        ) != digest(self._manifest["policy"]):
+            raise DefinitionMismatch("Original Temporal authorization identity changed")
+        self._authorization_policy()
         if (
             self._deployment_admission_policy is not self._deployment_admission_policy_pin
             or (
@@ -1210,6 +1281,8 @@ class TemporalRuntime:
                 self.context.check()
                 if self.context.identity != self._manifest["context_builder"]:
                     raise DefinitionMismatch("Selected Artifact Context changed")
+            self._authorization_policy()
+            self._check_effect_ports()
             return self.manifest
         if self.artifact_bindings is not self._artifact_bindings_pin or any(
             not _method_matches(getattr(context, name, None), method)
@@ -1380,6 +1453,8 @@ class TemporalRuntime:
         # callable bindings intact. Check after copying the public result too,
         # without evaluating those identity getters again.
         result = self.manifest
+        self._authorization_policy()
+        self._check_effect_ports()
         check_capability_bindings()
         if self._workflow_nodes_pin is not None:
             from .temporal_node_registration import registered as registered_nodes
@@ -1422,6 +1497,7 @@ class TemporalRuntime:
         if any(
             current is not original
             for current, original in (
+                (self.policy, self._policy_owner),
                 (self._deployment_admission_policy, self._deployment_admission_policy_pin),
                 (self._deployment_public_execution, self._deployment_public_execution_pin),
                 (self._deployment_execution_owner, self._deployment_execution_owner_pin),
@@ -2169,10 +2245,11 @@ class TemporalRuntime:
         ):
             raise DefinitionMismatch("Tool differs from fixed Temporal manifest")
         tool.validate(envelope.arguments)
-        if self.policy is not None:
-            if not is_sync_callable(self.policy):
+        policy = self._authorization_policy()
+        if policy is not None:
+            if not is_sync_callable(policy):
                 raise ValidationError("Authorization policy must execute synchronously")
-            result = self.policy(context.scope, tool.spec, envelope.arguments)
+            result = policy(context.scope, tool.spec, envelope.arguments)
             if result is not None:
                 _close_lazy(result)
                 raise ValidationError("Synchronous authorization policy must return None")
@@ -2205,8 +2282,14 @@ class TemporalRuntime:
 
                 dispatched = True
                 return await execute(self, request, coding_authority)
-            if self.journal is not None:
-                begun = _journal_begin(await self.journal.begin(envelope))
+            journal = self._journal_owner
+            if journal is not None:
+                begun = _journal_begin(await journal.begin(envelope))
+                # A prior intent may already have reached the business service.
+                # Never settle it as undispatched if the registration drifted.
+                dispatched = not begun["execute"] and not begun.get("blocked", False)
+                if not begun["execute"]:
+                    self.validate_release(request["runtime_manifest"])
                 if begun.get("blocked"):
                     return {
                         "ok": False,
@@ -2240,10 +2323,7 @@ class TemporalRuntime:
             # Preserve genuine evidence even if the executable registration drifted
             # during the handler. Adoption is History-owned; subsequent dispatches
             # still recheck the fixed registration.
-            if self.journal is not None:
-                _completed_none(
-                    await self.journal.received(envelope, observation), "EffectJournal.received"
-                )
+            await self._record_observation(envelope, observation)
             return {"ok": True, "result": observation.result, "source": observation.source}
         except Exception as exc:
             return {"ok": False, "code": _code(exc, "tool_error"), "dispatched": dispatched}
@@ -2257,16 +2337,17 @@ class TemporalRuntime:
                 from .claude_temporal_recovery import reconcile
 
                 return await reconcile(self, request, envelope, tool)
-            observation = (
-                None
-                if self.journal is None
-                else _observation(
-                    await self.journal.observation(envelope), "EffectJournal.observation"
-                )
-            )
-            if observation is None:
-                from .temporal_node_registration import executor as node_executor
+            from .temporal_node_registration import executor as node_executor
 
+            executor = node_executor(self, request)
+            journal = self._journal_owner
+            observation = None
+            if journal is not None:
+                observation = _observation(
+                    await journal.observation(envelope), "EffectJournal.observation"
+                )
+                self.validate_release(request["runtime_manifest"])
+            if observation is None:
                 # Query only. Never execute the original handler for an unknown
                 # read/write, including tools advertised as idempotent.
                 with invocation_span(
@@ -2278,18 +2359,18 @@ class TemporalRuntime:
                     envelope.context.attempt_id,
                     metrics=self._metrics,
                 ):
-                    value = await node_executor(self, request).reconcile(envelope)
+                    value = await executor.reconcile(envelope)
                 observation = _observation(value, "ToolExecutor.reconcile")
+                self.validate_release(request["runtime_manifest"])
             if observation is None:
                 return {"ok": False, "code": "effect_unverified", "dispatched": False}
             if not isinstance(observation, EffectObservation):
                 raise ValidationError(
                     "ToolExecutor.reconcile must return EffectObservation or None"
                 )
-            if self.journal is not None:
-                _completed_none(
-                    await self.journal.received(envelope, observation), "EffectJournal.received"
-                )
+            await self._record_observation(envelope, observation)
+            if journal is not None:
+                self.validate_release(request["runtime_manifest"])
             return {"ok": True, "result": observation.result, "source": observation.source}
         except Exception as exc:
             return {"ok": False, "code": _code(exc, "reconciliation_error"), "dispatched": False}
@@ -2317,11 +2398,12 @@ class TemporalRuntime:
                     request["operation_digest"],
                 )
                 _completed_none(
-                    await self.journal.acknowledge(
+                    await self._journal_owner.acknowledge(
                         envelope, EffectObservation(request["result"], request["source"])
                     ),
                     "EffectJournal.acknowledge",
                 )
+                self.validate_release(request["runtime_manifest"])
             return {"ok": True}
         except Exception as exc:
             return {"ok": False, "code": _code(exc, "effect_journal_error")}

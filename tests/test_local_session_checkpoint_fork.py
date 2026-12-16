@@ -5,6 +5,8 @@ import pytest
 import relf_agent as r
 from relf_agent.errors import IdempotencyConflict, ValidationError
 
+from .helpers import wait_for_completed_turn
+
 
 @pytest.mark.parametrize("namespace", [None, "support"])
 def test_graph_turn_checkpoint_creates_independent_session_and_recovers_approval(
@@ -65,11 +67,11 @@ def test_graph_turn_checkpoint_creates_independent_session_and_recovers_approval
         async def apply(run, item, command_id):
             return await run.approve(item["action_id"], item["digest"], command_id=command_id)
 
-        async def complete(run, label, *, count=2):
+        async def complete(session, run, label, *, count=2):
             for index in range(count):
                 await apply(run, await approval(run), f"approve-{label}-{index}")
-            result = await run.wait(wait_timeout=5, terminal_only=True)
-            assert result.snapshot.state == "succeeded" and result.snapshot.result == label
+            result = await wait_for_completed_turn(session, run, wait_timeout=5)
+            assert result.snapshot.result == label
 
         def conversation(runtime, session):
             _, messages = runtime.engine.sessions.read(
@@ -80,11 +82,11 @@ def test_graph_turn_checkpoint_creates_independent_session_and_recovers_approval
         async with host() as runtime:
             original = await runtime.open_session(graph, "customer", command_id="open")
             prior = await original.submit({"label": "prior"}, command_id="prior")
-            await complete(prior, "prior")
+            await complete(original, prior, "prior")
             source = await original.submit({"label": "source"}, command_id="source")
-            await complete(source, "source")
+            await complete(original, source, "source")
             later = await original.submit({"label": "later"}, command_id="later")
-            await complete(later, "later")
+            await complete(original, later, "later")
             with pytest.raises(ValidationError, match="unused"):
                 await source.fork_from_checkpoint("seed", session_id="customer", command_id="same")
             with pytest.raises(ValidationError, match="input"):
@@ -114,11 +116,11 @@ def test_graph_turn_checkpoint_creates_independent_session_and_recovers_approval
             assert await retry.pending() == [controls]
             first = await apply(retry, controls, "approve-branch")
             assert first == await apply(retry, controls, "approve-branch")
-            result = await retry.wait(wait_timeout=5, terminal_only=True)
-            assert result.snapshot.state == "succeeded" and result.snapshot.result == "new"
             branch = runtime.attach_session(retry.turn.session)
+            result = await wait_for_completed_turn(branch, retry, wait_timeout=5)
+            assert result.snapshot.result == "new"
             follow = await branch.submit({"label": "follow"}, command_id="follow")
-            await complete(follow, "follow")
+            await complete(branch, follow, "follow")
             assert follow.turn.turn_seq == 2
             assert conversation(runtime, branch.ref) == ["prior", "new", "follow"]
             assert conversation(runtime, original.ref) == ["prior", "source", "later"]

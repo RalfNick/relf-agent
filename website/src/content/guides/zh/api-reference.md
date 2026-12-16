@@ -1,12 +1,12 @@
 ---
 title: API 与 CLI 参考
-description: 查询常用 Local Agent、Runtime、Session 和 CLI 的签名、返回值与恢复契约。
+description: 查询 Agent、Session 与 CLI 的常用签名，区分 Local 与 Temporal 的等待、控制和关闭行为。
 locale: zh
 slug: api-reference
-sources: [docs/api-reference.md, docs/agent-api.md, docs/session-api.md, docs/user-input.md, docs/sdk-model-tools.md, docs/recovery-guide.md, docs/runtime-assembly.md, docs/getting-started.md, docs/agent-stream-updates.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/node-adapter-contracts.md, docs/http-tools.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md, docs/close-diagnostics.md, docs/static-workflows.md, docs/http-run-controls.md]
+sources: [docs/api-reference.md, docs/agent-api.md, docs/session-api.md, docs/user-input.md, docs/sdk-model-tools.md, docs/recovery-guide.md, docs/runtime-assembly.md, docs/getting-started.md, docs/agent-stream-updates.md, docs/managed-async-nodes.md, docs/temporal-managed-nodes.md, docs/node-adapter-contracts.md, docs/http-tools.md, docs/fan-out-workflows.md, docs/bounded-loop-workflows.md, docs/close-diagnostics.md, docs/static-workflows.md, docs/http-run-controls.md, docs/temporal-agent-api.md]
 ---
 
-这里汇总 a21 常用 SDK 和 CLI 入口。完整程序从[连续应用教程](/zh/docs/app-tutorial/)开始，Provider 装配见[模型与工具](/zh/docs/models-tools/)，各后端的契约见[运行与部署](/zh/docs/operations/)。
+这里汇总 a22 常用 SDK 和 CLI 入口。完整程序从[连续应用教程](/zh/docs/app-tutorial/)开始，Provider 装配见[模型与工具](/zh/docs/models-tools/)，各后端的契约见[运行与部署](/zh/docs/operations/)。
 
 ## 定义和可运行入口
 
@@ -37,6 +37,7 @@ sources: [docs/api-reference.md, docs/agent-api.md, docs/session-api.md, docs/us
 | `agent.submit(input, *, command_id, budget=32)` | `AgentRun` | 持久提交并唤醒托管执行，保留 `.ref` 和 `.receipt`。 |
 | `agent.run(input, *, command_id, wait_timeout=None, terminal_only=False, budget=32)` | `WaitResult` | submit 后 wait，不直接返回业务输出。 |
 | `run.wait(*, wait_timeout=None, terminal_only=False)` | `WaitResult` | 观察已提交事实。默认无观察超时，遇终态或人工／恢复暂停即返回。 |
+| `run.wait_for_control(*, wait_timeout=None)` | `ControlWaitResult` | 等待可操作请求、终态或观察超时。用 `.controls` 读取本次可处理的请求。 |
 | `run.status()` | `RunSnapshot` | 只读观察：`state`、`result`、`error`、`pending`、`actions`、`state_revision`。 |
 | `run.events(*, after=0, limit=1000)` | `RunEvent` 列表 | 有序事件；用最后一个 `seq` 继续翻页，`event_id` 为 `run_id:seq`。 |
 | `run.diagnostics()` | `RunDiagnostics` | Snapshot、原 manifest、release digest、预算和可选工作流详情。 |
@@ -95,7 +96,18 @@ Session 保留一个未完成 Turn，审批、用户输入和未知效果都可�
 
 ## pending 与控制
 
-`await run.pending()` 返回原始待处理证据，包括嵌套所有者。每项包含 `ref`；通过 `runtime.attach(RunRef.from_dict(item["ref"]))` 连接该所有者，先检查 `kind` 再选择控制。`auxiliary` 项可能是上下文、记忆或保存责任，不能当作审批请求处理。
+`await run.pending()` 返回当前待处理记录，可能为空，也可能包含子任务。先检查 `kind`。`auxiliary` 代表上下文、记忆或保存等工作，不能直接批准。需要等待人工处理时，使用 `observed = await run.wait_for_control(wait_timeout=10)`。
+
+- `control_available` 时，`observed.controls` 包含可处理的请求。按每项的 `ref` 找到真正发起请求的任务，再调用 `owner = await runtime.aattach(RunRef.from_dict(item["ref"]))`。根任务此时仍可能为 `running`。
+- `state_reached` 表示已到终态。`observation_timeout` 表示本次等待到期。两种情况下 `controls` 均为空元组，请检查 `observed.snapshot.state`。普通 `wait()` 返回的 `WaitResult` 没有 `controls`。
+
+### Temporal 审批后仍看到旧状态
+
+[固定源码](/zh/docs/installation/#安装固定源码)中，同一 Runtime 内相同 RunRef 的活跃句柄共享已验证快照。`wait(wait_timeout=0)` 只读缓存。`status()` 与 `diagnostics()` 各自返回本次查询结果，更低的 `state_revision` 无法覆盖较新缓存或更新其 `observed_at`。
+
+控制已生效后，迟到的旧审批不能再次成为可操作请求。`pending()` 遇到过期结果会刷新一次，仍旧过期就返回空列表。`wait_for_control()` 在原期限内继续查询。到期时可能返回控制前的快照和原时间戳，请勿据此重复审批。传输层的 `TimeoutError` 会直接抛出。[Temporal 观察契约](repo:docs/temporal-agent-api.md#observation-and-explicit-controls)
+
+### 向原任务提交控制
 
 | 对原所有者调用的 await 方法 | 返回值／契约 |
 | --- | --- |
@@ -105,7 +117,7 @@ Session 保留一个未完成 Turn，审批、用户输入和未知效果都可�
 | `run.cancel(*, command_id)` | `CommandReceipt`，记录明确停止决定。 |
 | `run.resume()` | `AgentRun`，唤醒原托管执行，不产生新的提交或控制回执。 |
 
-审批取待处理项的 `action_id` 和 `digest`；输入取 `pending_id` 和 `target_digest`。托管 Facade 控制会唤醒原根 Run，已应用的输入回复继续原 Run。原始 `engine.approve` / `engine.send_input` 和 CLI 控制仅记录决定，之后还需显式 drive／resume。闭环见[输入回复步骤](/zh/docs/user-input/)和[审批与恢复](/zh/docs/recovery/)。
+审批取待处理项的 `action_id` 和 `digest`；输入取 `pending_id` 和 `target_digest`。托管 Facade 控制会唤醒原根 Run，已应用的输入回复继续原 Run。Local 的原始 `engine.approve` / `engine.send_input` 和 CLI 控制仅记录决定，之后还需显式 drive／resume。闭环见[输入回复步骤](/zh/docs/user-input/)和[审批与恢复](/zh/docs/recovery/)。
 
 ## 身份、回执和重连
 
@@ -120,13 +132,15 @@ Session 保留一个未完成 Turn，审批、用户输入和未知效果都可�
 
 每个 Run／Action／digest／决定使用独立、稳定的控制 ID；重试同一决定时重用该 ID。不能用固定的 `approve-1` 批准后续所有动作。`Scope(workspace="default", principal="local-owner")` 来自可信宿主，不提供企业身份认证。
 
-关闭后，按原 engine、组件、数据库重建 Runtime，再 `runtime.attach(saved_ref)`（或 `await runtime.aattach(saved_ref)`）。Attach／status／events 只观察；继续执行须显式 `await run.resume()` 或应用所需控制。`RunRef` 不包含客户端或凭据，也不是执行权威或数据库备份。
+重建匹配的 Runtime 后，用 `await runtime.aattach(saved_ref)` 重连。Local 也支持同步 `runtime.attach(saved_ref)`，Temporal 客户端要求异步连接。连接和查询仅用来观察。若需推进原任务，显式调用 `await run.resume()` 或提交所需控制。保留原数据库或 Temporal 服务与匹配的 Worker，`RunRef` 只保存地址与身份。
 
 ## 资源归属和错误
 
-Agent／Runtime 使用 `async with`。独立 Agent 关闭自己创建的 Runtime；借用 Agent 的关闭只分离入口。Runtime 排空托管工作，仅 `owned=True` 才关闭 engine；`LocalEngine` 拥有 Store／Coordinator。直接注入的 Provider、客户端及其他借用组件仍由原所有者关闭；Profile Builder 可以显式拥有资源。
+Agent／Runtime 使用 `async with`。独立 Agent 关闭自己创建的 Runtime；借用 Agent 的关闭只分离入口。Local Runtime 排空托管工作，仅 `owned=True` 才关闭 engine；`LocalEngine` 拥有 Store／Coordinator。直接注入的 Provider、客户端及其他借用组件仍由原所有者关闭；Profile Builder 可以显式拥有资源。
 
-关闭默认 `drain`，超时为 30 秒。`aclose()` 返回 `CloseReport(state, parked, owned)`。`CloseIncomplete` 保留报告和关闭责任，应保留资源并重试 `aclose()`。`close_policy="cancel"` 提交取消并等待实际受管理工作收尾；两种策略都不证明远端写已回滚。
+Temporal 客户端只支持 `close_policy="detach"`。关闭客户端后，Worker 仍可继续执行，取消任务须另行提交控制。
+
+Local 关闭默认 `drain`，超时为 30 秒。`aclose()` 返回 `CloseReport(state, parked, owned)`。`CloseIncomplete` 保留报告和关闭责任，应保留资源并重试 `aclose()`。`close_policy="cancel"` 提交取消并等待实际受管理工作收尾；两种策略都不证明远端写已回滚。
 
 owned Agent 在分离入口前验证关闭参数和调用来源；预检拒绝后入口仍可用。一旦真实关闭开始，即使等待超时或取消也停止新请求，并保留原清理责任供重试。异步资源在其创建事件循环上使用和关闭；资源回调重入关闭不是外部并发关闭观察。上下文正文错误保持主要错误，不被关闭预检失败替换。
 

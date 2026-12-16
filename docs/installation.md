@@ -4,24 +4,24 @@
 
 ## 从正式 PyPI 安装 SDK
 
-在空目录下执行。发布文件见[正式 PyPI](https://pypi.org/project/relf-agent/0.1.0a21/)。
+在空目录下执行。发布文件见[正式 PyPI](https://pypi.org/project/relf-agent/0.1.0a22/)。
 
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install relf-agent==0.1.0a21
+python -m pip install relf-agent==0.1.0a22
 python -m pip check
 relf --version
 ```
 
-预期输出 `Relf-Agent 0.1.0a21`。Python 导入名为 `relf_agent`，命令行入口为 `relf`。接下来按[快速开始](getting-started.md)跑通本地审批与恢复。
+预期输出 `Relf-Agent 0.1.0a22`。Python 导入名为 `relf_agent`，命令行入口为 `relf`。接下来按[快速开始](getting-started.md)跑通本地审批与恢复。
 
 ## 从 GitHub Release 安装资料助手
 
-先按上面安装 SDK，再在同一虚拟环境中安装 [GitHub Release](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a21) 提供的资料助手 wheel。下载链接中的 SHA-256 用于核对原包。
+先按上面安装 SDK，再在同一虚拟环境中安装 [GitHub Release](https://github.com/RalfNick/relf-agent/releases/tag/v0.1.0a22) 提供的资料助手 wheel。下载链接中的 SHA-256 用于核对原包。
 
 ```bash
-python -m pip install 'https://github.com/RalfNick/relf-agent/releases/download/v0.1.0a21/relf_local_documents_example-0.1.0a21-py3-none-any.whl#sha256=1e1217800eaa1e412cf6ec0ba971945f04c9a5a95732e38e80684391ed691b85'
+python -m pip install 'https://github.com/RalfNick/relf-agent/releases/download/v0.1.0a22/relf_local_documents_example-0.1.0a22-py3-none-any.whl#sha256=25e303e17bc89cf04ccc28ebcd7caf4b1952c67c16b672df395cfe78d9ff5e98'
 python -m pip check
 relf-docs --help
 ```
@@ -30,7 +30,7 @@ relf-docs --help
 
 ## 添加可选依赖
 
-在同一虚拟环境中按需安装 extras。例如，`python -m pip install 'relf-agent[pdf]==0.1.0a21'` 启用 PDF 摄取。Redis、PostgreSQL 和 Temporal 服务需要单独部署或配置。
+在同一虚拟环境中按需安装 extras。例如，`python -m pip install 'relf-agent[pdf]==0.1.0a22'` 启用 PDF 摄取。Redis、PostgreSQL 和 Temporal 服务需要单独部署或配置。
 
 | 用途 | Extra |
 | --- | --- |

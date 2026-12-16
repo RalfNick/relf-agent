@@ -11,7 +11,7 @@ from relf_agent.errors import DefinitionMismatch, ValidationError
 from relf_agent.model_continuation import ContinuedModelResponse, ModelContinuation
 from relf_agent.model_history import CompleteModelHistory
 from relf_agent.temporal_activities import TemporalRuntime
-from relf_agent.temporal_session_state import TemporalSessionState
+from relf_agent.temporal_session_state import TemporalSessionState, quiet
 from relf_agent.temporal_state import TemporalRunState
 from relf_agent.types import digest, submission_request
 from tests.test_temporal_memory_bindings import grant
@@ -313,6 +313,78 @@ def test_native_two_turns_send_exact_signed_tool_episode_and_current_task():
         assert len(session.native_history[episodes[0]["stream"]]) == 2
         assert not session.history  # Native default never clips into normalized pairs.
         assert not any((m.get("content") or "").startswith("Reference") for m in provider.calls[2])
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        (None, None),
+        ("reservations", {"pending": {"amount": 1, "status": "reserved"}}),
+        ("reservations", {"pending": {"amount": 1, "status": "unknown"}}),
+        ("remote_uncertain", True),
+        ("reconcile_requests", [{"id": "pending"}]),
+        ("pending_acks", [{"action_id": "pending"}]),
+        ("deferred_acks", [{"action_id": "pending"}]),
+    ],
+)
+def test_terminal_session_wake_uses_only_quiet_evidence(monkeypatch, field, value):
+    from relf_agent.temporal_workflow import TemporalRunWorkflow, workflow
+
+    async def run():
+        host, session, _ = setup()
+        state = await execute(host, session, "first", "turn-one")
+        if field is not None:
+            monkeypatch.setattr(state, field, value)
+        proof = state.session_completion_evidence()
+        full = state.diagnostics()
+        assert all(
+            evidence == {key: full[section][key] for key in evidence}
+            for section, evidence in proof.items()
+        )
+        settled = field is None
+        assert quiet(proof) == quiet(full) == settled
+
+        def forbidden():
+            pytest.fail("Session wake must not materialize diagnostics")
+
+        sent = []
+
+        class Receiver:
+            async def signal(self, name, payload):
+                sent.append((name, payload))
+
+        def external(coordinator_id):
+            assert coordinator_id == state.request["session_turn"]["coordinator_id"]
+            return Receiver()
+
+        monkeypatch.setattr(state, "diagnostics", forbidden)
+        monkeypatch.setattr(workflow, "get_external_workflow_handle", external)
+        instance = TemporalRunWorkflow.__new__(TemporalRunWorkflow)
+        instance.state = state
+        await instance._notify_session()
+        await instance._notify_session()
+        assert sent == ([("wake", {"scope": state.scope})] if settled else [])
+
+    asyncio.run(run())
+
+
+def test_native_frame_turns_are_detached_from_published_history():
+    from relf_agent.temporal_session_model_history import frame
+
+    async def run():
+        host, session, _ = setup()
+        first = await execute(host, session, "first", "turn-one")
+        second = await execute(host, session, "second", "turn-two")
+        expected = copy.deepcopy(first.native_history_episodes)
+        turns = frame(second)["turns"]
+        assert turns == expected
+        turns[0]["source"]["turn_seq"] = 99
+        turns[0]["history"][0]["content"] = "changed"
+        turns[0]["history"].pop()
+        turns.clear()
+        assert frame(second)["turns"] == expected
 
     asyncio.run(run())
 

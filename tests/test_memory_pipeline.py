@@ -234,3 +234,77 @@ def test_unsuccessful_run_has_no_memory_writes(tmp_path):
             assert runtime.memory.facts(runtime.scope, "auto-memory") == []
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("extractor", ["default", "rule", "model"])
+def test_falsy_admission_keeps_only_allowed_fields_and_expiry_across_restart(tmp_path, extractor):
+    from relf_agent import (
+        MemoryAdmissionPolicy,
+        MemoryPipeline,
+        ModelMemoryExtractor,
+        RuleMemoryExtractor,
+    )
+
+    class Restricted(MemoryAdmissionPolicy):
+        def __bool__(self):
+            return False
+
+    async def run():
+        policy = Restricted({"language": ("result", "language")}, expires_at=4102444800.0)
+        strategy = {"rule": RuleMemoryExtractor, "model": ModelMemoryExtractor}.get(extractor)
+        provider, path = Provider(), tmp_path / "memory.sqlite"
+
+        def build(runtime):
+            return MemoryPipeline(
+                runtime, policy=policy, extractor=strategy(policy) if strategy else None
+            )
+
+        with engine(path, provider) as runtime:
+            result = await build(runtime).run(AgentSpec("a", "Answer"), "hi", command_id="one")
+            assert result["memory"]["status"] == "completed"
+            source = result["task"]["run_id"]
+        with engine(path, provider) as runtime:
+            (fact,) = runtime.memory.facts(runtime.scope, "auto-memory")
+            assert fact["value"]["source_path"] == ["result", "language"]
+            assert fact["value"]["value"] == "中文"
+            assert fact["expires_at"] == policy.identity["expires_at"]
+            replay = await build(runtime).consolidate(source, command_id="one:memory")
+            assert replay["facts"][0]["duplicate"] is True
+            assert provider.calls == (2 if extractor == "model" else 1)
+
+    asyncio.run(run())
+
+
+def test_falsy_extractor_can_decline_all_facts(tmp_path):
+    from relf_agent import MemoryPipeline
+
+    class Skip:
+        identity = {"kind": "skip", "version": "1"}
+
+        def __len__(self):
+            return 0
+
+        async def extract(self, evidence, engine, *, command_id):
+            return [], None
+
+    async def run():
+        with engine(tmp_path / "memory.sqlite", Provider()) as runtime:
+            pipeline = MemoryPipeline(runtime, extractor=Skip())
+            result = await pipeline.run(AgentSpec("a", "Answer"), "hi", command_id="one")
+            assert result["memory"]["status"] == "completed"
+            assert runtime.memory.facts(runtime.scope, "auto-memory") == []
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("invalid", [False, {}, ""])
+def test_invalid_explicit_memory_settings_do_not_enable_default_extraction(tmp_path, invalid):
+    from relf_agent import MemoryPipeline, ModelMemoryExtractor, RuleMemoryExtractor
+
+    with engine(tmp_path / "memory.sqlite", Provider()) as runtime:
+        for key in ("policy", "extractor"):
+            with pytest.raises(ValidationError):
+                MemoryPipeline(runtime, **{key: invalid})
+        for factory in (RuleMemoryExtractor, ModelMemoryExtractor):
+            with pytest.raises(ValidationError):
+                factory(invalid)

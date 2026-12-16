@@ -12,6 +12,11 @@
 
 ## 先选择扩展方式
 
+当前源码仅在参数为 `None` 时使用默认 Scope、Profile 构建器、Temporal 上下文构建器、
+工具执行器或召回策略。自定义对象即使长度为零或布尔值为假，也按显式配置校验和使用。
+宿主应传入 `Scope(workspace, principal)`。仅包含这两个字段的子类按原字段值转成标准
+`Scope`，空字典、空字符串和额外身份字段会被拒绝。
+
 默认 starter 现在提供可编辑的 `agent_app/journey.py`／`customize.py`：先从三个应用注入位置替换 Provider、异步工具表、同步／异步记忆，不必先实现下方全部端口。运行方式、借用资源及临时记忆限制见[连续示例](support-journey.md#继续定制与恢复)。这些函数属于用户应用，不增加 SDK 抽象、动态模块加载或新的执行权威。
 
 串接异步业务接口可使用 `GraphNode(tool=...)`，在[graph 模板的纯工具应用](managed-tools.md#安装后配置异步-tool-流程)编辑函数与配置。需要接收完整 JSON 输入和独立 config 的结构化执行端口时，使用 `GraphNode(executor=...)` 与 NodeExecutorRegistry，见[受管理异步节点](managed-async-nodes.md)和[离线业务示例](../examples/managed_async_nodes.py)。Local 显式空 Provider 不制造模型调用；预算、审批和版本恢复仍按原契约，不能把 I/O 写进同步纯 Transform。

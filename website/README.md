@@ -2,7 +2,7 @@
 
 独立的 Astro 静态官网。当前展示品牌为 **Relf-Agent**：**Reliable and Extensible Lifecycle Framework for Intelligent Agents**，可靠、可扩展的智能体全生命周期框架。定位：灵活构建智能体，可靠运行智能应用。
 
-Relf-Agent 的仓库为 [RalfNick/relf-agent](https://github.com/RalfNick/relf-agent)。中英文文档与离线教程对应公开 SDK **0.1.0a21**。首页示例与技术来源由 `repository.json` 固定到公开源码。安装指南默认从正式 PyPI 安装 SDK，并从 GitHub Release 安装带 SHA-256 的资料助手 wheel。旧版任务使用原 SDK、配置和数据环境。
+Relf-Agent 的仓库为 [RalfNick/relf-agent](https://github.com/RalfNick/relf-agent)。首用教程面向 PyPI SDK **0.1.0a22**。`repository.json` 分别记录公开版本和文档核对的源码提交。两者可显示同一版本号，发布后才加入的行为需在双语页面标注“固定源码”，并通过 `git rev-parse HEAD` 核对。安装指南默认从正式 PyPI 安装 SDK，并从 GitHub Release 安装带 SHA-256 的资料助手 wheel。旧版任务使用原 SDK、配置和数据环境。
 
 2026-11-09 的[独立发布与上线验收](reviews/2026-11-09-framework-docs-deployment.md)记录双语文档发布及当时首次搜索失败的原始证据；后续搜索超时的修复、回归及部署复验见[搜索修复记录](reviews/2026-11-09-search-timeout-fix.md)。
 
@@ -41,7 +41,7 @@ npx astro preview status
 npx astro preview stop
 ```
 
-`npm run build` 会输出 32 个页面（3 个首页入口、28 篇双语文档与 404），创建双语 Pagefind 搜索索引，检查本地链接、资源与页内锚点。十四组文档按“开始使用／构建能力／运行与维护／查询与验证”组织，包含连续应用教程、持久用户输入、API 与 CLI 参考、测试与评估。首用和连续教程可用 a21 公开 wheel，需提取仓库示例时使用固定源码。
+`npm run build` 会输出 32 个页面（3 个首页入口、28 篇双语文档与 404），创建双语 Pagefind 搜索索引，检查本地链接、资源与页内锚点。十四组文档按“开始使用／构建能力／运行与维护／查询与验证”组织，包含连续应用教程、持久用户输入、API 与 CLI 参考、测试与评估。首用和连续教程可用 a22 公开 wheel，需提取仓库示例时使用固定源码。
 
 ## 域名与搜索引擎
 
@@ -131,7 +131,7 @@ Pagefind 仍用于构建时提取正文，原分块产物和严格错误补丁�
 
 修改仓库 URL 或 Markdown 链接转换配置后，先运行 `npm exec -- astro sync --force` 清除内容层缓存，再执行 `npm run build`。共享配置变化可能不会使已缓存的 Markdown 链接失效；构建检查会拒绝旧仓库地址，避免仅部分页面使用新链接。
 
-`npm run docs:examples` 需要 Python 3.12 和 SDK 基础依赖（先在虚拟环境安装 SDK）。脚本在临时目录导出固定提交的 SDK，直接提取两种语言的教程代码，验证模型示例改输出 Schema 后的新命令身份、重放、Session、输入、离线应用测试和混合检索。真实模型示例只替换成确定性 Provider 验证装配；不会运行付费模型／Embedding 探针。教程还覆盖受管理节点、列表分发与有限迭代的跨进程审批和重放、identity Profile、节点 N01–N10 参考、HTTP GET／PATCH 注册和 TOML 展示策略。HTTP 示例只验证声明与注册。独立资料助手依赖私有精确 SDK，网站仅提供安装前提与操作说明，不在该公开源码教程门禁中调用真实模型。完整验证记录见 reviews。
+`npm run docs:examples` 需要 Python 3.12 和 SDK 基础依赖（先在虚拟环境安装 SDK）。脚本在临时目录导出固定提交的 SDK，直接提取两种语言的教程代码，验证模型示例改输出 Schema 后的新命令身份、重放、首页与快速开始命令一致性、Session、记忆字段筛选与去重、输入、离线应用测试和混合检索。真实模型示例只替换成确定性 Provider 验证装配；不会运行付费模型／Embedding 探针。教程还覆盖受管理节点、列表分发与有限迭代的跨进程审批和重放、identity Profile、节点 N01–N10 参考、HTTP GET／PATCH 注册和 TOML 展示策略。HTTP 示例只验证声明与注册。独立资料助手使用 GitHub Release wheel 和匹配的 PyPI SDK，网站仅提供安装前提与操作说明，不在该公开源码教程门禁中调用真实模型。完整验证记录见 reviews。
 
 `npm run docs:check` 通过 `git show <repository.json ref>:<sources 路径>` 读取每篇 frontmatter 声明的技术源，始终核对固定教程基线；当前工作树的后续维护不会改变这份来源快照。检查需要包含该提交与文件对象的完整 checkout；对象缺失时明确失败，不回退到工作树，也不自动联网获取。
 

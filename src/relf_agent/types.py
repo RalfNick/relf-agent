@@ -4,7 +4,7 @@ import copy
 import hashlib
 import json
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
 from jsonschema import Draft202012Validator
@@ -47,6 +47,21 @@ class Scope:
     def __post_init__(self):
         _require_text(self.workspace, "Workspace")
         _require_text(self.principal, "Principal")
+
+
+def trusted_scope(value: Scope | None) -> Scope:
+    """Resolve host defaults and preserve the exact two-field storage address."""
+    if value is None:
+        return Scope()
+    if type(value) is Scope:
+        return value
+    if not isinstance(value, Scope) or {f.name for f in fields(value)} != {
+        "workspace",
+        "principal",
+    }:
+        raise ValidationError("A trusted Scope requires workspace and principal")
+    # Store and transport boundaries require the concrete immutable value.
+    return Scope(value.workspace, value.principal)
 
 
 @dataclass(frozen=True)

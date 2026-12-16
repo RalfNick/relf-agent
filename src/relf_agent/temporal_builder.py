@@ -22,7 +22,7 @@ from .temporal_assembly_lifecycle import TemporalRuntimeAssembly
 from .temporal_profile import TemporalProfile, TemporalProfileCatalog
 from .temporal_session_topology import CompositeSessionTopology
 from .tools import ThreadExecutionTracker, ToolRegistry, current_thread_tracker
-from .types import Scope
+from .types import trusted_scope
 
 
 class _ConstructionCleanup:
@@ -166,9 +166,7 @@ class TemporalRuntimeBuilder:
             host_admission or "admission_policy" in profile.components
         ):
             raise ValidationError("Deployment Sessions require an explicit admission policy")
-        scope = Scope() if scope is None else scope
-        if not isinstance(scope, Scope):
-            raise ValidationError("Temporal assembly requires a trusted Scope")
+        scope = trusted_scope(scope)
         if data_path is not None:
             path = Path(data_path)
             data_path = (path if path.is_absolute() else self.base_dir / path).resolve()
@@ -385,7 +383,7 @@ class TemporalRuntimeBuilder:
             raise ValidationError("Temporal Host requires1 to32 explicit Profiles")
         selected = catalog.default_profile.identity
         builder = TemporalRuntimeBuilder(self.registry, base_dir=catalog.base_dir)
-        scope = Scope() if scope is None else scope
+        scope = trusted_scope(scope)
         prepared = [
             builder._prepare(p, data_path=data_path, scope=scope, admission_policy=admission_policy)
             for p in profiles

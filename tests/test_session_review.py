@@ -8,7 +8,7 @@ import pytest
 import relf_agent as r
 from relf_agent.errors import DefinitionMismatch, ValidationError
 
-from .helpers import ScriptedProvider
+from .helpers import ScriptedProvider, wait_for_completed_turn
 from .test_agent_runtime import engine
 
 
@@ -80,9 +80,7 @@ def test_lazy_admission_results_refuse_before_durable_acceptance(method, tmp_pat
                 first = await session.submit("first", command_id="one")
                 # This case checks the prior committed result, so establish
                 # that precondition before replacing the admission port.
-                done = await first.wait(terminal_only=True)
-                assert done.snapshot.state == "succeeded"
-                assert not (await session.status()).busy
+                await wait_for_completed_turn(session, first, wait_timeout=1)
             raw.store.bad = True
             with pytest.raises(ValidationError):
                 if method == "turns":

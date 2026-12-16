@@ -6,6 +6,7 @@ import inspect
 import json
 import time
 from dataclasses import asdict, replace
+from weakref import WeakValueDictionary
 
 from .agent_harness import AgentHarness
 from .agent_run import RunRef
@@ -65,6 +66,21 @@ def snapshot_result(value, run_id):
     return value
 
 
+class _RunObservation:
+    """A receipt can invalidate a read, but only a query supplies a snapshot."""
+
+    revision = -1
+    snapshot = None
+
+    def reached(self, targets):
+        return self.snapshot.state_revision == self.revision and self.snapshot.state in targets
+
+    def remember(self, snapshot):
+        if self.snapshot is None or snapshot.state_revision >= self.revision:
+            self.revision = max(self.revision, snapshot.state_revision)
+            self.snapshot, self.observed_at = copy.deepcopy(snapshot), time.time()
+
+
 class TemporalClientRuntime(Runtime):
     def __init__(
         self,
@@ -112,6 +128,11 @@ class TemporalClientRuntime(Runtime):
         self._close_task, self.close_report = None, None
         self._supervisor = RpcTaskSupervisor()
         self._session_locator = None
+        # Handles and in-flight control traversals own the lifetime of each entry.
+        self._observations = WeakValueDictionary()
+
+    def _observation_for(self, ref):
+        return self._observations.setdefault(ref, _RunObservation())
 
     def _current_route(self):
         address = getattr(
@@ -363,6 +384,13 @@ class TemporalClientRuntime(Runtime):
         self._validate(ref)
         if info.release_digest != ref.release_digest:
             raise DefinitionMismatch("RunRef differs from the original Temporal release")
+        observation = self._observations.get(ref)
+        if observation is not None:
+            if observation.snapshot is None:
+                # Traversals without an attached handle need only the revision.
+                observation.revision = max(observation.revision, info.snapshot.state_revision)
+            else:
+                observation.remember(info.snapshot)
         if kind == "diagnostics":
             return info
         if kind == "status":
@@ -375,7 +403,13 @@ class TemporalClientRuntime(Runtime):
         from .temporal_agent_controls import pending_controls
 
         # The client has no local drive activity to consult for a control wait.
-        return await pending_controls(self, ref, self._dispatch_engine())
+        view = self._dispatch_engine()
+        controls = await pending_controls(self, ref, view)
+        if controls is None and not for_control_wait:
+            # A concurrent command overtook this traversal. Refresh once for
+            # direct readers. A control wait already polls on its own deadline.
+            controls = await pending_controls(self, ref, view)
+        return [] if controls is None else controls
 
     async def _afailure_trace(self, ref):
         from .run_failure import failure_trace
@@ -562,13 +596,22 @@ class TemporalClientRuntime(Runtime):
             await self._observe_with(view, ref, "diagnostics")
             receipt = await getattr(view, method)(ref.run_id, *args, **kwargs)
             self._validate(ref)
-            return receipt_result(
+            receipt = receipt_result(
                 receipt,
                 ref.run_id,
                 "patch" if method == "patch_plan" else method,
                 kwargs["command_id"],
                 allow_rejected=method == "send_input",
             )
+            observation = self._observations.get(ref)
+            revision = receipt.outcome.get("state_revision")
+            if (
+                observation is not None
+                and receipt.apply_state == "applied"
+                and type(revision) is int
+            ):
+                observation.revision = max(observation.revision, revision)
+            return receipt
 
         return await self._supervisor.call(operation())
 
@@ -597,24 +640,12 @@ class TemporalAgentRun(AgentRun):
 
     def __init__(self, runtime, ref, snapshot, *, receipt=None):
         super().__init__(runtime, ref, receipt=receipt)
-        self._remember(snapshot)
-
-    def _remember(self, snapshot):
-        self._snapshot, self._observed_at = copy.deepcopy(snapshot), time.time()
-
-    async def status(self):
-        snapshot = await super().status()
-        self._remember(snapshot)
-        return snapshot
-
-    async def diagnostics(self):
-        info = await super().diagnostics()
-        self._remember(info.snapshot)
-        return info
+        self._cache = runtime._observation_for(ref)
+        self._cache.remember(snapshot)
 
     def _observation(self, reason, controls=None):
         self._runtime._validate(self.ref)
-        return self._wait_result(self._snapshot, reason, self._observed_at, controls)
+        return self._wait_result(self._cache.snapshot, reason, self._cache.observed_at, controls)
 
     async def _wait(self, wait_seconds, terminal_only, *, for_control=False):
         loop = asyncio.get_running_loop()
@@ -623,16 +654,24 @@ class TemporalAgentRun(AgentRun):
         empty = () if for_control else None
 
         async def observe():
-            snapshot = await self.status()
-            observed_at = self._observed_at
+            await self.status()
+            snapshot, observed_at = self._cache.snapshot, self._cache.observed_at
+            if snapshot.state_revision < self._cache.revision:
+                return None
             if snapshot.state in state_targets:
                 return self._wait_result(snapshot, "state_reached", observed_at, empty)
-            if for_control:
-                controls = await self._actionable_controls()
-                if controls:
-                    return self._wait_result(snapshot, "control_available", observed_at, controls)
-            elif not terminal_only and await self._input_available():
-                return self._wait_result(snapshot, "control_available", observed_at)
+            if terminal_only:
+                return None
+            controls = await self._actionable_controls() if for_control else None
+            available = bool(controls) if for_control else await self._input_available()
+            # A concurrent observation can supersede the status while the
+            # second RPC is in flight. Never attach old prompts to a newer Run.
+            if self._cache.revision > snapshot.state_revision:
+                if self._cache.reached(state_targets):
+                    return self._observation("state_reached", empty)
+                return None
+            if available:
+                return self._wait_result(snapshot, "control_available", observed_at, controls)
             return None
 
         while True:
@@ -640,9 +679,7 @@ class TemporalAgentRun(AgentRun):
             remaining = None if deadline is None else max(0, deadline - loop.time())
             if remaining == 0:
                 reason = (
-                    "state_reached"
-                    if self._snapshot.state in state_targets
-                    else "observation_timeout"
+                    "state_reached" if self._cache.reached(state_targets) else "observation_timeout"
                 )
                 return self._observation(reason, empty)
             if remaining is None:

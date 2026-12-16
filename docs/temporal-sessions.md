@@ -44,9 +44,10 @@ async with build_temporal_worker(client, task_queue="ralf-chat-v1", runtime=exec
 
 Graph／Team／Dynamic Plan/DAG／嵌套使用 `execution.orchestration_release`，
 成员仍受原六类 Temporal binding 约束。直接 Tool／Transform graph node 继续拒绝。
-共享会话不是 `session` binding 角色：此版 Conversation 存储只在 Temporal History，
-不支持将这一条链路换成 Redis／PostgreSQL SessionStore。
-Local 已有这些适配器，不据此宣称 Temporal 外置 Session 数据已交付。
+仅启用 `enable_sessions=True` 时，Conversation 默认保存在 Temporal History。
+要保存到外置数据源，需显式注册来源并启用 [save-v1](temporal-session-data-writes.md)；
+高级根和成员地址还需启用 [tree-v1／save-v2](temporal-session-trees.md)。
+这些配置沿用 History 的 Turn 准入和恢复契约。
 
 ## 身份、配置与恢复
 
@@ -181,8 +182,8 @@ Conversation 不替代 Run 的原工具消息、记忆提炼来源或知识版�
 每会话至多4096个控制回执；Conversation 保留最多128条消息和262144个规范JSON字符，
 按完整最早 pair 裁剪，单项输入限131072字符。单个完成 pair 超额则保留占用并报容量错误。
 这些是安全界限，不是长期 History 压缩、保留治理或 payload 卸载验收。
-队列 FIFO、send_input、外置 Session 数据、跨后端协调、迁移、Continue-As-New、
-全局配额、自动 Temporal Profile 和其他 binding 角色继续未交付。
+dev60 的验收范围不含队列 FIFO、send_input、外置 Session 数据、跨后端协调、迁移、
+Continue-As-New、全局配额、自动 Temporal Profile 和其他 binding 角色。
 真实模型上下文质量、完整 H1/H2/H3/M1 与企业部署分别验收。
 
 证据见 [dev60 验收](../architecture/reviews/2026-10-11-temporal-sessions.md)。

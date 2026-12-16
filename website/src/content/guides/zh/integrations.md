@@ -31,7 +31,7 @@ sources: [docs/model-adapters.md, docs/managed-tools.md, docs/mcp-http.md, docs/
 
 适配器声明其协议能力，具体账户、地区、型号、工具往返和流式取消仍需在你的环境验证。模型由应用明确选择，失败不会偷偷降级为离线结果或其他协议。密钥通过环境或可信凭据服务提供，Profile 保存凭据变量名。
 
-原 Provider 的 SSE 片段用于临时展示，完整响应仍须校验并保存后才能采纳工具提案。a21 SDK 可显式用 `StreamedModelProvider`＋`StreamUpdatePolicy` 将有界展示记录写入原 Run 事件；这不是逐 Token 模型断点恢复。详细范围见[模型适配指南](repo:docs/model-adapters.md)。
+原 Provider 的 SSE 片段用于临时展示，完整响应仍须校验并保存后才能采纳工具提案。a22 SDK 可显式用 `StreamedModelProvider`＋`StreamUpdatePolicy` 将有界展示记录写入原 Run 事件；这不是逐 Token 模型断点恢复。详细范围见[模型适配指南](repo:docs/model-adapters.md)。
 
 ## 运行一个真实的离线 MCP 工具
 
@@ -72,7 +72,7 @@ relf --db .ralf/runs.sqlite \
 
 ## 固定 HTTP GET 与查询参数
 
-`HTTPToolSource` 默认仍为 POST；a21 SDK 另支持显式 `method="GET"` 和参数映射。下面是异步启动工厂片段；先将固定端点替换为自己的可信接口，并确认它的只读语义，再调用工厂并将返回的 tools 注入应用：
+`HTTPToolSource` 默认仍为 POST；a22 SDK 另支持显式 `method="GET"` 和参数映射。下面是异步启动工厂片段；先将固定端点替换为自己的可信接口，并确认它的只读语义，再调用工厂并将返回的 tools 注入应用：
 
 ```python
 from relf_agent import HTTPToolSource, ToolDescriptor, ToolPolicy, ToolRegistry, register_tool_source
