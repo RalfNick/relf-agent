@@ -123,6 +123,29 @@ def _code(exc, default):
     return exc.code if isinstance(exc, RalfError) else default
 
 
+def _record_model_pre_dispatch_failure(exc):
+    """Keep unexpected pre-dispatch errors observable without recording request data."""
+    try:
+        import logging
+
+        from temporalio.service import RPCStatusCode
+
+        status = getattr(exc, "status", None)
+        detail = {
+            "line": exc.__traceback__.tb_lineno,
+            "exception_type": type(exc).__name__[:128],
+            "rpc_status": status.name if isinstance(status, RPCStatusCode) else None,
+        }
+        logging.getLogger(__name__).warning(
+            "Model preparation failed before dispatch: %s",
+            detail,
+            extra={"model_pre_dispatch_failure": detail},
+        )
+    except Exception:
+        # Diagnostics must not change the Activity response.
+        pass
+
+
 class TemporalRuntime:
     """Worker-owned, explicitly registered execution components.
 
@@ -1870,6 +1893,8 @@ class TemporalRuntime:
                 "usage": usage,
             }
         except Exception as exc:
+            if not dispatched and not isinstance(exc, RalfError):
+                _record_model_pre_dispatch_failure(exc)
             failure = {"ok": False, "code": _code(exc, "provider_error"), "dispatched": dispatched}
             if received is not None:
                 failure.update(model_evidence_version=2, received_response=received)
