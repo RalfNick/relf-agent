@@ -2,6 +2,7 @@
 
 import asyncio
 import copy
+import gc
 import os
 import uuid
 from contextlib import AsyncExitStack
@@ -654,6 +655,7 @@ def test_actual_full_native_stream_rejects_129th_model_and_releases_session(tmp_
 
             async def complete(self, messages, tools):
                 self.calls += 1
+                self.last_tasks = [m["content"] for m in messages if m["role"] == "user"]
                 return ModelResponse(output="done")
 
         client = await Client.connect(os.environ["RALF_TEST_TEMPORAL_ADDRESS"])
@@ -679,8 +681,13 @@ def test_actual_full_native_stream_rejects_129th_model_and_releases_session(tmp_
         host = Runtime.from_temporal(engine)
         try:
             async with AsyncExitStack() as worker:
+                # Each turn starts a separate Run with its full prefix. Keep the
+                # Session, registry and recent Runs hot without retaining all 129
+                # sandbox instances until the SDK's default cache fills.
                 await worker.enter_async_context(
-                    build_temporal_worker(client, task_queue=queue, runtime=execution)
+                    build_temporal_worker(
+                        client, task_queue=queue, runtime=execution, max_cached_workflows=8
+                    )
                 )
                 worker.push_async_callback(execution.close_session_execution, wait_timeout=5)
                 worker.push_async_callback(execution.close_context_execution, wait_timeout=5)
@@ -697,14 +704,16 @@ def test_actual_full_native_stream_rejects_129th_model_and_releases_session(tmp_
                     async with asyncio.timeout(15):
                         while (await entry.status()).busy:  # noqa: ASYNC110 -- original capacity failure adoption
                             await asyncio.sleep(0.01)
+                assert done.snapshot.error["code"] == "session_history_capacity"
                 assert provider.calls == 128
+                assert provider.last_tasks == [f"task-{seq}" for seq in range(1, 129)]
                 assert not (await entry.status()).busy
+            # Release the live worker's sandbox cycles before offline replay
+            # starts timing individual activations.
+            gc.collect()
+            for run_id in (turn.ref.run_id, workflow_id(entry.ref.key)):
                 await replay_temporal_history(
-                    await client.get_workflow_handle(turn.ref.run_id).fetch_history(),
-                    namespace=client.namespace,
-                )
-                await replay_temporal_history(
-                    await client.get_workflow_handle(workflow_id(entry.ref.key)).fetch_history(),
+                    await client.get_workflow_handle(run_id).fetch_history(),
                     namespace=client.namespace,
                 )
         finally:

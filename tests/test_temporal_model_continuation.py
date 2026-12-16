@@ -168,6 +168,25 @@ def test_model_dispatch_retains_independent_wire_value(monkeypatch, wire_round_t
     assert action["dispatch_request"]["messages"][0]["content"] == "Calculate"
 
 
+def test_unexpected_model_admission_failure_is_diagnosed_without_dispatch(caplog):
+    service = pytest.importorskip("temporalio.service")
+    runtime, state, provider = setup()
+    _, request = state.next_operation()
+
+    async def unavailable(request):
+        raise service.RPCError("private input", service.RPCStatusCode.UNAVAILABLE, b"private data")
+
+    result = asyncio.run(runtime.complete_model(request, dispatch_guard=unavailable))
+    assert result == {"ok": False, "code": "provider_error", "dispatched": False}
+    assert provider.calls == []
+    (record,) = [r for r in caplog.records if hasattr(r, "model_pre_dispatch_failure")]
+    detail = record.model_pre_dispatch_failure
+    assert detail["exception_type"] == "RPCError" and detail["rpc_status"] == "UNAVAILABLE"
+    assert detail["line"] > 0
+    assert "private" not in caplog.text and "3 units" not in caplog.text
+    assert not record.exc_info and not record.stack_info
+
+
 def test_default_false_has_original_release_and_profile_payload():
     provider, tools = SignedProvider(), ToolRegistry()
     old = TemporalRuntime(providers={"default": provider}, tools=tools)
