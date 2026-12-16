@@ -46,7 +46,6 @@ def remote_target(github, repair, *, allow_commit=None):
         and (
             base_sha != repair.get("base_sha", base_sha)
             or visibility != repair.get("visibility", visibility)
-            or bool(pull.get("draft")) != repair.get("draft", bool(pull.get("draft")))
         )
     ):
         raise PublicationError("pr_changed")
@@ -127,7 +126,10 @@ def repair_plan(tasks, github, published, detail, sync=False):
     preview = pull.get("merge_commit_sha")
     if check["sha"] not in (sha, preview):
         raise PublicationError("pr_changed")
-    binding.update(base_sha=base_sha, visibility=visibility, draft=bool(pull.get("draft")))
+    # Draft status is presentation metadata, not a repair destination. Old task
+    # records may still carry it. Keep their review IDs intact and read the live
+    # status from the PR when recording the publication.
+    binding.update(base_sha=base_sha, visibility=visibility)
     ensure_commit(repo, github, name, f"refs/pull/{number}/head", sha)
     if sync:
         if not SHA.fullmatch(preview or "") or preview == sha:

@@ -74,8 +74,11 @@ def repair(tmp_path, ready_task):  # noqa: F811
         finding = {**diagnostic, "failed_tests": tests}
         return repair_plan(original.tasks, gh, state, {**detail, "diagnosis": finding}, sync)
 
-    def prepare(sync=False):
+    def prepare(sync=False, *, legacy=False):
         result = plan(sync)
+        if legacy:
+            # Tasks saved before the fix include the historical draft flag.
+            result["repair"]["draft"] = True
         assert "untrusted" not in str(result)
         assert "test_retry" in result["text"]
         child = original.tasks.admit(
@@ -100,6 +103,29 @@ def repair(tmp_path, ready_task):  # noqa: F811
 
 def confirm(rev):
     return {"title": "Fix failure", "message": "Reproduced locally", "review_id": rev["review_id"]}
+
+
+def test_ready_for_review_preserves_repair_plan_but_not_a_changed_target(repair):
+    _, _, raw, info, _, plan = repair
+    draft = plan()
+    raw["draft"] = False
+    assert plan()["plan_id"] == draft["plan_id"]
+    info["visibility"] = "private"
+    assert plan()["plan_id"] != draft["plan_id"]
+
+
+def test_confirm_legacy_draft_review_after_promotion_and_restart(repair):
+    original, gh, raw, _, prepare, _ = repair
+    pub = prepare(legacy=True)
+    review = pub.review()
+    raw["draft"] = False
+    restored = Publication(pub.tasks, gh, pub.request["id"], pub.patch.decode(), pub.document)
+    assert restored.review()["review_id"] == review["review_id"]
+    assert gh.head("example/project", original.branch) == sha(original.checkout)
+    result = restored.confirm(confirm(review))
+    assert result["pr"]["draft"] is False
+    assert result["commit"] == gh.head("example/project", original.branch) != sha(original.checkout)
+    assert restored.confirm(confirm(review)) == result
 
 
 def test_confirm_only_updates_existing_pr_and_recovers_lost_push(repair):
@@ -127,13 +153,19 @@ def test_confirm_only_updates_existing_pr_and_recovers_lost_push(repair):
 
 
 @pytest.mark.parametrize(
-    "change", ["sha", "base", "closed", "fork", "permission", "edit", "failed"]
+    "change",
+    ["sha", "base", "base_sha", "visibility", "closed", "fork", "permission", "edit", "failed"],
 )
 def test_repair_must_fail_closed_before_commit(repair, change):
     original, gh, raw, info, prepare, _ = repair
     pub = prepare()
     body = confirm(pub.review())
     old = sha(pub.checkout)
+    raw["draft"] = False
+    if change == "visibility":
+        info["visibility"] = "private"
+    if change == "base_sha":
+        add_upstream(original, gh, raw, {"other.py": "UPDATED = True\n"})
     if change == "sha":
         raw["head"]["sha"] = "e" * 40
     if change == "base":
