@@ -811,15 +811,24 @@ def test_actual_public_definition_tree_retires_one_root_and_preserves_receipt(tm
     async def scenario():
         async with public_system(tmp_path) as system, system.worker():
             spec, reads, descendants, value = _case(case)
-            original = await system.submit(spec, value)
-            done = await system.status(original.run_id, {"succeeded", "failed"})
-            assert done.state == "succeeded", done
+            # A child can spend several seconds awaiting dispatch admission on
+            # a busy Worker. This case verifies retirement and receipt identity.
+            engine = system.facade(timeout=10)
+            original = await system.submit(spec, value, engine=engine)
+            done = await _eventually(
+                lambda: engine.status(original.run_id),
+                lambda snapshot: snapshot.state in {"succeeded", "failed", "cancelled"},
+                seconds=60,
+            )
+            assert done.state == "succeeded", (case, done.state, done.error)
             await system.count(0)
             assert len(system.probe.reads) == reads
             assert await system.evidence(original.run_id) == descendants + 1
-            assert await system.submit(spec, value) == original
+            assert await system.submit(spec, value, engine=engine) == original
             assert len(system.probe.reads) == reads
-            next_run = await system.submit(_agent("turnover"), {"next": case}, command_id="next")
+            next_run = await system.submit(
+                _agent("turnover"), {"next": case}, command_id="next", engine=engine
+            )
             assert (
                 await system.status(next_run.run_id, {"succeeded", "failed"})
             ).state == "succeeded"
