@@ -225,6 +225,7 @@ class CodexCodingRunner:
         docker_executable: str,
         docker_host: str,
         request_timeout: float = 30,
+        run_timeout: float | None = None,
     ):
         try:
             root = Path(root)
@@ -245,6 +246,14 @@ class CodexCodingRunner:
                 and type(request_timeout) in (int, float)
                 and math.isfinite(request_timeout)
                 and 0 < request_timeout <= 60
+                and (
+                    run_timeout is None
+                    or (
+                        type(run_timeout) in (int, float)
+                        and math.isfinite(run_timeout)
+                        and request_timeout <= run_timeout <= 300
+                    )
+                )
             )
         except (OSError, TypeError, ValueError, OverflowError):
             valid = False
@@ -256,6 +265,7 @@ class CodexCodingRunner:
         self._root_pin = _pin(root)
         self._journal = journal
         self._timeout = request_timeout
+        self._run_timeout = request_timeout if run_timeout is None else run_timeout
         self._docker = str(executable)
         self._host = docker_host
         self._profile = CodexCodingProfile()
@@ -278,6 +288,8 @@ class CodexCodingRunner:
             "create_operation_version": 2,
             "create_supervision_version": 1,
         }
+        if run_timeout is not None:
+            self._identity["run_timeout"] = run_timeout
         from .component_fingerprint import executable_digest
 
         self._capacity_inventory = _capacity_implementation()
@@ -329,6 +341,7 @@ class CodexCodingRunner:
                 or _pin(Path(self._docker).resolve(strict=True))
                 != self._identity["docker_executable"]
                 or self._journal.identity != self._identity["journal"]
+                or self._run_timeout != self._identity.get("run_timeout", self._timeout)
                 or executable_digest(_capacity_implementation) != self._capacity_inventory_pin
                 or _capacity_implementation() != self._capacity_inventory
                 or executable_digest(_environment_implementation) != self._environment_inventory_pin
@@ -1152,7 +1165,7 @@ class CodexCodingRunner:
         candidate = None
         error = None
         try:
-            async with asyncio.timeout(self._timeout):
+            async with asyncio.timeout(self._run_timeout):
                 await self._cancelled_owned(owner)
                 await self._acquire_capacity(owner)
                 env = self._environment(owner["envelope"], create=True)
@@ -1206,6 +1219,7 @@ class CodexCodingRunner:
                     )
                 await self._observe_owned(owner, "prepared", inspected)
                 await self._authority_owned(owner)
+                await self._stage_workspace(owner)
                 owner["binding"] = self._binding(owner["envelope"], owner["intent"], inspected)
                 context = owner["envelope"].context
                 record = await self._journal_method(
@@ -1342,7 +1356,7 @@ class CodexCodingRunner:
                 await self._observe_owned(
                     owner, "error", {"code": getattr(error, "code", "runner_outcome_unknown")}
                 )
-        candidate["artifacts"] = self._artifacts(owner["environment"])
+        candidate["artifacts"] = await self._workspace_artifacts(owner)
         if owner["native_error"] is not None:
             await self._observe_owned(owner, "error", {"code": owner["native_error"].code})
             raise owner["native_error"]
@@ -1354,8 +1368,17 @@ class CodexCodingRunner:
         await self._observe_owned(owner, "result_candidate", {"result": candidate})
         return EffectObservation(candidate, source="codex-coding-runner")
 
+    async def _stage_workspace(self, owner):
+        """Populate a fresh workspace after preparation and before native startup."""
+
+    async def _workspace_artifacts(self, owner):
+        return self._artifacts(owner["environment"])
+
     async def _terminal(self, owner, thread_id, turn_id):
-        for _ in range(1000):
+        polls = 1000
+        if "run_timeout" in self._identity:
+            polls = max(polls, math.ceil(self._run_timeout / 0.05))
+        for _ in range(polls):
             await self._cancelled_owned(owner)
             try:
                 event = await asyncio.wait_for(owner["events"].get(), timeout=0.05)

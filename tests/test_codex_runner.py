@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import sys
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -70,6 +71,38 @@ def test_constructor_rejects_nonfinite_or_unbounded_deadline_before_native_io(
     assert list(runner_parts[0].iterdir()) == []
 
 
+def test_explicit_run_deadline_preserves_request_deadline_and_extends_terminal_wait(
+    runner_parts, monkeypatch
+):
+    resource = runner(runner_parts, request_timeout=30, run_timeout=180)
+    assert resource.identity["request_timeout"] == 30
+    assert resource.identity["run_timeout"] == 180
+    for invalid in (True, 29, 301, float("inf")):
+        with pytest.raises(ValidationError):
+            runner(runner_parts, request_timeout=30, run_timeout=invalid)
+
+    class TerminalEvents:
+        count = 0
+
+        async def get(self):
+            self.count += 1
+            if self.count <= 1000:
+                raise TimeoutError
+            return {
+                "method": "turn/completed",
+                "params": {"threadId": "thread", "turn": {"id": "turn", "status": "completed"}},
+            }
+
+    async def noop(*args):
+        return None
+
+    monkeypatch.setattr(resource, "_cancelled_owned", noop)
+    monkeypatch.setattr(resource, "_observe_owned", noop)
+    events = TerminalEvents()
+    asyncio.run(resource._terminal({"events": events}, "thread", "turn"))
+    assert events.count == 1001
+
+
 def test_envelope_or_ordinary_callable_cannot_supply_engine_authority(runner_parts):
     resource = runner(runner_parts)
 
@@ -121,7 +154,13 @@ def test_workspace_artifacts_use_fenced_owned_namespace_and_exclude_hidden_metad
 
 
 def native_fixture(
-    tmp_path, mode="completed", *, startup_delay=0, connection=None, barrier_task=None
+    tmp_path,
+    mode="completed",
+    *,
+    startup_delay=0,
+    connection=None,
+    barrier_task=None,
+    workspace_edit=None,
 ):
     from tests.coding_cli_fixture import ready_cli
     from tests.test_codex_environment import FAKE_DOCKER
@@ -183,6 +222,8 @@ def native_fixture(
         turn["items"][0]["text"] = ""
     cli = tmp_path / "codex_rpc_docker_fixture"
     startup = f" time.sleep({startup_delay!r})\n" if startup_delay else ""
+    if workspace_edit is None:
+        workspace_edit = "(workspace/'answer.txt').write_text('fixture artifact\\n')"
     business = f"""
  control={control!r};thread_response={response!r};turn={turn!r};mode={mode!r}
  barrier_task={barrier_task!r}
@@ -231,7 +272,7 @@ def native_fixture(
      assert (root/'first-turn-release').exists(), 'Original Turn barrier exceeded its bound'
     if not mode.startswith('bridge') and mode not in ['empty','file_approval','wrong_file_approval','file_approval_disconnect',
                     'file_approval_missing_timestamp','file_approval_extra_root']:
-     (workspace/'answer.txt').write_text('fixture artifact\\n')
+{textwrap.indent(workspace_edit, "     ")}
     if mode=='unsafe_preview':(workspace/'name\\x1b[31m.txt').write_text('private generated data')
     if mode=='lost_turn':time.sleep(10)
     result={{'turn':{{'id':'turn-original','items':[],'status':'inProgress'}}}}

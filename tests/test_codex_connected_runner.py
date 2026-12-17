@@ -102,6 +102,45 @@ def test_connected_helper_change_is_rejected_before_credentials_or_business(tmp_
         journal.close()
 
 
+@pytest.mark.parametrize("change", ["removed", "added", "stage", "collect"])
+def test_connected_workspace_binding_cannot_change_after_registration(
+    tmp_path, monkeypatch, change
+):
+    class Adapter:
+        identity = {"kind": "test-workspace", "version": "1"}
+
+        async def stage(self, path, task):
+            pytest.fail("unexpected staging")
+
+        async def collect(self, path, task):
+            pytest.fail("unexpected collection")
+
+    async def unexpected(self, owner):
+        pytest.fail("unexpected execution")
+
+    cls = runner_type()
+    root, journal = parts(tmp_path)
+    try:
+        runner = cls(
+            root,
+            journal=journal,
+            docker_executable=sys.executable,
+            docker_host="unix:///fixture/docker.sock",
+            connection=connection(),
+            workspace=None if change == "added" else Adapter(),
+        )
+        if change in {"removed", "added"}:
+            runner._workspace = None if change == "removed" else Adapter()
+        else:
+            name = "_stage_workspace" if change == "stage" else "_workspace_artifacts"
+            monkeypatch.setattr(cls, name, unexpected)
+        with pytest.raises(DefinitionMismatch):
+            _ = runner.identity
+        assert not list(root.iterdir())
+    finally:
+        journal.close()
+
+
 def test_connected_configuration_rejects_nonconnection_before_native_io(tmp_path):
     cls = runner_type()
     root, journal = parts(tmp_path)

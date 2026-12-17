@@ -5,8 +5,10 @@ from tests.test_codex_connected_profile import native_results
 from tests.test_codex_runner import native_fixture
 
 
-def connected_native_fixture(tmp_path, connection, mode="completed"):
-    cli = native_fixture(tmp_path, "hang_turn" if mode == "hang_turn" else "completed")
+def connected_native_fixture(tmp_path, connection, mode="completed", *, workspace_edit=None):
+    cli = native_fixture(
+        tmp_path, "hang_turn" if mode == "hang_turn" else "completed", workspace_edit=workspace_edit
+    )
     source = cli.read_text()
     start = source.index(" control=")
     end = source.index(";thread_response=", start)

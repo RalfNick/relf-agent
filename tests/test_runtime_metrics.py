@@ -77,6 +77,39 @@ def assert_invocations(metrics, backend):
             }, name
 
 
+def test_interruptible_model_stream_records_one_invocation_and_final_usage(tmp_path):
+    from .test_local_stream_updates import Provider, make
+
+    class WithUsage(Provider):
+        async def stream(self, messages, tools):
+            yield r.ModelStreamEvent("text", text="done")
+            yield r.ModelStreamEvent(
+                "response", response=r.ModelResponse("done", usage={"output_tokens": 3})
+            )
+
+    async def run():
+        provider, reader, metrics = setup_metrics()
+        try:
+            with make(
+                tmp_path / "stream.sqlite",
+                WithUsage(),
+                policy=r.StreamUpdatePolicy(),
+                interrupt_model_streams=True,
+                metrics=metrics,
+            ) as engine:
+                handle = engine.submit(r.AgentSpec("a", "Answer"), "q", command_id="submit")
+                assert (await engine.drive(handle.run_id)).result == "done"
+                snapshot = read_metrics(reader)
+                assert counts(
+                    snapshot, "relf.invocation.count", "relf.operation", "relf.outcome"
+                ) == {("model", "returned"): 1}
+                assert counts(snapshot, "relf.model.tokens", "relf.token.type") == {("output",): 3}
+        finally:
+            provider.shutdown()
+
+    asyncio.run(run())
+
+
 def test_local_metrics_separate_physical_calls_from_waits_after_reopen(tmp_path):
     async def run():
         provider, reader, metrics = setup_metrics()

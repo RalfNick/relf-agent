@@ -19,10 +19,10 @@
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e '.[dev,pdf,tokenizer,skills,temporal]'
+python -m pip install -e '.[dev,pdf,tokenizer,skills,temporal,server]'
 ```
 
-产品代码在 `src/relf_agent/`，回归测试在 `tests/`，源码示例在 `examples/`，功能文档在 `docs/`。涉及执行保证前，阅读[总体设计](architecture/design.md)、[Run 命令契约](architecture/specs/run-command-contract.md)、[Action 恢复契约](architecture/specs/action-recovery-contract.md)、[Runner 契约](architecture/specs/runner-capability-contract.md)与[当前支持状态](docs/implementation-status.md)。
+产品代码在 `src/relf_agent/`，回归测试在 `tests/`，[本地工作台](apps/web/README.md)在 `apps/web/`，源码示例在 `examples/`，功能文档在 `docs/`。涉及执行保证前，阅读[总体设计](architecture/design.md)、[Run 命令契约](architecture/specs/run-command-contract.md)、[Action 恢复契约](architecture/specs/action-recovery-contract.md)、[Runner 契约](architecture/specs/runner-capability-contract.md)与[当前支持状态](docs/implementation-status.md)。
 
 ## 修改与验证
 
@@ -35,7 +35,7 @@ python -m ruff format --check .
 python -m build
 ```
 
-当前基础 CI 使用 Linux、Python 3.11／3.12／3.13，安装 `.[dev,pdf,tokenizer,skills,temporal]`，与上述开发环境一致。全量测试在收集时需要 Temporal SDK；安装 `temporal` extra 不会启动或连接 Temporal 服务，也不会改变 SDK 的基础依赖。其他安装、服务和契约检查见[CI 配置](.github/workflows/ci.yml)。外部服务测试可能因缺少配置而跳过，跳过不视为服务能力验收。打包与安装后验证见[发布指南](docs/releasing.md)。
+当前基础 CI 使用 Linux、Python 3.11／3.12／3.13，安装 `.[dev,pdf,tokenizer,skills,temporal,server]`，与上述开发环境一致。Web 测试使用 `server` extra。全量测试在收集时需要 Temporal SDK。安装 `temporal` extra 不会启动或连接 Temporal 服务，也不会改变 SDK 的基础依赖。其他安装、服务和契约检查见[CI 配置](.github/workflows/ci.yml)。外部服务测试可能因缺少配置而跳过，跳过不视为服务能力验收。打包与安装后验证见[发布指南](docs/releasing.md)。
 
 macOS 的测试会话会临时启动 `/usr/bin/caffeinate -i -w <pytest PID>`，防止运行期间的空闲睡眠；会话结束或中断时只清理自己持有的进程，不修改系统电源配置。Linux 不启动该进程。该保护不覆盖强制合盖或显式睡眠；长回归仍需保持开盖接电。需要连同收集阶段一起防止空闲睡眠时，可在 macOS 使用 `caffeinate -i python -m pytest -q`。
 

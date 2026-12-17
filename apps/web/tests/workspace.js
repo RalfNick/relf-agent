@@ -1,0 +1,43 @@
+// Run with playwright-cli run-code --filename=<absolute path> on a fresh demo server.
+async page => {
+  const check = (ok, message) => { if (!ok) throw new Error(message); };
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const input = page.getByRole("textbox", { name: "消息" });
+  const first = "后台草稿验收 " + Date.now();
+  const renamed = "架构回归 " + Date.now();
+  const draft = "一段未发送的文字";
+  await page.setViewportSize({width:1280, height:820});
+  await page.goto(page.url().split("?")[0]);
+  await input.fill(first);
+  await button("发送消息").click();
+  await page.locator("#sessions button").filter({hasText: first}).waitFor();
+  await input.fill(draft);
+  await button("新建会话").click();
+  check(!await input.inputValue(), "Draft leaked to new session");
+  await page.locator("#sessions button").filter({hasText: first}).click();
+  await page.getByRole("article").waitFor();
+  check(await input.inputValue() === draft, "Lost session draft on switch");
+  await page.reload();
+  await page.locator(".reply-text").filter({hasText: first}).waitFor();
+  await button("停止").waitFor({state:"hidden"});
+  check(await input.inputValue() === draft, "Lost session draft on reload");
+  await button("会话设置").click();
+  await page.getByLabel("会话名称").fill(renamed);
+  await button("保存名称").click();
+  await page.locator("#sessions button").filter({hasText: renamed}).waitFor();
+  await page.getByLabel("搜索会话").fill("无法匹配");
+  check(await page.locator("#sessions button").count() === 0, "Search returned an unrelated session");
+  await page.getByLabel("搜索会话").fill("");
+  await button("会话设置").click();
+  await button("归档会话").click();
+  await button("恢复会话").waitFor();
+  await page.reload();
+  await button("恢复会话").click();
+  await input.waitFor({state:"visible"});
+  check(await input.inputValue() === draft, "Archive lost the draft");
+  await page.setViewportSize({width:390, height:844});
+  await button("会话菜单").click();
+  await page.locator("#sessions button").filter({hasText: renamed}).click();
+  check(await page.evaluate(() => document.body.scrollWidth <= innerWidth), "Horizontal overflow");
+  return "Switched, reloaded, renamed, searched, archived and restored";
+}

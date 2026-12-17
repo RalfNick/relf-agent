@@ -29,7 +29,7 @@ class Provider:
             self.closed += 1
 
 
-def make(path, provider, *, tools=None, policy=None):
+def make(path, provider, *, tools=None, policy=None, **options):
     store = r.SQLiteStore(path)
     try:
         return r.LocalEngine(
@@ -37,6 +37,7 @@ def make(path, provider, *, tools=None, policy=None):
             providers={"default": r.StreamedModelProvider(provider, chunk_chars=1)},
             tools=r.ToolRegistry() if tools is None else tools,
             stream_updates=policy,
+            **options,
         )
     except BaseException:
         store.close()
@@ -50,6 +51,62 @@ def test_default_policy_does_not_emit_or_change_release(tmp_path):
             assert "stream_updates" not in raw.diagnostics(handle.run_id).manifest
             assert (await raw.drive(handle.run_id)).result == "done"
             assert not any(e.kind == "agent_update" for e in raw.events(handle.run_id))
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("interrupt", [False, True])
+def test_run_cancel_only_interrupts_opted_in_model_streams(tmp_path, interrupt):
+    async def run():
+        entered, finish, closed = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+        class Waiting(Provider):
+            async def stream(self, messages, tools):
+                try:
+                    yield r.ModelStreamEvent("text", text="prefix")
+                    entered.set()
+                    await finish.wait()
+                    yield r.ModelStreamEvent("text", text="tail")
+                    yield r.ModelStreamEvent("response", response=r.ModelResponse("prefixtail"))
+                finally:
+                    closed.set()
+
+        options = {"interrupt_model_streams": True} if interrupt else {}
+        engine = make(
+            tmp_path / "interrupt.sqlite", Waiting(), policy=r.StreamUpdatePolicy(), **options
+        )
+        async with r.Runtime(engine, owned=True) as runtime:
+            handle = await runtime.create_agent(r.AgentSpec("a", "Answer")).submit(
+                "q", command_id="submit"
+            )
+            await asyncio.wait_for(entered.wait(), 2)
+            try:
+                if interrupt:
+                    with pytest.raises(RuntimeError, match="roll back"):
+                        with engine.store.transaction():
+                            engine.cancel(handle.ref.run_id, command_id="rolled-back-stop")
+                            raise RuntimeError("roll back")
+                    await asyncio.sleep(0)
+                    await asyncio.sleep(0)
+                    assert not closed.is_set()
+                assert (await handle.cancel(command_id="stop")).apply_state == "applied"
+                if interrupt:
+                    await asyncio.wait_for(closed.wait(), 2)
+                    assert not finish.is_set()
+                else:
+                    assert not closed.is_set()
+                    finish.set()
+                result = await handle.wait(wait_timeout=2)
+                assert result.snapshot.state == "cancelled"
+                events = await handle.events()
+                cancelled = next(event.seq for event in events if event.kind == "cancel_applied")
+                assert any(event.kind == "model_response_recorded" for event in events) != interrupt
+                if interrupt:
+                    assert not any(
+                        event.kind == "agent_update" and event.seq > cancelled for event in events
+                    )
+            finally:
+                finish.set()
 
     asyncio.run(run())
 

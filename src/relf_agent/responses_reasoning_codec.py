@@ -152,7 +152,11 @@ def usage(value):
     if value is None:
         return None
     details = {
-        "input_tokens_details": {"cached_tokens", "cache_write_tokens"},
+        "input_tokens_details": {
+            "cached_tokens",
+            "cache_write_tokens",
+            "cache_write_tokens_details",
+        },
         "output_tokens_details": {"reasoning_tokens"},
     }
     if (
@@ -170,8 +174,21 @@ def usage(value):
         if not isinstance(detail, dict) or set(detail) - fields:
             raise ValueError("Unsupported token usage detail")
         limit = counts["input_tokens" if field == "input_tokens_details" else "output_tokens"]
-        if any(token_count(count) > limit for count in detail.values()):
+        scalar = {
+            kind: token_count(count)
+            for kind, count in detail.items()
+            if kind != "cache_write_tokens_details"
+        }
+        if any(count > limit for count in scalar.values()):
             raise ValueError("Token usage detail exceeds its total")
+        if "cache_write_tokens_details" in detail:
+            tiers = detail["cache_write_tokens_details"]
+            if not isinstance(tiers, dict) or set(tiers) - {"ttl_12h_tokens", "ttl_30m_tokens"}:
+                raise ValueError("Unsupported cache write token tier")
+            if sum(token_count(count) for count in tiers.values()) > scalar.get(
+                "cache_write_tokens", 0
+            ):
+                raise ValueError("Cache write token tiers exceed their total")
     return counts
 
 

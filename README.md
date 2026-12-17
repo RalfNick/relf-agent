@@ -67,6 +67,7 @@ asyncio.run(main())
 | **工单处理与内部运维** | 查询状态、拟定处理方案、审批后调用业务 API，并在进程重启后继续。[审批与恢复](https://relfagent.com/zh/docs/recovery/) |
 | **内部资料助手** | 摄取资料、检索相关段落并返回来源引用，用 Session 保留后续问答的上下文。[会话、记忆与 RAG](https://relfagent.com/zh/docs/sessions-memory/) |
 | **多步骤业务流程** | 用图表达固定步骤、依赖和分支，让不同 Agent 负责提取、核对和汇总。任务路径可变时，使用有边界的动态计划。[Workflow 与团队](https://relfagent.com/zh/docs/workflows/) |
+| **本地代码工作台** | 在浏览器中执行仓库任务、审阅变更、创建 Draft PR 和跟踪 CI。[Relf Workspace 启动与配置](https://github.com/RalfNick/relf-agent/blob/main/apps/web/README.md) |
 
 ## 核心能力
 

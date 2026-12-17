@@ -21,6 +21,7 @@ from .errors import (
     CoordinatorBusy,
     DefinitionMismatch,
     NodeInputError,
+    ProviderError,
     RalfError,
     ValidationError,
 )
@@ -84,6 +85,10 @@ if TYPE_CHECKING:
     from .retrieval import KnowledgeContextPort
 
 
+class _ModelStreamInterrupted(ProviderError):
+    code = "model_stream_interrupted"
+
+
 class LocalEngine:
     def __init__(
         self,
@@ -122,6 +127,7 @@ class LocalEngine:
         execution_policy=None,
         admission_policy=None,
         stream_updates=None,
+        interrupt_model_streams=False,
         workflow_executors=None,
         telemetry=None,
         metrics=None,
@@ -140,6 +146,9 @@ class LocalEngine:
 
         policy_identity(stream_updates)
         self.stream_updates = stream_updates
+        if type(interrupt_model_streams) is not bool:
+            raise ValidationError("interrupt_model_streams must be boolean")
+        self.interrupt_model_streams = interrupt_model_streams
         self._telemetry = tracing_option(telemetry)
         self._metrics = metrics_option(metrics)
         from .governance import LocalExecutionPolicy
@@ -298,6 +307,7 @@ class LocalEngine:
         self.owner = uuid.uuid4().hex
         self._active = set()
         self._inflight = {}
+        self._model_streams = {}
         self._parallel_tasks = {}
         self._quiescing_runs = set()
         self._locks = {}
@@ -1582,9 +1592,20 @@ class LocalEngine:
             try_release(self, run_id)
             return {"state_revision": run["revision"]}
 
-        return self.store.command(
+        receipt = self.store.command(
             self.scope, command_id, "cancel", {"run_id": run_id}, run_id, apply
         )
+        if receipt.apply_state == "applied" and self._model_streams.get(run_id):
+            # A synchronous outer transaction may still roll back this command.
+            asyncio.get_running_loop().call_soon(self._interrupt_model_stream, run_id)
+        return receipt
+
+    def _interrupt_model_stream(self, run_id):
+        streams = self._model_streams.get(run_id)
+        if streams and self._authorized(run_id)["state"] == "cancelling":
+            for task in streams:
+                if not task.done() and not task.cancelling():
+                    task.cancel()
 
     def send_input(
         self, run_id, pending_id, target_digest, value, *, command_id, expected_state_revision=None
@@ -2965,6 +2986,7 @@ class LocalEngine:
             dispatch_started = True
             from .local_stream_updates import reporting
             from .model_retry import model_retry_admission
+            from .streamed_provider import StreamedModelProvider
 
             async def admit_retry():
                 from .node_coding_projection import original_engine
@@ -2988,9 +3010,13 @@ class LocalEngine:
                         attempt_id,
                         metrics=self._metrics,
                     ):
-                        response = await complete(
-                            copy.deepcopy(messages), copy.deepcopy(descriptions)
-                        )
+                        operation = complete(copy.deepcopy(messages), copy.deepcopy(descriptions))
+                        if self.interrupt_model_streams and isinstance(
+                            provider, StreamedModelProvider
+                        ):
+                            response = await self._await_model_stream(run_id, operation)
+                        else:
+                            response = await operation
                 except ModelOutputSchemaMismatch as exc:
                     encoded = snapshot_model_rejection(exc)
                 else:
@@ -3055,6 +3081,24 @@ class LocalEngine:
             return False
         self._check_provider_release(self._authorized(run_id), provider, step["provider"])
         return self._adopt_model_response(run_id, action["id"])
+
+    async def _await_model_stream(self, run_id, operation):
+        from .node_coding_projection import original_engine
+
+        task = asyncio.create_task(operation)
+        streams = self._model_streams.setdefault(run_id, set())
+        streams.add(task)
+        try:
+            return await task
+        except asyncio.CancelledError as error:
+            current = original_engine(self)._authorized(run_id)
+            if asyncio.current_task().cancelling() or current["state"] != "cancelling":
+                raise
+            raise _ModelStreamInterrupted("Cancelled while reading the model stream") from error
+        finally:
+            streams.remove(task)
+            if not streams:
+                del self._model_streams[run_id]
 
     def _check_provider_release(self, run, provider, name):
         self._check_provider_method(provider)

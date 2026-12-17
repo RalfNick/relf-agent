@@ -14,6 +14,14 @@ def reporting(engine, run_id, action_id, attempt_id, operation):
     async def publish(value):
         with engine.store.transaction():
             current = engine._authorized(run_id)
+            if engine.interrupt_model_streams and operation == "model":
+                from .node_coding_projection import original_engine
+
+                if original_engine(engine)._authorized(run_id)["state"] in {
+                    "cancelling",
+                    "cancelled",
+                }:
+                    raise DefinitionMismatch("Progress stream has been interrupted")
             action = next((a for a in current["actions"] if a["id"] == action_id), None)
             if (
                 action is None
