@@ -423,7 +423,7 @@ from .workflow_executors import (
     NodeReconciler,
 )
 
-__version__ = "0.1.0a8+unified.20261201.1"
+__version__ = "0.1.0a8+unified.20261201.2"
 from .binding_artifacts import ArtifactBindingResource, ArtifactView
 from .binding_sandbox import SandboxBindingResource
 from .docker_sandbox import DockerSandbox

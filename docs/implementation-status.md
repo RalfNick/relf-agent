@@ -1,6 +1,6 @@
 # Implementation status — Local SDK Alpha
 
-**统一候选（2026-12-01）。** SDK `0.1.0a8+unified.20261201.1` 包含开发分支编排与工具能力、Temporal 会话和回放维护、十批交互与 Coding 及资料助手审批预览修复。准确制品及本批验证状态见[当前交付](current-delivery.md)。
+**本地 Ubuntu 复验候选（2026-12-01）。** SDK `0.1.0a8+unified.20261201.2` 包含开发分支编排与工具能力、Temporal 会话和回放维护、十批交互与 Coding 及资料助手审批预览修复，并纳入 `0a8979e` 的 Temporal 回归修复。Ubuntu 五组验收待执行。准确制品及本批验证状态见[当前交付](current-delivery.md)。
 
 **Claude 多文件受控回退（2026-11-29）。** 可从已结束的发布 Run 与原 Workspace 回执生成逆向 diff，逐文件批准并校验原发布版本。Local 和 Temporal 沿现有 Action、效果回执与 History 推进回退，原发布任务不自动重跑。[装配与验收](claude-file-rollback.md)
 

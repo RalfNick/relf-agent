@@ -169,10 +169,11 @@ def test_alpha4_staging_isolated_from_alpha3(staging, inputs, tmp_path, tag):
 
 
 @pytest.mark.parametrize("tag", ["relf-unified-private-stage-qa", "relf-alpha8-private-stage-qa"])
-def test_unified_staging_checks_candidate_namespace(staging, inputs, tmp_path, tag):
+@pytest.mark.parametrize("version", ["0.1.0a8+unified.20261201.1", "0.1.0a8+unified.20261201.2"])
+def test_unified_staging_checks_candidate_namespace(staging, inputs, tmp_path, tag, version):
     spec, release, blobs = inputs
     spec.update(
-        version="0.1.0a8+unified.20261201.1",
+        version=version,
         distribution_name="relf-agent",
         python_module="relf_agent",
         cli_name="relf",

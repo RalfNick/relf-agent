@@ -1,17 +1,17 @@
 # 当前本地交付
 
-## 2026-12-01 统一候选
+## 2026-12-01 Ubuntu 复验候选
 
 | 制品 | 精确版本 |
 | --- | --- |
-| SDK | `relf-agent==0.1.0a8+unified.20261201.1` |
-| 资料助手 | `relf-local-documents-example==0.1.0+unified.20261201.1`，依赖同批 SDK |
+| SDK | `relf-agent==0.1.0a8+unified.20261201.2` |
+| 资料助手 | `relf-local-documents-example==0.1.0+unified.20261201.2`，依赖同批 SDK |
 
 候选从公开 `main` 的 `6895a8b` 出发，整合 `6b5fe32`、Temporal 回放与会话稳定性维护及 `d09ea73`。
 其中包括资料助手审批预览的终端安全修复、Local／Temporal 受管理节点，以及十批交互与受控回退。
-实际验收、源码和各制品 SHA256 见[统一候选记录](../architecture/reviews/2026-12-01-unified-candidate.md)。
+本批纳入 `0a8979e` 的 Temporal 修复，Ubuntu 五组门禁待复验。[修复与本机回归](../architecture/reviews/2026-12-01-unified-ubuntu-regressions.md) · [原统一候选及制品](../architecture/reviews/2026-12-01-unified-candidate.md)
 
-安装时先核对候选清单与 SHA256。在独立环境中安装同批 wheel，运行 `python -m pip check` 及 `relf --version`。
+本次提交准备 `.2` 候选源码。[现有制品清单](../tools/unified_candidate_artifacts.json)仍锁定 `.1`，其 SHA256 仅适用于原批次。安装 `.2` 前须取得对应的制品清单并核对 SHA256。在独立环境中安装同批 wheel，运行 `python -m pip check` 及 `relf --version`。
 需要资料助手时，将两只同批 wheel 一起交给 pip，运行 `relf-docs --help`，并用 `python -m pip show relf-local-documents-example` 核对版本。
 旧 Run 保留匹配的 Profile、SDK、Worker 和原数据。历史 Alpha、制品与验收按各自的快照使用。
 
