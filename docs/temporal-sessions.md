@@ -102,6 +102,16 @@ SDK不清理业务 Workflow，不隐式停止宿主 Worker／Service／客户端
 修复原 Worker／注册后重放原 open/submit 命令唤醒协调，不换 RunID。
 Query/status/turns/attachment/wait 不驱动恢复。审批停放没有定时高频轮询。
 
+普通 Temporal Session 遇到 `session_history_capacity` 时，若原 Run 已完成且协调器确认根和已启动后代均已停止，使用者可显式跳过该 Turn 的会话历史采纳。通过原 `run.turn.turn_id` 或 `await session.turns()` 找到准确的 Turn ID。
+
+```python
+receipt = await session.skip_history(run.turn.turn_id, command_id="skip-history-0042")
+```
+
+回执记录原 Turn、RunRef 和容量拒绝原因。用同一命令 ID 和参数重试会返回原回执。操作释放原 Turn 的占用，后续提交仍受下述 Workflow History 容量保护。原 Run 结果仍可单独查询，已采纳的会话历史和外置数据继续保留。部署型 Session 使用原部署处置契约。
+
+普通 Temporal Session 的 Workflow History 达到 40 MiB 后，新 Turn 在 Update 验证阶段返回 `CapacityExceeded`。此时请用新的 Session ID 和命令 ID 提交下一次业务。原 Session、已有回执和 Run 仍可查询，原命令重试与符合条件的 `skip_history` 仍可用。40 MiB 为默认服务上限预留恢复空间，单轮大载荷与自定义服务限制仍需按实际部署测试。
+
 ```python
 rebound = await session.rebind(
     AgentSpec("assistant", "New instructions"),

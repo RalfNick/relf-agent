@@ -6,6 +6,7 @@ from .agent_harness import AgentHarness
 from .agent_run import RunRef
 from .errors import (
     AuthorizationDenied,
+    CapacityExceeded,
     DefinitionMismatch,
     SessionBindingMismatch,
     SessionBusy,
@@ -90,6 +91,10 @@ class TemporalSessionClient:
             value = await self.engine._handle(workflow_id(key)).execute_update("command", payload)
         except sdk[1] as exc:
             if isinstance(exc.cause, sdk[4]):
+                if exc.cause.type == "session_history_admission_capacity":
+                    raise CapacityExceeded(
+                        "Session History is near its service limit; open a new Session"
+                    ) from None
                 _raise_code(exc.cause.type)
             raise
         receipt = CommandReceipt(**value)
@@ -219,6 +224,25 @@ class TemporalSessionClient:
                 "session_ref": ref.to_dict(),
                 "binding": self.binding(definition),
                 "expected_binding_revision": expected_binding_revision,
+            },
+        )
+
+    async def skip_history(self, ref, turn_id, *, command_id):
+        from .temporal_session_deployment_state import selected
+
+        if selected(self.engine.release):
+            raise ValidationError("History skip requires an ordinary Temporal Session")
+        if type(turn_id) is not str or not 1 <= len(turn_id) <= 1024:
+            raise ValidationError("History skip requires the original Turn ID")
+        self.validate(ref)
+        return await self.command(
+            ref.key,
+            {
+                "kind": "skip_history",
+                "scope": asdict(self.engine.scope),
+                "command_id": command_id,
+                "session_ref": ref.to_dict(),
+                "turn_id": turn_id,
             },
         )
 

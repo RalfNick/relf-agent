@@ -1,5 +1,7 @@
 # Temporal History 回放与冷审批修复
 
+2026-11-26 已对原 SQLite Session 容量失败完成修复与定向复验。[后续容量修复](2026-11-26-temporal-session-capacity.md)
+
 2026-11-11，以公开 main 的 096f554 为本地修复基线。该提交的 SDK、测试、依赖和 CI 配置与原失败运行的 f08104d 相同。原运行的 History 步骤为 392 通过、131 失败，其中 98 项报告 NondeterminismError。原失败日志保存在本地证据目录，GitHub 运行也保留原结果。[原 CI 任务](https://github.com/RalfNick/relf-agent/actions/runs/42593375883/job/129080103037)
 
 ## 同一份 History 的对照

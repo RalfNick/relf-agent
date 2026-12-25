@@ -1,5 +1,9 @@
 # 当前本地交付
 
+2026-11-26 的[上线稳定性候选](../architecture/reviews/2026-11-26-temporal-production-readiness.md)覆盖 Temporal Session 容量保护、升级回放和分组 CI 门禁。精确版本、制品和待验证范围见验收记录。[上轮本地集成候选](../architecture/reviews/2026-11-26-temporal-integration.md)保留原制品和结果。下方为 2026-11-01 冻结交付。
+
+2026-11-27 使用同一候选完成 macOS 数据分组验收和本机 Worker 切换与回退演练。Ubuntu x64 的完整 `remote-contracts` 仍待通过。[补充验收](../architecture/reviews/2026-11-27-temporal-production-follow-up.md)
+
 更新：2026-11-01。本页是当前推荐 SDK 与资料助手候选的唯一入口。本批只修复四项 P2、源码包 P3 和状态冲突，保持 Harness／Local／Temporal 执行权威，没有扩展功能、推送、远端 CI 或公开发布。
 
 ## 当前候选与来源
