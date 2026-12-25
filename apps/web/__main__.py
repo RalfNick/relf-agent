@@ -55,6 +55,11 @@ def main():
         default=[],
         help="Offer this Git checkout in the repository picker. Repeat for multiple repositories.",
     )
+    parser.add_argument(
+        "--native-test-exec-fixtures",
+        action="store_true",
+        help="Allow trusted repository tests to execute generated CLI fixtures in /fixtures.",
+    )
     parser.add_argument("--worktree-root", type=Path, default=Path.home() / ".codex/worktrees")
     parser.add_argument("--docker-host", help="Docker Engine Unix endpoint for native Coding.")
     args = parser.parse_args()
@@ -103,7 +108,12 @@ def main():
                 native = NativeRepository(args.native_repo, docker, host, args.native_test_image)
             if args.repository:
                 repository = RepositoryWorkflow(
-                    args.repository, args.worktree_root, docker, host, args.native_test_image
+                    args.repository,
+                    args.worktree_root,
+                    docker,
+                    host,
+                    args.native_test_image,
+                    executable_fixtures=args.native_test_exec_fixtures,
                 )
         except (OSError, subprocess.SubprocessError) as error:
             parser.error(str(error))

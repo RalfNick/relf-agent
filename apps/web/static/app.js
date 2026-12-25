@@ -28,6 +28,7 @@ const errors = {
   invalid_title: "请填写 1 到 80 个字符的会话名称。",
   invalid_prompt: "请输入 1 到 8,000 个字符。",
   not_found: "找不到这个会话或任务。",
+  session_binding_mismatch: "当前执行配置与会话不一致。请恢复原配置，或用新配置从原检查重新生成修复计划。",
   session_busy: "这一轮仍在收尾。请稍后再发送。",
   reply_not_resumable: "这条回复暂时无法续写。",
   approval_unavailable: "这项批准请求已处理或已失效。",

@@ -214,7 +214,8 @@ class ApplyRepositoryChange:
 
 @preserve_executor_module
 class RunRepositoryTests:
-    def __init__(self, tasks, docker, host, image):
+    def __init__(self, tasks, docker, host, image, *, executable_fixtures=False):
+        self.executable_fixtures = executable_fixtures
         self.tasks, self.docker, self.host, self.image = tasks, docker, host, image
         self.identity = {
             "kind": "web-repository-tests",
@@ -223,6 +224,8 @@ class RunRepositoryTests:
             "docker": docker,
             "host": host,
         }
+        if executable_fixtures:
+            self.identity["executable_fixtures"] = True
 
     async def docker_process(self, *arguments):
         return await asyncio.create_subprocess_exec(
@@ -257,6 +260,11 @@ class RunRepositoryTests:
 
     async def run(self, stage, command):
         name = f"relf-web-repo-test-{uuid4().hex}"
+        fixture_mount = (
+            ("--tmpfs", "/fixtures:rw,exec,nosuid,nodev,size=64m,mode=1777")
+            if self.executable_fixtures
+            else ()
+        )
         process = await self.docker_process(
             "run",
             "--rm",
@@ -274,6 +282,7 @@ class RunRepositoryTests:
             "/tmp:rw,nosuid,nodev,size=128m",
             "--tmpfs",
             "/repo:rw,nosuid,nodev,size=256m,mode=1777",
+            *fixture_mount,
             "--mount",
             f"type=bind,src={stage},dst=/source,readonly",
             "--workdir=/repo",
@@ -321,7 +330,8 @@ def extract_test_workspace(data, temporary):
 
 
 class RepositoryWorkflow:
-    def __init__(self, paths, worktrees, docker, host, image):
+    def __init__(self, paths, worktrees, docker, host, image, *, executable_fixtures=False):
+        self.executable_fixtures = executable_fixtures
         self.repos = [Repository(path) for path in paths]
         self.worktrees, self.docker, self.host, self.image = worktrees, docker, host, image
 
@@ -367,7 +377,13 @@ class RepositoryWorkflow:
                         "Run the chosen tests in isolation",
                         effect="read_only",
                     ),
-                    RunRepositoryTests(self.tasks, self.docker, self.host, self.image),
+                    RunRepositoryTests(
+                        self.tasks,
+                        self.docker,
+                        self.host,
+                        self.image,
+                        executable_fixtures=self.executable_fixtures,
+                    ),
                 )
                 yield RepositoryDispatch()
             finally:

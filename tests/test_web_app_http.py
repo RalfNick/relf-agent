@@ -734,3 +734,23 @@ def test_history_without_an_executor_rejects_run_commands(tmp_path):
         response = submit(client, session, "must stay read only")
         assert response.status_code == 409 and response.json()["error"] == "read_only"
         assert not client.get(session).raise_for_status().json()["turns"]
+
+
+def test_changed_executor_binding_is_a_json_conflict(tmp_path, monkeypatch):
+    from apps.web.server import create_app
+    from relf_agent.errors import SessionBindingMismatch
+
+    async def changed(*args):
+        raise SessionBindingMismatch(None)
+
+    async def request():
+        app = create_app(tmp_path)
+        monkeypatch.setattr(app, "route", changed)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app), base_url="http://127.0.0.1:8765"
+        ) as client:
+            response = await client.post("/api/sessions")
+            assert response.status_code == 409
+            assert response.json() == {"error": "session_binding_mismatch"}
+
+    asyncio.run(request())

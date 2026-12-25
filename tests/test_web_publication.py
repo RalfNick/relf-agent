@@ -381,3 +381,34 @@ def test_docker_executes_current_candidate_after_failed_tests(ready_task, tmp_pa
     assert original["worktree"] == failed["worktree"] == fixed["worktree"]
     assert "test_bom" in fixed["diff"] and "ascii" not in fixed["diff"]
     assert "ascii" in (third.directory / "increment.patch").read_text()
+
+
+@pytest.mark.skipif(not os.getenv("RELF_WEB_TEST_IMAGE"), reason="Local Docker image not selected")
+def test_native_fixture_mount_is_separate_and_opt_in(ready_task, tmp_path):
+    _, first, _ = ready_task
+    args = (
+        first.tasks,
+        shutil.which("docker"),
+        os.environ.get("DOCKER_HOST", "unix:///var/run/docker.sock"),
+        os.environ["RELF_WEB_TEST_IMAGE"],
+    )
+    stage = tmp_path / "empty"
+    stage.mkdir()
+    standard = RunRepositoryTests(*args)
+    fixtures = RunRepositoryTests(*args, executable_fixtures=True)
+    assert standard.identity != fixtures.identity
+    probe = """set -eu
+! test -w /fixtures || exit 12
+"""
+    assert asyncio.run(standard.run(stage, probe))[0] == 0
+    check = """set -eu
+for dir in /tmp /repo; do
+  printf '#!/bin/sh\\nexit 0\\n' > "$dir/probe"
+  chmod +x "$dir/probe"
+  if "$dir/probe"; then exit 13; fi
+done
+cp /tmp/probe /fixtures/probe
+/fixtures/probe
+"""
+    code, log = asyncio.run(fixtures.run(stage, check))
+    assert code == 0, log

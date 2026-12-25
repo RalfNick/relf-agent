@@ -32,6 +32,7 @@ from relf_agent.errors import (
     AuthorizationDenied,
     IdempotencyConflict,
     NotFound,
+    SessionBindingMismatch,
     SessionBusy,
     ValidationError,
 )
@@ -161,7 +162,7 @@ class WebApp:
             result = await self.route(method, path, headers, receive, send)
         except HTTPError as error:
             await respond_json(send, error.status, {"error": error.code})
-        except (SessionBusy, IdempotencyConflict) as error:
+        except (SessionBusy, IdempotencyConflict, SessionBindingMismatch) as error:
             await respond_json(send, 409, {"error": error.code})
         except NotFound:
             await respond_json(send, 404, {"error": "not_found"})
