@@ -80,6 +80,23 @@ def test_default_chunker_preserves_legacy_text_identifiers_and_metadata():
     assert [asdict(c) for c in actual] == [asdict(c) for c in _make_chunks(record, 8, 2)]
 
 
+@pytest.mark.parametrize("separator", ["\r\r", "\r \t\r\n", "\r\n\r", "\n\n\n", "\r\n\r\n"])
+def test_paragraph_chunker_uses_last_complete_blank_line(separator):
+    parsing, chunking = components()
+    prefix = "abc" + separator
+    source = api().SourceDocument("a", (prefix + "defghi").encode())
+    parsed = parsing.TextDocumentParser().parse(source)
+    spans = chunking.ParagraphChunker(size=len(prefix) + 1).split(parsed)
+    assert [parsed.document.text[s.start : s.end] for s in spans] == [prefix, "defghi"]
+
+
+def test_paragraph_chunker_treats_single_crlf_as_one_newline():
+    parsing, chunking = components()
+    parsed = parsing.TextDocumentParser().parse(api().SourceDocument("a", b"abc\r\ndefghi"))
+    spans = chunking.ParagraphChunker(size=6).split(parsed)
+    assert [(s.start, s.end) for s in spans] == [(0, 6), (6, 11)]
+
+
 def test_paragraph_chunker_preserves_content_positions_with_bounded_long_paragraph():
     dto = api()
     parsing, chunking = components()

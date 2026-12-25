@@ -61,7 +61,13 @@ class ParagraphChunker:
             raise ValidationError("Chunker requires ParsedDocument")
         _chunk_config(self.size, 0)
         text = parsed.document.text
-        breaks = [match.end() for match in re.finditer(r"\n[ \t]*\r?\n", text)] + [len(text)]
+        breaks = []
+        previous_end = None
+        for newline in re.finditer(r"\r\n|\r|\n", text):
+            if previous_end is not None and not text[previous_end : newline.start()].strip(" \t"):
+                breaks.append(newline.end())
+            previous_end = newline.end()
+        breaks.append(len(text))
         result = []
         start = 0
         while start < len(text):
