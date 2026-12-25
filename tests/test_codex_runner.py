@@ -450,8 +450,9 @@ def test_native_uncertainty_is_fenced_and_cold_reconcile_never_restarts(tmp_path
 
 @pytest.mark.parametrize("startup_delay", [0, 1.6])
 def test_caller_cancellation_waits_actual_native_resource_retirement(tmp_path, startup_delay):
+    timeout = 3 + startup_delay
     engine, run_id, resource, journal = original_engine(
-        tmp_path, mode="hang_turn", startup_delay=startup_delay
+        tmp_path, mode="hang_turn", timeout=timeout, startup_delay=startup_delay
     )
 
     async def scenario():
@@ -460,26 +461,37 @@ def test_caller_cancellation_waits_actual_native_resource_retirement(tmp_path, s
         engine.approve(run_id, pending["action_id"], pending["digest"], command_id="approve")
         driving = asyncio.create_task(engine.drive(run_id))
         counter = tmp_path / "native-submissions.jsonl"
-        # Observe an original native Thread before timing the next native frame;
-        # process startup is bounded by the fixture's unchanged three seconds.
-        async with asyncio.timeout(3):
-            while not counter.exists():  # noqa: ASYNC110 - bounded real native readiness
-                assert not driving.done(), "Driver ended before original native submission"
+        try:
+            async with asyncio.timeout(timeout):
+                while not counter.exists():  # noqa: ASYNC110 - bounded real native readiness
+                    assert not driving.done(), "Driver ended before original native submission"
+                    await asyncio.sleep(0.005)
+            submissions = counter.read_text()
+            for _ in range(300):
+                if submissions.count("\n") >= 2:
+                    break
                 await asyncio.sleep(0.005)
-        for _ in range(300):
-            if counter.exists() and len(counter.read_text().splitlines()) == 2:
-                break
-            await asyncio.sleep(0.005)
-        assert counter.exists() and len(counter.read_text().splitlines()) == 2
-        engine.cancel(run_id, command_id="cancel")
-        driving.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await driving
-        await resource.aclose()
+                submissions = counter.read_text()
+            assert submissions.endswith("\n"), "Incomplete native submission"
+            assert [json.loads(line)["method"] for line in submissions.splitlines()] == [
+                "thread/start",
+                "turn/start",
+            ]
+            engine.cancel(run_id, command_id="cancel")
+            assert not driving.done(), "Driver ended before caller cancellation"
+            driving.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await driving
+        finally:
+            if not driving.done():
+                driving.cancel()
+            await asyncio.gather(driving, return_exceptions=True)
+            await resource.aclose()
         assert resource.active_operations == 0
         assert json.loads((tmp_path / "docker.json").read_text())["containers"] == {}
         settled = await engine.drive(run_id)
         assert settled.state == "cancelled"
+        assert counter.read_text() == submissions
         action = next(a for a in engine.store.run(run_id)["actions"] if a["kind"] == "tool")
         assert action["delegated_execution"]["fenced"] is True
         assert "result_candidate" not in action["delegated_execution"]
